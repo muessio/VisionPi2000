@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.17-main
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen & dynamischem Scroll-Fenster
+# Version: 1.1.18-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen & rollierenden Listen
 
 import pygame
 import serial
@@ -43,7 +43,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.17-main"
+VERSION = "1.1.18-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -446,7 +446,7 @@ def init_serial():
             continue
     return None
 
-def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx, scroll_offset=0):
+def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
     GOLD_ACCENT = (255, 205, 45)
     
@@ -457,6 +457,9 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     screen.blit(t_surf, (x + (w - t_surf.get_width()) // 2, y + 14))
     pygame.draw.line(screen, NEON_GREEN, (x + 15, y + 46), (x + w - 15, y + 46), 2)
     
+    if not items:
+        return
+
     top_padding = 58
     bottom_padding = 24
     line_gap = 10
@@ -466,52 +469,25 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     usable_h = max(font_h, h - top_padding - bottom_padding)
     max_visible = max(1, (usable_h + line_gap) // line_height)
 
-    # Scroll-Offset dynamisch an die aktuelle Auswahl anpassen
-    if not items:
-        return 0
+    total_items = len(items)
+    visible_count = min(total_items, max_visible)
+    safe_sel = sel_idx % total_items
 
-    if sel_idx < scroll_offset:
-        scroll_offset = sel_idx
-    elif sel_idx >= scroll_offset + max_visible:
-        scroll_offset = sel_idx - max_visible + 1
-
-    max_offset = max(0, len(items) - max_visible)
-    scroll_offset = max(0, min(scroll_offset, max_offset))
-
-    visible_items = items[scroll_offset : scroll_offset + max_visible]
+    # Rollierende Darstellung: Der gewählte Eintrag steht immer ganz oben (Position 0)
     y_off = y + top_padding
-    for i, item in enumerate(visible_items):
-        real_idx = scroll_offset + i
-        is_sel = (real_idx == sel_idx)
+    for i in range(visible_count):
+        item = items[(safe_sel + i) % total_items]
+        is_sel = (i == 0)
         item_color = NEON_GREEN if is_sel else (255, 255, 255)
         prefix = "▶  " if is_sel else "    "
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
 
-    # Scroll-Indikatoren (Vektor-Pfeile ▲ / ▼ + dezenter Scrollbalken), sobald die Liste scrollt
-    if len(items) > max_visible:
+    # Dezenter Hinweis-Pfeil unten, wenn mehr Einträge existieren als in die Box passen
+    if total_items > max_visible:
         cx = x + w // 2
-        if scroll_offset > 0:
-            # Pfeil nach oben (▲) zwischen Trennlinie und erstem Eintrag
-            up_pts = [(cx, y + 50), (cx - 6, y + 55), (cx + 6, y + 55)]
-            pygame.draw.polygon(screen, GOLD_ACCENT, up_pts)
-        if scroll_offset + max_visible < len(items):
-            # Pfeil nach unten (▼) unterhalb des letzten Eintrags
-            dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
-            pygame.draw.polygon(screen, GOLD_ACCENT, dn_pts)
-
-        # Schmaler Scrollbalken am rechten Innenrand
-        track_x = x + w - 12
-        track_y = y + top_padding
-        track_h = h - top_padding - bottom_padding
-        pygame.draw.rect(screen, (0, 110, 75), (track_x, track_y, 4, track_h), border_radius=2)
-
-        thumb_h = max(18, int(track_h * (max_visible / len(items))))
-        thumb_travel = max(0, track_h - thumb_h)
-        thumb_y = track_y + int(thumb_travel * (scroll_offset / max_offset)) if max_offset > 0 else track_y
-        pygame.draw.rect(screen, NEON_GREEN, (track_x, thumb_y, 4, thumb_h), border_radius=2)
-
-    return scroll_offset
+        dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
+        pygame.draw.polygon(screen, GOLD_ACCENT, dn_pts)
 
 def main():
     global _orig_sound
@@ -661,7 +637,6 @@ def main():
     ]
 
     sel_game, sel_option, sel_mode, players, running = 0, 0, 0, 1, True
-    scroll_game, scroll_option, scroll_mode = 0, 0, 0
     combo_press_start = 0
     last_gc_collect = time.time()
 
@@ -839,7 +814,6 @@ def main():
                 if sound_click: sound_click.play()
                 if raw_data == "BTN:RED": 
                     sel_game, sel_option, sel_mode = (sel_game + 1) % len(g_list), 0, 0
-                    scroll_option, scroll_mode = 0, 0
                 elif raw_data == "BTN:BLUE": 
                     sel_option = (sel_option + 1) % len(c_opts)
                 elif raw_data == "BTN:GREY": 
@@ -907,9 +881,9 @@ def main():
         sy = int(TARGET_HEIGHT * 0.38)  
         
         # Hier werden die klassischen Farben (Rot, Blau, Grau) als dezent getönter Hintergrund in die Spalten übergeben
-        scroll_game = draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game, scroll_game)
-        scroll_option = draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option, scroll_option)
-        scroll_mode = draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode, scroll_mode)
+        draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
+        draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
+        draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
 
         if current_game_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
             screen.blit(big_font.render("System-Funktion", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
