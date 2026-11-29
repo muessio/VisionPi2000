@@ -99,16 +99,25 @@ jobs:
           bash /tmp/Software_u_Setup.sh
           rm -f /tmp/Software_u_Setup.sh
 
+          # overlayroot & initramfs-tools vorab im chroot installieren (solange apt-Listen & Internet aktiv sind)
+          apt-get install -y initramfs-tools
+          if apt-cache show overlayroot >/dev/null 2>&1; then
+            apt-get install -y overlayroot
+          fi
+
           # One-Shot-Dienst: Aktiviert OverlayFS erst NACH dem SD-Karten-Auto-Expand (Boot 2)
           cat << 'SERVICE_EOF' > /etc/systemd/system/visionpi-enable-overlay.service
           [Unit]
           Description=VisionPi2000 First-Boot OverlayFS Aktivierung
-          After=local-fs.target
+          After=local-fs.target systemd-udev-settle.service
+          Wants=systemd-udev-settle.service
           Before=lightdm.service
 
           [Service]
           Type=oneshot
-          ExecStart=/bin/bash -c 'if ! grep -q "overlayroot=" /proc/cmdline; then raspi-config nonint enable_overlayfs && raspi-config nonint disable_bootro || true; systemctl disable visionpi-enable-overlay.service; rm -f /etc/systemd/system/visionpi-enable-overlay.service; sync; systemctl reboot; fi'
+          StandardOutput=append:/boot/firmware/overlay-setup.log
+          StandardError=append:/boot/firmware/overlay-setup.log
+          ExecStart=/bin/bash -c 'set -x; if grep -q "overlayroot=" /proc/cmdline; then exit 0; fi; raspi-config nonint enable_overlayfs && raspi-config nonint disable_bootro; if grep -q "overlayroot=" /boot/firmware/cmdline.txt; then systemctl disable visionpi-enable-overlay.service; rm -f /etc/systemd/system/visionpi-enable-overlay.service; sync; systemctl reboot; else echo "FEHLER: overlayroot nicht in cmdline.txt gesetzt"; exit 1; fi'
 
           [Install]
           WantedBy=multi-user.target
