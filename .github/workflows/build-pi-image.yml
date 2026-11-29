@@ -61,8 +61,13 @@ jobs:
             sudo mount --bind "/$fs" "$MNT/$fs"
           done
 
-          # DNS für chroot bereitstellen & Dienst-Starts während apt blockieren
-          sudo cp -L /etc/resolv.conf "$MNT/etc/resolv.conf"
+          # DNS für chroot sauber bereitstellen (Original ggf. sichern)
+          if [ -L "$MNT/etc/resolv.conf" ] || [ -f "$MNT/etc/resolv.conf" ]; then
+            sudo mv "$MNT/etc/resolv.conf" "$MNT/etc/resolv.conf.bak"
+          fi
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee "$MNT/etc/resolv.conf" > /dev/null
+
+          # Dienst-Starts während apt im chroot blockieren
           printf '#!/bin/sh\nexit 101\n' | sudo tee "$MNT/usr/sbin/policy-rc.d" > /dev/null
           sudo chmod +x "$MNT/usr/sbin/policy-rc.d"
 
@@ -86,13 +91,11 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           export HOME=/root
 
-          # Benutzer visionpi2000 anlegen & First-Boot-Benutzer-Wizard deaktivieren
           if ! id -u visionpi2000 >/dev/null 2>&1; then
             useradd -m -s /bin/bash -G sudo,adm,audio,dialout,video,plugdev,input,netdev visionpi2000
           fi
           systemctl disable userconfig.service 2>/dev/null || true
 
-          # Master-Setup-Skript ausführen
           bash /tmp/Software_u_Setup.sh
           rm -f /tmp/Software_u_Setup.sh
 
@@ -122,7 +125,11 @@ jobs:
           rm -f /root/.bash_history /home/visionpi2000/.bash_history
           CHROOT_EOF
 
-          sudo rm -f "$MNT/usr/sbin/policy-rc.d"
+          # Temporäre Build-Dateien im Image wiederherstellen/entfernen
+          sudo rm -f "$MNT/usr/sbin/policy-rc.d" "$MNT/etc/resolv.conf"
+          if [ -L "$MNT/etc/resolv.conf.bak" ] || [ -f "$MNT/etc/resolv.conf.bak" ]; then
+            sudo mv "$MNT/etc/resolv.conf.bak" "$MNT/etc/resolv.conf"
+          fi
           sync
 
       - name: Image sauber aushängen
@@ -179,17 +186,20 @@ jobs:
       - name: GitHub Release erstellen & Image hochladen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_BRANCH: ${{ inputs.branch || 'stable' }}
         run: |
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then
             TAG="$DEFAULT_TAG"
           fi
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET_IMG" "$ASSET_SHA" --clobber
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET_IMG" "$ASSET_SHA" --clobber -R "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" "$ASSET_IMG" "$ASSET_SHA" \
+              -R "$GITHUB_REPOSITORY" \
+              --target "$TARGET_BRANCH" \
               --title "VisionPi2000 Raspberry Pi Image (${TAG})" \
-              --notes "Automatisch gebautes Raspberry Pi OS Lite (64-Bit) Image aus dem Branch \`${{ inputs.branch || 'stable' }}\` im Appliance-Modus (ohne SSH, ohne Standard-Passwort, automatisches Partition-Expand + OverlayFS beim Erststart)."
+              --notes "Automatisch gebautes Raspberry Pi OS Lite (64-Bit) Image aus dem Branch \`${TARGET_BRANCH}\` im Appliance-Modus (ohne SSH, ohne Standard-Passwort, automatisches Partition-Expand + OverlayFS beim Erststart)."
           fi
           
