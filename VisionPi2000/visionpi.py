@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.16-stable
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen
+# Version: 1.1.18-stable
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen & rollierenden Listen
 
 import pygame
 import serial
@@ -43,7 +43,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.16-stable"
+VERSION = "1.1.18-stable"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -448,21 +448,46 @@ def init_serial():
 
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
+    GOLD_ACCENT = (255, 205, 45)
     
     # Hier wird nun die übergebene Farbe (Rot, Blau, Grau) als dezenter Hintergrund-Ton eingesetzt
     draw_cyber_frame_colored(screen, x, y, w, h, color, cut=18)
     
-    t_surf = title_font.render(title, True, (255, 205, 45))
+    t_surf = title_font.render(title, True, GOLD_ACCENT)
     screen.blit(t_surf, (x + (w - t_surf.get_width()) // 2, y + 14))
     pygame.draw.line(screen, NEON_GREEN, (x + 15, y + 46), (x + w - 15, y + 46), 2)
     
-    y_off = y + 58
-    for i, item in enumerate(items):
-        is_sel = (i == sel_idx)
-        item_color = (0, 255, 157) if is_sel else (255, 255, 255)
-        prefix = "▶  " if is_sel else "    " 
+    if not items:
+        return
+
+    top_padding = 58
+    bottom_padding = 24
+    line_gap = 10
+    font_h = font.get_height()
+    line_height = font_h + line_gap
+
+    usable_h = max(font_h, h - top_padding - bottom_padding)
+    max_visible = max(1, (usable_h + line_gap) // line_height)
+
+    total_items = len(items)
+    visible_count = min(total_items, max_visible)
+    safe_sel = sel_idx % total_items
+
+    # Rollierende Darstellung: Der gewählte Eintrag steht immer ganz oben (Position 0)
+    y_off = y + top_padding
+    for i in range(visible_count):
+        item = items[(safe_sel + i) % total_items]
+        is_sel = (i == 0)
+        item_color = NEON_GREEN if is_sel else (255, 255, 255)
+        prefix = "▶  " if is_sel else "    "
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
-        y_off += (font.get_height() + 10) 
+        y_off += line_height
+
+    # Dezenter Hinweis-Pfeil unten, wenn mehr Einträge existieren als in die Box passen
+    if total_items > max_visible:
+        cx = x + w // 2
+        dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
+        pygame.draw.polygon(screen, GOLD_ACCENT, dn_pts)
 
 def main():
     global _orig_sound
