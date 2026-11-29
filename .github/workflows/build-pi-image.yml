@@ -1,0 +1,205 @@
+name: Build VisionPi2000 Raspberry Pi Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release-Tag (leer = automatisch z. B. image-YYYYMMDD)"
+        required: false
+        default: ""
+      branch:
+        description: "Git-Branch für Software_u_Setup.sh"
+        required: false
+        default: "stable"
+
+permissions:
+  contents: write
+
+jobs:
+  build-image:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Abhängigkeiten installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl xz-utils parted e2fsprogs fdisk dosfstools
+
+      - name: Aktuelles Raspberry Pi OS Lite (64-Bit) herunterladen & entpacken
+        run: |
+          mkdir -p work
+          curl -fL "https://downloads.raspberrypi.com/raspios_lite_arm64_latest" -o work/raspios.img.xz
+          xz -d -T0 work/raspios.img.xz
+          mv work/raspios.img work/VisionPi2000.img
+
+      - name: Image temporär vergrößern (+4 GB für Installation)
+        run: |
+          IMG="work/VisionPi2000.img"
+          truncate -s +4G "$IMG"
+          parted -s "$IMG" resizepart 2 100%
+          LOOP=$(sudo losetup -fP --show "$IMG")
+          sudo e2fsck -f -y "${LOOP}p2" || true
+          sudo resize2fs "${LOOP}p2"
+          sudo losetup -d "$LOOP"
+
+      - name: Image einhängen & VisionPi2000 im chroot installieren
+        env:
+          SETUP_BRANCH: ${{ inputs.branch || 'stable' }}
+        run: |
+          set -e
+          IMG="work/VisionPi2000.img"
+          MNT="/mnt/visionpi"
+
+          LOOP=$(sudo losetup -fP --show "$IMG")
+          echo "LOOP=$LOOP" >> "$GITHUB_ENV"
+
+          sudo mkdir -p "$MNT"
+          sudo mount "${LOOP}p2" "$MNT"
+          sudo mkdir -p "$MNT/boot/firmware"
+          sudo mount "${LOOP}p1" "$MNT/boot/firmware"
+
+          for fs in dev dev/pts proc sys run; do
+            sudo mount --bind "/$fs" "$MNT/$fs"
+          done
+
+          # DNS für chroot sauber bereitstellen (Original ggf. sichern)
+          if [ -L "$MNT/etc/resolv.conf" ] || [ -f "$MNT/etc/resolv.conf" ]; then
+            sudo mv "$MNT/etc/resolv.conf" "$MNT/etc/resolv.conf.bak"
+          fi
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee "$MNT/etc/resolv.conf" > /dev/null
+
+          # Dienst-Starts während apt im chroot blockieren
+          printf '#!/bin/sh\nexit 101\n' | sudo tee "$MNT/usr/sbin/policy-rc.d" > /dev/null
+          sudo chmod +x "$MNT/usr/sbin/policy-rc.d"
+
+          # Aktuelles Master-Setup-Skript direkt aus GitHub laden
+          curl -fL "https://raw.githubusercontent.com/muessio/VisionPi2000/${SETUP_BRANCH}/Pi_Setup/Software_u_Setup.sh" -o work/Software_u_Setup.sh
+
+          # OverlayFS-Aktivierung & Reboot aus der Build-Kopie entfernen (übernimmt First-Boot-Dienst)
+          sed -i \
+            -e '/enable_overlayfs/d' \
+            -e '/disable_bootro/d' \
+            -e '/^[[:space:]]*sudo reboot/d' \
+            -e '/^[[:space:]]*reboot$/d' \
+            -e '/^sleep 5$/d' \
+            work/Software_u_Setup.sh
+
+          sudo cp work/Software_u_Setup.sh "$MNT/tmp/Software_u_Setup.sh"
+          sudo chmod +x "$MNT/tmp/Software_u_Setup.sh"
+
+          # Benutzer anlegen, Setup ausführen & Appliance-Hardening anwenden
+          sudo chroot "$MNT" /bin/bash -e << 'CHROOT_EOF'
+          export DEBIAN_FRONTEND=noninteractive
+          export HOME=/root
+
+          if ! id -u visionpi2000 >/dev/null 2>&1; then
+            useradd -m -s /bin/bash -G sudo,adm,audio,dialout,video,plugdev,input,netdev visionpi2000
+          fi
+          systemctl disable userconfig.service 2>/dev/null || true
+
+          bash /tmp/Software_u_Setup.sh
+          rm -f /tmp/Software_u_Setup.sh
+
+          # One-Shot-Dienst: Aktiviert OverlayFS erst NACH dem SD-Karten-Auto-Expand (Boot 2)
+          cat << 'SERVICE_EOF' > /etc/systemd/system/visionpi-enable-overlay.service
+          [Unit]
+          Description=VisionPi2000 First-Boot OverlayFS Aktivierung
+          After=local-fs.target
+          Before=lightdm.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/bash -c 'if ! grep -q "overlayroot=" /proc/cmdline; then raspi-config nonint enable_overlayfs && raspi-config nonint disable_bootro || true; systemctl disable visionpi-enable-overlay.service; rm -f /etc/systemd/system/visionpi-enable-overlay.service; sync; systemctl reboot; fi'
+
+          [Install]
+          WantedBy=multi-user.target
+          SERVICE_EOF
+          systemctl enable visionpi-enable-overlay.service
+
+          # Appliance-Hardening: Passwörter sperren, SSH aus, Caches & Spuren entfernen
+          passwd -l visionpi2000
+          passwd -l root
+          systemctl disable ssh.service 2>/dev/null || true
+          rm -f /etc/ssh/ssh_host_*
+          rm -f /boot/firmware/ssh /boot/firmware/ssh.txt /boot/firmware/userconf.txt
+          rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /tmp/* /var/tmp/*
+          rm -f /root/.bash_history /home/visionpi2000/.bash_history
+          CHROOT_EOF
+
+          # Temporäre Build-Dateien im Image wiederherstellen/entfernen
+          sudo rm -f "$MNT/usr/sbin/policy-rc.d" "$MNT/etc/resolv.conf"
+          if [ -L "$MNT/etc/resolv.conf.bak" ] || [ -f "$MNT/etc/resolv.conf.bak" ]; then
+            sudo mv "$MNT/etc/resolv.conf.bak" "$MNT/etc/resolv.conf"
+          fi
+          sync
+
+      - name: Image sauber aushängen
+        if: always()
+        run: |
+          MNT="/mnt/visionpi"
+          for fs in run sys proc dev/pts dev boot/firmware; do
+            sudo umount -lf "$MNT/$fs" 2>/dev/null || true
+          done
+          sudo umount -lf "$MNT" 2>/dev/null || true
+          if [ -n "${LOOP:-}" ]; then
+            sudo losetup -d "$LOOP" 2>/dev/null || true
+          fi
+
+      - name: Image auf Minimalgröße schrumpfen (Auto-Expand bleibt aktiv)
+        run: |
+          set -e
+          IMG="work/VisionPi2000.img"
+          LOOP=$(sudo losetup -fP --show "$IMG")
+
+          sudo e2fsck -f -y "${LOOP}p2" || true
+          sudo resize2fs -M "${LOOP}p2"
+
+          BLOCK_SIZE=$(sudo dumpe2fs -h "${LOOP}p2" 2>/dev/null | awk -F: '/Block size:/ {gsub(/ /,"",$2); print $2}')
+          BLOCK_COUNT=$(sudo dumpe2fs -h "${LOOP}p2" 2>/dev/null | awk -F: '/Block count:/ {gsub(/ /,"",$2); print $2}')
+
+          # +64 MiB Puffer, damit firstboot vor dem Expand sicher arbeiten kann
+          EXTRA_BLOCKS=$(( (64 * 1024 * 1024) / BLOCK_SIZE ))
+          NEW_BLOCKS=$(( BLOCK_COUNT + EXTRA_BLOCKS ))
+          sudo resize2fs "${LOOP}p2" "${NEW_BLOCKS}"
+          sudo losetup -d "$LOOP"
+
+          # Partition 2 sauber per sfdisk kürzen (PARTUUID bleibt erhalten)
+          START_SECTOR=$(parted -ms "$IMG" unit s print | awk -F: '$1=="2" {gsub(/s/,"",$2); print $2}')
+          NEW_SECTORS=$(( (NEW_BLOCKS * BLOCK_SIZE + 4194304) / 512 ))
+          echo ",${NEW_SECTORS}" | sfdisk --no-reread -N 2 "$IMG"
+
+          END_BYTES=$(( (START_SECTOR + NEW_SECTORS + 2048) * 512 ))
+          truncate -s "$END_BYTES" "$IMG"
+          ls -lh "$IMG"
+
+      - name: Komprimieren & Prüfsumme erzeugen
+        run: |
+          DATE_STR=$(date +%Y%m%d)
+          OUT_NAME="${DATE_STR}_VisionPi2000.img"
+          mv work/VisionPi2000.img "work/${OUT_NAME}"
+          xz -T0 -9 "work/${OUT_NAME}"
+          (cd work && sha256sum "${OUT_NAME}.xz" > "${OUT_NAME}.xz.sha256")
+          echo "ASSET_IMG=work/${OUT_NAME}.xz" >> "$GITHUB_ENV"
+          echo "ASSET_SHA=work/${OUT_NAME}.xz.sha256" >> "$GITHUB_ENV"
+          echo "DEFAULT_TAG=image-${DATE_STR}" >> "$GITHUB_ENV"
+          ls -lh work/
+
+      - name: GitHub Release erstellen & Image hochladen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_BRANCH: ${{ inputs.branch || 'stable' }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="$DEFAULT_TAG"
+          fi
+
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET_IMG" "$ASSET_SHA" --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$ASSET_IMG" "$ASSET_SHA" \
+              -R "$GITHUB_REPOSITORY" \
+              --target "$TARGET_BRANCH" \
+              --title "VisionPi2000 Raspberry Pi Image (${TAG})" \
+              --notes "Automatisch gebautes Raspberry Pi OS Lite (64-Bit) Image aus dem Branch \`${TARGET_BRANCH}\` im Appliance-Modus (ohne SSH, ohne Standard-Passwort, automatisches Partition-Expand + OverlayFS beim Erststart)."
+          fi
+          
