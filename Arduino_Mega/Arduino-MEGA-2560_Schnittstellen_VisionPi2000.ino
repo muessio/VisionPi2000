@@ -1,7 +1,7 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.6.4 (100us Matrix-Einschwingzeit, leicht angepasste Piezo-Schwelle)
+// Version 1.6.5 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Boot-Schutz)
 // =================================================================================
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
@@ -39,9 +39,22 @@ const String dartBoard[4][16] = {
   {"d4",  "4",  "d18", "18", "d1",  "1",  "d20", "20", "d5",  "5", "-",  "t4",  "t18", "t1",  "t20", "t5"}
 };
 
+// --- Matrix-Flankenerkennung & Stuck-Dart-Status ---
+bool segPressed[4][16] = {false};
+bool segStuck[4][16]   = {false};
+bool segIgnored[4][16] = {false};
+unsigned long segPressStart[4][16]   = {0};
+unsigned long segReleaseStart[4][16] = {0};
+
+const unsigned long stuckThresholdMs    = 1000; // Ab 1000 ms Dauer-Kontakt = STUCK
+const unsigned long normalReleaseDelay  = 80;   // Entprellung beim Öffnen nach normalem Treffer (ms)
+const unsigned long stuckClearDelay     = 300;  // Stabil offen für Entwarnung STUCK:CLEAR (ms)
+bool anyStuckActive = false;
+// ---------------------------------------------------
+
 unsigned long lastHitTime = 0;          // Zeitstempel des letzten gültigen Matrix-Treffers
 unsigned long lastPiezoBlockTime = 0;   // Zeitstempel für Piezo-Sperre nach Treffer oder Fehlwurf
-const int debounceDelay = 250;          // Matrix-Entprellung nach Treffer (ms)
+const int debounceDelay = 250;          // Globale Matrix-Entprellung nach Treffer (ms)
 const int piezoDebounceDelay = 500;     // Piezo-Sperrzeit nach Treffer/Fehlwurf (ms)
 unsigned long piezoHitTime = 0;
 unsigned long piezoFirstSpikeTime = 0;
@@ -168,6 +181,38 @@ void fillAllDisplays() {
   }
 }
 
+// Prüft, ob noch ein nicht-ignoriertes Segment klemmt, und meldet den aktuellen Status
+void reportCurrentStuckState() {
+  for (int r = 0; r < 4; r++) {
+    for (int c = 0; c < 16; c++) {
+      if (segStuck[r][c] && !segIgnored[r][c]) {
+        anyStuckActive = true;
+        Serial.print("STUCK:");
+        Serial.println(dartBoard[r][c]);
+        return;
+      }
+    }
+  }
+  anyStuckActive = false;
+  Serial.println("STUCK:CLEAR");
+}
+
+// Initialer Matrix-Scan beim Einschalten (verhindert Geister-HIT bei bereits klemmendem Feld)
+void scanInitialMatrixState() {
+  unsigned long now = millis();
+  for (int r = 0; r < 4; r++) {
+    digitalWrite(rowPins[r], LOW);
+    delayMicroseconds(100);
+    for (int c = 0; c < 16; c++) {
+      if (digitalRead(colPins[c]) == LOW && dartBoard[r][c] != "-") {
+        segPressed[r][c] = true;
+        segPressStart[r][c] = now;
+      }
+    }
+    digitalWrite(rowPins[r], HIGH);
+  }
+}
+
 void processSerialCommand(String command) {
   command.trim();
   if (command.length() == 0) return;
@@ -192,6 +237,22 @@ void processSerialCommand(String command) {
   }
   else if (command == "TEST:OFF") {
     clearAllDisplays();
+  }
+  else if (command == "STUCK:IGNORE") {
+    // Not-Bypass: aktuell klemmende Segmente für diese Sitzung ignorieren
+    for (int r = 0; r < 4; r++) {
+      for (int c = 0; c < 16; c++) {
+        if (segStuck[r][c]) {
+          segIgnored[r][c] = true;
+          segStuck[r][c] = false;
+        }
+      }
+    }
+    anyStuckActive = false;
+    Serial.println("STUCK:CLEAR");
+  }
+  else if (command == "STUCK:CHECK") {
+    reportCurrentStuckState();
   }
   else if (command.startsWith("RAW:")) {
     int firstColon = command.indexOf(':');
@@ -244,6 +305,7 @@ void setup() {
 
   refreshDisplayRegisters();
   clearAllDisplays();
+  scanInitialMatrixState();
   Serial.println("SYSTEM:READY"); 
 }
 
@@ -288,33 +350,76 @@ void loop() {
     }
   }
 
-  // 1. Matrix-Scan (hat Vorrang und verwirft ein offenes Piezo-Wartefenster)
-  if (currentMillis - lastHitTime > debounceDelay) {
-    bool hitFound = false;
-    for (int r = 0; r < 4 && !hitFound; r++) {
-      digitalWrite(rowPins[r], LOW); 
-      delayMicroseconds(100);        // Erhöhte Einschwingzeit für hochohmige Folienkontakte
-      for (int c = 0; c < 16; c++) {
-        if (digitalRead(colPins[c]) == LOW) { 
-          String hitSegment = dartBoard[r][c];
-          if (hitSegment != "-") { 
-            Serial.print("HIT:"); Serial.println(hitSegment);
+  // 1. Matrix-Scan mit Flankenerkennung & 1000-ms-Stuck-Überwachung
+  bool stuckStateChanged = false;
+  for (int r = 0; r < 4; r++) {
+    digitalWrite(rowPins[r], LOW);
+    delayMicroseconds(100);        // Einschwingzeit für hochohmige Folienkontakte
+    for (int c = 0; c < 16; c++) {
+      if (dartBoard[r][c] == "-") continue;
+
+      bool isClosed = (digitalRead(colPins[c]) == LOW);
+
+      if (isClosed) {
+        segReleaseStart[r][c] = 0;
+
+        if (!segPressed[r][c]) {
+          // Steigende Flanke: Segment wurde gerade neu gedrückt
+          segPressed[r][c] = true;
+          segPressStart[r][c] = currentMillis;
+
+          // Treffer nur melden, wenn kein Stuck aktiv, Feld nicht ignoriert & Entprellzeit abgelaufen
+          if (!anyStuckActive && !segIgnored[r][c] && (currentMillis - lastHitTime > debounceDelay)) {
+            Serial.print("HIT:");
+            Serial.println(dartBoard[r][c]);
             lastHitTime = currentMillis;
             lastPiezoBlockTime = currentMillis;
-            piezoTriggered = false;     
+            piezoTriggered = false;
             piezoSpikeCounter = 0;
             piezoHitTime = 0;
-            hitFound = true;
-            break;
+          }
+        } else {
+          // Kontakt wird gehalten -> Stuck-Prüfung (1000 ms)
+          if (!segStuck[r][c] && !segIgnored[r][c] && (currentMillis - segPressStart[r][c] >= stuckThresholdMs)) {
+            segStuck[r][c] = true;
+            anyStuckActive = true;
+            piezoTriggered = false;
+            piezoSpikeCounter = 0;
+            piezoHitTime = 0;
+            lastPiezoBlockTime = currentMillis;
+            Serial.print("STUCK:");
+            Serial.println(dartBoard[r][c]);
+          }
+        }
+      } else if (segPressed[r][c]) {
+        // Kontakt ist wieder offen -> Release-Entprellung abwarten
+        if (segReleaseStart[r][c] == 0) {
+          segReleaseStart[r][c] = currentMillis;
+        }
+        unsigned long reqRelease = (segStuck[r][c] || segIgnored[r][c]) ? stuckClearDelay : normalReleaseDelay;
+        if (currentMillis - segReleaseStart[r][c] >= reqRelease) {
+          bool wasStuck = segStuck[r][c];
+          segPressed[r][c] = false;
+          segStuck[r][c] = false;
+          segIgnored[r][c] = false; // Falls sich ein ignoriertes Feld selbst befreit, wieder aktivieren
+          segReleaseStart[r][c] = 0;
+          if (wasStuck) {
+            stuckStateChanged = true;
+            lastHitTime = currentMillis;
+            lastPiezoBlockTime = currentMillis;
           }
         }
       }
-      digitalWrite(rowPins[r], HIGH); 
     }
+    digitalWrite(rowPins[r], HIGH);
   }
 
-  // 2. Piezo-Auswertung mit Einschlag-Bestätigung (filtert Einzel-Spikes, 500 ms Sperre)
-  if (currentMillis - lastPiezoBlockTime > piezoDebounceDelay) {
+  if (stuckStateChanged) {
+    reportCurrentStuckState();
+  }
+
+  // 2. Piezo-Auswertung mit Einschlag-Bestätigung (während Stuck komplett pausiert)
+  if (!anyStuckActive && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
     int piezoValue = analogRead(piezoPin);
     if (!piezoTriggered) {
       if (piezoValue >= piezoThreshold) {
@@ -338,7 +443,7 @@ void loop() {
   }
 
   // 3. Fehlwurf erst melden, wenn das 130-ms-Matrix-Vorrang-Fenster ohne Matrixtreffer abläuft
-  if (piezoTriggered && (currentMillis - piezoHitTime >= piezoMatrixWaitTime)) {
+  if (!anyStuckActive && piezoTriggered && (currentMillis - piezoHitTime >= piezoMatrixWaitTime)) {
     Serial.println("MISS:1");
     piezoTriggered = false; 
     piezoSpikeCounter = 0;
