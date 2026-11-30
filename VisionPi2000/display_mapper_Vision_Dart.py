@@ -1,5 +1,5 @@
 # Datei: display_mapper_Vision_Dart.py
-# Version: 1.1.5
+# Version: 1.1.6
 
 import time
 
@@ -39,7 +39,6 @@ class LoewenDisplay:
             "L": ["D", "E", "F"],            # L
             "A": ["A", "B", "C", "E", "F", "G"],
             "C": ["A", "D", "E", "F"],
-            "K": ["A", "C", "E", "F", "G"],  # K (7-Segment-Darstellung)
             "P": ["A", "B", "E", "F", "G"],
             "N": ["C", "E", "G"],
             "Y": ["B", "C", "D", "F", "G"]
@@ -372,7 +371,7 @@ class LoewenDisplay:
                 self.set_led(chip, col, row, i < marks)
 
     def show_stuck(self, segment):
-        """Zeigt 'STUCK' + Feld (oder Bullseye-Icon) auf den Cricket-7-Segment-Anzeigen an."""
+        """Zeigt 'FAIL' + Feld (oder Bullseye-Icon) auf den Cricket-7-Segment-Anzeigen an."""
         self.check_light_auto_on()
         if not self._stuck_active:
             self._saved_buffer = [row[:] for row in self.buffer]
@@ -383,8 +382,8 @@ class LoewenDisplay:
         for d in cricket_disps:
             self.set_disp_char(d, " ")
 
-        # "STUCK" auf die ersten 5 Stellen (Disp 13..17) schreiben
-        for d, ch in zip(cricket_disps[:5], "STUCK"):
+        # "FAIL" sauber auf die ersten beiden 2er-Paare (Disp 13..16) schreiben
+        for d, ch in zip(cricket_disps[:4], "FAIL"):
             self.set_disp_char(d, ch)
 
         seg = str(segment or "").strip().lower()
