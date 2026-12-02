@@ -159,30 +159,6 @@ curl -sSL [https://raw.githubusercontent.com/muessio/VisionPi2000/stable/Update.
 
 ---
 
-## 📝 Changelog
-
-### Aktuelles Update (Neues Spiel „Cyber Rallye“ & Cricket-Spieler-LEDs)
-
-- **Neues Spielmodul (`game_cyber_rallye.py` v1.0.5):**
-  - Eigenständiges Etappen-Rennen im Cyber-Circuit-Design mit den Modi *Sprint (500 km)*, *Grand Prix (900 km)* und *Battle-Rallye (600 km)* inklusive Neon-Highway-Streckenkarte, Checkpoint-Schranken mit Zufallsaufgaben, Bullseye-Cyber-Slot (Boxenstopp) und *Bullseye-Berry*-Bot-Unterstützung.
-  - **Hardware-Display-Mapping:** Spieler-7-Segment-Anzeigen zeigen dauerhaft die gefahrenen Kilometer aller Teilnehmer; die 6 Cricket-LED-Balken stellen für alle Spieler gleichzeitig den exakten **Drittel-Fortschritt** jeder Etappe dar; sauberer Display-Resync nach der Sieges-Blinkanimation.
-- **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.4):**
-  - Die 8 Cricket-Spieler-LED-Paare (`PIND1..8` auf U2 Spalte D und U3 Spalte C laut Schaltplan Blatt 3) wurden als eigenes Mapping (`CRICKET_PLAYER_LEDS`) mit separater Methode `set_cricket_active_player()` integriert. Dadurch leuchten die Cricket-Spieler-LEDs gezielt nur in Spielen mit Cricket-Anzeige und bleiben bei X01-Spielen aus.
-- **Cricket (`game_cricket.py` v1.1.8):** Synchronisierte Ansteuerung der Cricket-Spieler-LEDs (`set_cricket_active_player()`) ergänzt.
-- **Hauptmenü & Spieleanleitung (`visionpi.py` v1.1.16-main & `game_spieleanleitung.py` v1.2.7):** *Cyber Rallye* vollständig in Hauptmenü, Zero-Lag-Asset-Preloader, System-Info-Übersicht und das integrierte Regelwerk aufgenommen.
-
-### Vorheriges Update (Sensorik-, Display- & UI-Feinschliff)
-
-* **Arduino-Firmware (`v1.6.4`):** Separate 500 ms-Piezo-Sperrzeit nach Treffern/Fehlwürfen ergänzt sowie Matrix-Einschwingzeit (100 µs) und Piezo-Erkennungsschwelle (18) optimiert. Der abgestimmte Spike-Filter (piezoConfirmCount = 2) blockt Störimpulse zuverlässig, erkennt aber auch schwächere Einschläge im oberen Board-Bereich sauber.
-* **Alle 7 Spielmodule (`game_x01.py` v1.1.12, `game_cricket.py` v1.1.7, `game_elimination.py` v1.1.8, `game_splitscore.py` v1.1.12, `game_shanghai.py` v1.1.6, `game_aroundclock.py` v1.1.6, `game_fruit_splasher.py` v1.3.3):**
-  * Einheitliche **1,5-Sekunden-Piezo-Sperre** direkt nach jedem Spielerwechsel integriert, um Fehlwurf-Auslösungen beim Pfeileziehen zu vermeiden.
-  * Eigene **Gold-Farbe (`BERRY_COLOR` / `GOLDEN_BERRY`)** für den Bot *Bullseye-Berry* eingeführt, damit er sich optisch klar von Spieler 1 unterscheidet.
-* **Checkout-Rechner (`game_x01.py` v1.1.12 & `game_elimination.py` v1.1.8):** Bullseye (50) wird in der Finish-Route immer ans Ende sortiert; die 7-Segment-Ausgabe auf dem Hardware-Display erfolgt von rechts nach links direkt neben dem Bullseye-Icon, sodass keine optischen Lücken mehr entstehen.
-* **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.2):** Vertauschte 2. und 3. Cricket-LED bei Spieler 4 auf Segment 19 korrigiert.
-* **Hauptmenü (`visionpi.py` v1.1.16-main/stable):** Die Spieleranzahl-Anzeige ergänzt bei gewähltem Bot-Modus dynamisch **`+ Berry`** (z. B. `Spieleranzahl: 2 + Berry`).
-
----
-
 ## ☕ Unterstützung & Spenden (Support the Project)
 
 **VisionPi2000** ist ein freies, in der Freizeit entwickeltes Source-Available-Hobbyprojekt und wird nicht hinter einer Paywall versteckt. Die Nutzung ist für Privatpersonen im Rahmen der Lizenzbestimmungen frei.
@@ -194,5 +170,32 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 💖 **[Supporte das Projekt via GitHub Sponsors](https://github.com/sponsors/muessio)** 💖
 
 *(Rechtlicher Hinweis: Da ich dieses Projekt als Privatperson und nicht gewerblich betreibe, handelt es sich bei allen Unterstützungen um rein freiwillige Zuwendungen/Schenkungen ohne Anspruch auf exklusive Gegenleistungen, kommerziellen Support oder Rechnungsstellung mit ausgewiesener Umsatzsteuer).*
+
+---
+
+## 📝 Changelog
+
+### 12/2026 – Stuck-Dart-Erkennung & rollierendes Hauptmenü
+
+* **Arduino-Firmware (`v1.6.5`):**
+  * **Echte Matrix-Flankenerkennung:** Jedes Segment meldet pro Einschlag exakt einmal `HIT` und bleibt bis zum sauberen Öffnen gesperrt – Mehrfachzählungen bei klemmenden Darts oder Segmenten sind damit ausgeschlossen.
+  * **Stuck-Dart-Erkennung (1000 ms):** Bleibt ein Kontakt länger als 1 Sekunde geschlossen, sendet der Arduino `STUCK:<Segment>` und pausiert den Piezo-Fehlwurf-Sensor, sodass beim Befreien des Darts kein Fehlwurf gezählt wird. Nach 300 ms stabil offenem Kontakt erfolgt automatisch die Entwarnung (`STUCK:CLEAR`).
+  * **Boot-Schutz & Diagnose-Befehle:** Beim Einschalten bereits klemmende Segmente lösen keinen Geister-Treffer aus. Zusätzlich stehen die seriellen Befehle `STUCK:IGNORE` und `STUCK:CHECK` bereit.
+* **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.6):**
+  * Neue Methoden `show_stuck()` und `clear_stuck()` integriert: Bei einem klemmenden Segment zeigen die Cricket-7-Segment-Anzeigen sauber **`FA IL`** sowie hinten das betroffene Feld (inkl. `d`/`t`-Kennung) bzw. das Bullseye-Icon. Sobald das Segment wieder frei ist, wird der vorherige Display-Zustand automatisch 1:1 wiederhergestellt.
+* **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.19-main):**
+  * **Zentraler `StuckSerialProxy`:** Fängt `STUCK:`- und `STUCK:CLEAR`-Meldungen zentral für das Hauptmenü und alle Spielmodule ab – 100 % abwärtskompatibel zu nicht aktualisierten Arduinos (`v1.6.4` oder älter) sowie anderen Display-Mappern.
+  * **Rollierende Listen für alle 3 Spalten (`SPIEL`, `OPTION`, `MODUS`):** Der aktuell ausgewählte Eintrag steht immer ganz oben, die restlichen Einträge rollen darunter durch. Die sichtbare Zeilenanzahl wird dynamisch aus der Spaltenhöhe berechnet (inkl. dezentem `▼`-Hinweis bei Überlänge) – kein Überlauf mehr im 4:3-Layout, ohne die Schriftgröße verkleinern zu müssen.
+
+### 11/2026 – Image-Build-Fix, „Cyber Rallye“, Cricket-Spieler-LEDs & Sensorik-/UI-Feinschliff
+
+* **GitHub-Actions SD-Karten-Image-Workflow (`.github/workflows/build-pi-image.yml`):**
+  * `overlayroot` und `initramfs-tools` werden direkt im `chroot` vorinstalliert und der First-Boot-OverlayFS-Dienst wurde gehärtet (inkl. Protokoll unter `/boot/firmware/overlay-setup.log`), sodass der Read-Only-Schreibschutz ab Boot 2 zuverlässig greift und Online-Updates sauber durchlaufen.
+* **Neues Spielmodul (`game_cyber_rallye.py` v1.0.5):** Etappen-Rennen im Cyber-Circuit-Design (*Sprint 500 km*, *Grand Prix 900 km*, *Battle-Rallye 600 km*) mit Neon-Highway-Streckenkarte, Checkpoint-Schranken, Bullseye-Boxenstopp, *Bullseye-Berry*-Bot sowie Hardware-Mapping (Kilometer auf den Spieleranzeigen, Drittel-Fortschritt auf den Cricket-LEDs); vollständig in Hauptmenü, Asset-Preloader und Spieleanleitung (`game_spieleanleitung.py` v1.2.7) integriert.
+* **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.2 – v1.1.4):** Separates Mapping `CRICKET_PLAYER_LEDS` (`PIND1..8`) mit `set_cricket_active_player()` ergänzt (inkl. Anbindung in `game_cricket.py` v1.1.8) sowie vertauschte 2./3. Cricket-LED bei Spieler 4 auf Segment 19 korrigiert.
+* **Arduino-Firmware (`v1.6.4`):** Separate 500-ms-Piezo-Sperrzeit nach Treffern/Fehlwürfen, 100 µs Matrix-Einschwingzeit, Piezo-Schwelle 18 und Spike-Filter (`piezoConfirmCount = 2`) optimiert.
+* **Alle Spielmodule & Hauptmenü (`visionpi.py` v1.1.16):** Einheitliche 1,5-Sekunden-Piezo-Sperre nach Spielerwechsel, eigene Gold-Farbe (`BERRY_COLOR` / `GOLDEN_BERRY`) für *Bullseye-Berry*, optimierter Checkout-Rechner (Bullseye am Finish-Ende, rechtsbündige 7-Segment-Ausgabe) sowie dynamische **`+ Berry`**-Anzeige bei der Spieleranzahl im Hauptmenü.
+
+---
 
 ![Besucher](https://hits.sh/muessio.github.io/VisionPi2000.svg)
