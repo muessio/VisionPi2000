@@ -1,5 +1,5 @@
 # Datei: display_mapper_Vision_Dart.py
-# Version: 1.1.4
+# Version: 1.1.6
 
 import time
 
@@ -9,6 +9,8 @@ class LoewenDisplay:
         self.buffer = [[0 for _ in range(8)] for _ in range(9)]
         self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
         self.light_state = True
+        self._stuck_active = False
+        self._saved_buffer = None
 
         self.FONT = {
             "0": ["A", "B", "C", "D", "E", "F"],
@@ -368,10 +370,61 @@ class LoewenDisplay:
             for i, (chip, col, row) in enumerate(leds):
                 self.set_led(chip, col, row, i < marks)
 
+    def show_stuck(self, segment):
+        """Zeigt 'FAIL' + Feld (oder Bullseye-Icon) auf den Cricket-7-Segment-Anzeigen an."""
+        self.check_light_auto_on()
+        if not self._stuck_active:
+            self._saved_buffer = [row[:] for row in self.buffer]
+            self._stuck_active = True
+
+        # Alle 12 Cricket-7-Segment-Stellen (Disp 13..24) leeren
+        cricket_disps = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+        for d in cricket_disps:
+            self.set_disp_char(d, " ")
+
+        # "FAIL" sauber auf die ersten beiden 2er-Paare (Disp 13..16) schreiben
+        for d, ch in zip(cricket_disps[:4], "FAIL"):
+            self.set_disp_char(d, ch)
+
+        seg = str(segment or "").strip().lower()
+        if seg in ("b", "db", "25", "50", "bull"):
+            self.set_bullseye_icon(True)
+        else:
+            self.set_bullseye_icon(False)
+            prefix = ""
+            if seg.startswith(("d", "t")):
+                prefix = seg[0].upper()
+                num_part = seg[1:]
+            else:
+                num_part = seg
+
+            if prefix:
+                self.set_disp_char(22, prefix)
+
+            digits = "".join(ch for ch in num_part if ch.isdigit())
+            if digits:
+                num_str = f"{int(digits):2d}"
+                self.set_disp_char(23, num_str[0])
+                self.set_disp_char(24, num_str[1])
+
+        self.update()
+
+    def clear_stuck(self):
+        """Stellt den ursprünglichen Display-Zustand vor der Stuck-Meldung wieder her."""
+        if not self._stuck_active:
+            return
+        if self._saved_buffer is not None:
+            self.buffer = [row[:] for row in self._saved_buffer]
+        self._saved_buffer = None
+        self._stuck_active = False
+        self.update()
+
     def clear_buffer(self):
         self.buffer = [[0 for _ in range(8)] for _ in range(9)]
 
     def clear_all(self):
+        self._stuck_active = False
+        self._saved_buffer = None
         self.buffer = [[0 for _ in range(8)] for _ in range(9)]
         self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
         if not self.ser: return

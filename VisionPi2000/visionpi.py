@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.18-stable
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen & rollierenden Listen
+# Version: 1.1.19-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
 import serial
@@ -43,7 +43,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.18-stable"
+VERSION = "1.1.19-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -446,6 +446,32 @@ def init_serial():
             continue
     return None
 
+class StuckSerialProxy:
+    """Fängt STUCK:-Meldungen zentral für Hauptmenü und alle Spielmodule ab."""
+    def __init__(self, ser, display):
+        self._ser = ser
+        self._display = display
+
+    def readline(self, *args, **kwargs):
+        raw = self._ser.readline(*args, **kwargs)
+        if raw:
+            try:
+                line = raw.decode('utf-8', 'ignore').strip()
+                if line == "STUCK:CLEAR":
+                    if hasattr(self._display, "clear_stuck"):
+                        self._display.clear_stuck()
+                    return b""
+                elif line.startswith("STUCK:"):
+                    if hasattr(self._display, "show_stuck"):
+                        self._display.show_stuck(line.split(":", 1)[1])
+                    return b""
+            except Exception:
+                pass
+        return raw
+
+    def __getattr__(self, name):
+        return getattr(self._ser, name)
+
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
     GOLD_ACCENT = (255, 205, 45)
@@ -542,7 +568,9 @@ def main():
             pass
     
     ser = init_serial()
-    display = LoewenDisplay(ser) 
+    display = LoewenDisplay(ser)
+    if ser:
+        ser = StuckSerialProxy(ser, display)
     display.set_light(True)      
     display.clear_all()
 
