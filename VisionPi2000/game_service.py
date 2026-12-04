@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.1
+# Version: 1.2.2
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -229,7 +229,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
 
     run_sudo("systemctl stop NetworkManager")
     run_sudo("systemctl stop wpa_supplicant")
-    run_sudo("killall wpa_supplicant")
+    run_sudo("pkill -9 wpa_supplicant || killall wpa_supplicant")
     run_sudo("rm -rf /var/run/wpa_supplicant/wlan0")
     time.sleep(0.5)
     
@@ -281,26 +281,45 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     screen.blit(wait_surf, ((sw - wait_surf.get_width()) // 2, box_y + int(box_h * 0.44)))
     pygame.display.flip()
 
-    run_sudo("killall wpa_supplicant")
+    run_sudo("pkill -9 wpa_supplicant || killall wpa_supplicant")
     run_sudo(f"rm -f {tmp_wpa}")
     run_sudo("systemctl start wpa_supplicant")
     run_sudo("systemctl start NetworkManager")
-    time.sleep(4)
+    time.sleep(5)
     
     if wps_ok and ssid_found and psk_found:
         settings = load_settings()
         settings["wifi_ssid"] = ssid_found
         settings["wifi_password"] = psk_found
         save_settings(settings)
-        
-        run_sudo("nmcli device disconnect wlan0")
-        run_sudo("nmcli device wifi rescan")
-        time.sleep(2)
-        
-        connect_res = subprocess.run(f'sudo nmcli device wifi connect "{ssid_found}" password "{psk_found}"', shell=True, capture_output=True)
-        if connect_res.returncode != 0:
-            run_sudo(f'nmcli connection up "{ssid_found}"')
-            
+
+        subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stderr=subprocess.DEVNULL)
+        r = subprocess.run([
+            "sudo", "nmcli", "connection", "modify", "VisionPi-Setup",
+            "802-11-wireless.ssid", str(ssid_found),
+            "802-11-wireless-security.key-mgmt", "wpa-psk",
+            "802-11-wireless-security.psk", str(psk_found),
+            "connection.autoconnect", "yes"
+        ], stderr=subprocess.DEVNULL)
+        if r.returncode != 0:
+            subprocess.run([
+                "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
+                "con-name", "VisionPi-Setup", "ssid", str(ssid_found),
+                "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", str(psk_found),
+                "autoconnect", "yes"
+            ], stderr=subprocess.DEVNULL)
+
+        up_res = subprocess.run(["sudo", "nmcli", "connection", "up", "VisionPi-Setup"], capture_output=True)
+        if up_res.returncode != 0:
+            run_sudo("nmcli device wifi rescan")
+            time.sleep(2)
+            connect_res = subprocess.run(
+                ["sudo", "nmcli", "device", "wifi", "connect", str(ssid_found), "password", str(psk_found)],
+                capture_output=True
+            )
+            if connect_res.returncode != 0:
+                subprocess.run(["sudo", "nmcli", "connection", "up", "VisionPi-Setup"], stderr=subprocess.DEVNULL)
+
         time.sleep(2)
         return True
         
