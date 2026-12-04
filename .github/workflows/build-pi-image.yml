@@ -105,19 +105,67 @@ jobs:
             apt-get install -y overlayroot
           fi
 
-          # One-Shot-Dienst: Aktiviert OverlayFS erst NACH dem SD-Karten-Auto-Expand (Boot 2)
+          # First-Boot-Skript: Entsperrt WLAN/rfkill dauerhaft auf der echten Pi-Hardware
+          # und aktiviert OverlayFS erst NACH dem SD-Karten-Auto-Expand (Boot 2)
+          cat << 'FIRSTBOOT_EOF' > /usr/local/sbin/visionpi-firstboot-overlay.sh
+          #!/bin/bash
+          set -x
+
+          if grep -q "overlayroot=" /proc/cmdline; then
+            exit 0
+          fi
+
+          # 1. WLAN-Ländercode (DE) fest in cmdline.txt verankern
+          if [ -f /boot/firmware/cmdline.txt ] && ! grep -q "cfg80211.ieee80211_regdom=" /boot/firmware/cmdline.txt; then
+            sed -i 's/$/ cfg80211.ieee80211_regdom=DE/' /boot/firmware/cmdline.txt
+          fi
+
+          # 2. rfkill auf der echten Pi-Hardware entsperren & persistent auf 0 setzen (bevor OverlayFS einfriert)
+          rfkill unblock all || true
+          if [ -d /var/lib/systemd/rfkill ]; then
+            for rf in /var/lib/systemd/rfkill/*; do
+              [ -f "$rf" ] && echo 0 > "$rf"
+            done
+          fi
+
+          # 3. NetworkManager WLAN-Status dauerhaft auf aktiv setzen
+          mkdir -p /var/lib/NetworkManager
+          cat << 'NMSTATE_EOF' > /var/lib/NetworkManager/NetworkManager.state
+          [main]
+          NetworkingEnabled=true
+          WirelessEnabled=true
+          WWANEnabled=true
+          NMSTATE_EOF
+
+          # 4. OverlayFS aktivieren (Boot-Partition bleibt für settings.json beschreibbar)
+          raspi-config nonint enable_overlayfs && raspi-config nonint disable_bootro
+
+          if grep -q "overlayroot=" /boot/firmware/cmdline.txt; then
+            systemctl disable visionpi-enable-overlay.service
+            rm -f /etc/systemd/system/visionpi-enable-overlay.service
+            rm -f /usr/local/sbin/visionpi-firstboot-overlay.sh
+            sync
+            systemctl reboot
+          else
+            echo "FEHLER: overlayroot nicht in cmdline.txt gesetzt"
+            exit 1
+          fi
+          FIRSTBOOT_EOF
+          chmod +x /usr/local/sbin/visionpi-firstboot-overlay.sh
+
+          # One-Shot-Dienst: Blockiert Auto-Login/GUI (getty@tty1), bis WLAN-Init & OverlayFS durch sind
           cat << 'SERVICE_EOF' > /etc/systemd/system/visionpi-enable-overlay.service
           [Unit]
-          Description=VisionPi2000 First-Boot OverlayFS Aktivierung
-          After=local-fs.target systemd-udev-settle.service
+          Description=VisionPi2000 First-Boot WLAN-Init & OverlayFS Aktivierung
+          After=local-fs.target systemd-udev-settle.service systemd-rfkill.service
           Wants=systemd-udev-settle.service
-          Before=lightdm.service
+          Before=getty@tty1.service lightdm.service display-manager.service
 
           [Service]
           Type=oneshot
           StandardOutput=append:/boot/firmware/overlay-setup.log
           StandardError=append:/boot/firmware/overlay-setup.log
-          ExecStart=/bin/bash -c 'set -x; if grep -q "overlayroot=" /proc/cmdline; then exit 0; fi; raspi-config nonint enable_overlayfs && raspi-config nonint disable_bootro; if grep -q "overlayroot=" /boot/firmware/cmdline.txt; then systemctl disable visionpi-enable-overlay.service; rm -f /etc/systemd/system/visionpi-enable-overlay.service; sync; systemctl reboot; else echo "FEHLER: overlayroot nicht in cmdline.txt gesetzt"; exit 1; fi'
+          ExecStart=/usr/local/sbin/visionpi-firstboot-overlay.sh
 
           [Install]
           WantedBy=multi-user.target
@@ -211,4 +259,3 @@ jobs:
               --title "VisionPi2000 Raspberry Pi Image (${TAG})" \
               --notes "Automatisch gebautes Raspberry Pi OS Lite (64-Bit) Image aus dem Branch \`${TARGET_BRANCH}\` im Appliance-Modus (ohne SSH, ohne Standard-Passwort, automatisches Partition-Expand + OverlayFS beim Erststart)."
           fi
-          
