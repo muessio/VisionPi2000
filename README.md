@@ -175,7 +175,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 12/2026 – Stuck-Dart-Erkennung & rollierendes Hauptmenü
+### 12/2026 – Stuck-Dart-Erkennung, rollierendes Hauptmenü & Update-Verbesserung
 
 * **Arduino-Firmware (`v1.6.5`):**
   * **Echte Matrix-Flankenerkennung:** Jedes Segment meldet pro Einschlag exakt einmal `HIT` und bleibt bis zum sauberen Öffnen gesperrt – Mehrfachzählungen bei klemmenden Darts oder Segmenten sind damit ausgeschlossen.
@@ -186,11 +186,17 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 * **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.19):**
   * **Zentraler `StuckSerialProxy`:** Fängt `STUCK:`- und `STUCK:CLEAR`-Meldungen zentral für das Hauptmenü und alle Spielmodule ab – 100 % abwärtskompatibel zu nicht aktualisierten Arduinos (`v1.6.4` oder älter) sowie anderen Display-Mappern.
   * **Rollierende Listen für alle 3 Spalten (`SPIEL`, `OPTION`, `MODUS`):** Der aktuell ausgewählte Eintrag steht immer ganz oben, die restlichen Einträge rollen darunter durch. Die sichtbare Zeilenanzahl wird dynamisch aus der Spaltenhöhe berechnet (inkl. dezentem `▼`-Hinweis bei Überlänge) – kein Überlauf mehr im 4:3-Layout, ohne die Schriftgröße verkleinern zu müssen.
+* **Service-Menü (`game_service.py` v1.2.1):**
+  * **Ausfallsicheres Online-Update:** Strikte Branch-Whitelist (`stable` / `main`), HTTPS-`curl` mit festen Verbindungs-/Gesamt-Timeouts sowie automatischer Neustart zurück ins Hauptmenü (`os.execv`) bei Netzwerk- oder Download-Fehlern statt Hängenbleiben im schwarzen Bildschirm.
+  * **Zuverlässige Protokollierung:** Die Boot-Partition wird für den Update-Vorgang gezielt schreibbar eingehängt, sodass `update_log.txt` vollständig auf `bootfs` geschrieben und im Fehlerfall wieder schreibgeschützt verriegelt wird.
+* **Update-Skript (`Pi_Setup/Update.sh` – `stable` & `main`):**
+  * **Kaltstart-Netzwerkprüfung & Timeouts:** Wartet vor dem Download bis zu 20 Sekunden auf eine aktive GitHub-Verbindung und sichert alle `git clone`-Aufrufe (`VisionPi2000`, `paho-mqtt`, `python-qrcode`) mit 90-Sekunden-Timeout und bis zu 3 Wiederholungen ab.
+  * **WLAN-Boot-Optimierung:** `openbox/autostart` prüft nun vor dem Neuverbinden, ob das gespeicherte WLAN bereits aktiv ist, und verhindert so Verbindungs-Kollisionen direkt nach dem Kaltstart.
 
 ### 11/2026 – Image-Build-Fix, „Cyber Rallye“, Cricket-Spieler-LEDs & Sensorik-/UI-Feinschliff
 
 * **GitHub-Actions SD-Karten-Image-Workflow (`.github/workflows/build-pi-image.yml`):**
-  * `overlayroot` und `initramfs-tools` werden direkt im `chroot` vorinstalliert und der First-Boot-OverlayFS-Dienst wurde gehärtet (inkl. Protokoll unter `/boot/firmware/overlay-setup.log`), sodass der Read-Only-Schreibschutz ab Boot 2 zuverlässig greift und Online-Updates sauber durchlaufen.
+  * `overlayroot` und `initramfs-tools` werden direkt im `chroot` vorinstalliert und der First-Boot-OverlayFS-Dienst wurde verbessert (inkl. Protokoll unter `/boot/firmware/overlay-setup.log`), sodass der Read-Only-Schreibschutz ab Boot 2 zuverlässig greift und Online-Updates sauber durchlaufen.
 * **Neues Spielmodul (`game_cyber_rallye.py` v1.0.5):** Etappen-Rennen im Cyber-Circuit-Design (*Sprint 500 km*, *Grand Prix 900 km*, *Battle-Rallye 600 km*) mit Neon-Highway-Streckenkarte, Checkpoint-Schranken, Bullseye-Boxenstopp, *Bullseye-Berry*-Bot sowie Hardware-Mapping (Kilometer auf den Spieleranzeigen, Drittel-Fortschritt auf den Cricket-LEDs); vollständig in Hauptmenü, Asset-Preloader und Spieleanleitung (`game_spieleanleitung.py` v1.2.7) integriert.
 * **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.2 – v1.1.4):** Separates Mapping `CRICKET_PLAYER_LEDS` (`PIND1..8`) mit `set_cricket_active_player()` ergänzt (inkl. Anbindung in `game_cricket.py` v1.1.8) sowie vertauschte 2./3. Cricket-LED bei Spieler 4 auf Segment 19 korrigiert.
 * **Arduino-Firmware (`v1.6.4`):** Separate 500-ms-Piezo-Sperrzeit nach Treffern/Fehlwürfen, 100 µs Matrix-Einschwingzeit, Piezo-Schwelle 18 und Spike-Filter (`piezoConfirmCount = 2`) optimiert.
