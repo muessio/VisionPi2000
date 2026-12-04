@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.19-stable
+# Version: 1.1.20-stable
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
@@ -13,6 +13,7 @@ import time
 import json
 import importlib
 import subprocess
+import threading
 
 os.environ['SDL_RENDER_SCALE_QUALITY'] = '0'
 
@@ -43,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.19-stable"
+VERSION = "1.1.20-stable"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -207,29 +208,89 @@ def load_settings():
         pass
     return default_settings
 
+def _get_active_wifi_ssid():
+    """Liest die aktuell verbundene WLAN-SSID blitzschnell ohne blockierenden Scan."""
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=3
+        )
+        for line in res.stdout.splitlines():
+            if line.startswith("yes:"):
+                return line.split(":", 1)[1].strip()
+    except Exception:
+        pass
+    return ""
+
 def ensure_wifi_connection(settings):
+    """Läuft im Hintergrund-Thread, damit Startbild & Hauptmenü ohne Verzögerung starten."""
     ssid = settings.get("wifi_ssid", "").strip()
     password = settings.get("wifi_password", "").strip()
     if not ssid:
         return
-    
+
     try:
-        res = subprocess.run("nmcli -t -f active,ssid dev wifi | grep '^yes'", shell=True, capture_output=True, text=True, timeout=5)
-        current_ssid = res.stdout.split(":", 1)[1].strip() if res.stdout and ":" in res.stdout else ""
-        
-        if current_ssid != ssid:
-            print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
-            if current_ssid:
-                subprocess.run(f'sudo nmcli connection modify id "{current_ssid}" connection.autoconnect no >/dev/null 2>&1', shell=True, timeout=5)
-                subprocess.run("sudo nmcli device disconnect wlan0 >/dev/null 2>&1", shell=True, timeout=5)
-            
-            subprocess.run("sudo nmcli device wifi rescan >/dev/null 2>&1", shell=True, timeout=5)
+        if _get_active_wifi_ssid() == ssid:
+            return
+
+        # Kurz warten, falls openbox/autostart beim Booten gerade schon VisionPi-Setup verbindet
+        time.sleep(4)
+        current_ssid = _get_active_wifi_ssid()
+        if current_ssid == ssid:
+            return
+
+        print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
+        if current_ssid:
+            subprocess.run(
+                ["sudo", "nmcli", "connection", "modify", "id", current_ssid, "connection.autoconnect", "no"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+            )
+            subprocess.run(
+                ["sudo", "nmcli", "device", "disconnect", "wlan0"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+            )
+
+        subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+        if password:
+            r = subprocess.run(
+                [
+                    "sudo", "nmcli", "connection", "modify", "VisionPi-Setup",
+                    "802-11-wireless.ssid", ssid,
+                    "802-11-wireless-security.key-mgmt", "wpa-psk",
+                    "802-11-wireless-security.psk", password,
+                    "connection.autoconnect", "yes"
+                ],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+            )
+            if r.returncode != 0:
+                subprocess.run(
+                    [
+                        "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
+                        "con-name", "VisionPi-Setup", "ssid", ssid,
+                        "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password,
+                        "autoconnect", "yes"
+                    ],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+                )
+            up_res = subprocess.run(
+                ["sudo", "nmcli", "connection", "up", "VisionPi-Setup"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
+            )
+            if up_res.returncode != 0:
+                subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                time.sleep(2)
+                subprocess.run(
+                    ["sudo", "nmcli", "device", "wifi", "connect", ssid, "password", password],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
+                )
+        else:
+            subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             time.sleep(2)
-            
-            if password:
-                subprocess.run(f'sudo nmcli device wifi connect "{ssid}" password "{password}" >/dev/null 2>&1', shell=True, timeout=12)
-            else:
-                subprocess.run(f'sudo nmcli device wifi connect "{ssid}" >/dev/null 2>&1', shell=True, timeout=12)
+            subprocess.run(
+                ["sudo", "nmcli", "device", "wifi", "connect", ssid],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
+            )
     except Exception as e:
         print(f"WLAN Auto-Connect Fehler: {e}")
 
@@ -526,7 +587,7 @@ def main():
     pygame.mixer.Sound = _cached_sound
     
     settings = load_settings()
-    ensure_wifi_connection(settings) 
+    threading.Thread(target=ensure_wifi_connection, args=(settings,), daemon=True).start()
     
     is_16_9 = (settings.get("format", "4:3") == "16:9")
     mapper_name = settings.get("mapper", "display_mapper_Vision_Dart")
