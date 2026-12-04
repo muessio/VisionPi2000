@@ -1,19 +1,12 @@
 #!/bin/bash
 # =====================================================================
 # VisionPi2000 - Öffentliches UPDATE-Skript (Debian Trixie & OverlayFS)
-# Branch-Standard: main
-# Inkl. Timeouts, Retries, Branch-Whitelist & WLAN-Race-Condition-Fix
+# Fester Ziel-Branch: stable (funktioniert per Service-Menü & curl | bash)
+# Inkl. Timeouts, Retries & sauberem WLAN-Autostart-Restore (ohne Scan-Timeout)
 # Hauptnutzer: visionpi2000
 # =====================================================================
 
-DEFAULT_BRANCH="main"
-BRANCH="${1:-$DEFAULT_BRANCH}"
-
-# Strikte Branch-Whitelist (Schutz vor fehlerhaften/manipulierten Parametern)
-if [ "$BRANCH" != "stable" ] && [ "$BRANCH" != "main" ]; then
-    echo "WARNUNG: Ungültiger Branch '$BRANCH' – falle zurück auf '$DEFAULT_BRANCH'."
-    BRANCH="$DEFAULT_BRANCH"
-fi
+BRANCH="stable"
 
 # Hilfsfunktion für robustes git clone mit Timeout & Wiederholungen
 safe_git_clone() {
@@ -213,7 +206,7 @@ else
     echo "[INFO] WLAN-Profil bereits auf SD-Karte vorhanden."
 fi
 
-# 11.5 Openbox-Autostart auf der SD-Karte aktualisieren (WLAN-Restore nur, wenn noch nicht verbunden!)
+# 11.5 Openbox-Autostart auf der SD-Karte aktualisieren (WLAN-Restore ohne blockierenden Scan)
 OPENBOX_DIR="${SYS_ROOT}/home/visionpi2000/.config/openbox"
 sudo mkdir -p "$OPENBOX_DIR"
 cat << 'EOF' | sudo tee "$OPENBOX_DIR/autostart" > /dev/null
@@ -225,7 +218,7 @@ xset s off
 xset -dpms
 xset s noblank
 
-# Gespeichertes WLAN aus settings.json beim Booten nur wiederherstellen, falls noch nicht aktiv verbunden
+# Gespeichertes WLAN aus settings.json beim Booten automatisch wiederherstellen (ohne Scan-Timeout!)
 python3 -c '
 import json, subprocess, os
 for p in ["/boot/firmware/settings.json", "/boot/settings.json"]:
@@ -235,8 +228,15 @@ for p in ["/boot/firmware/settings.json", "/boot/settings.json"]:
             ssid = (d.get("wifi_ssid") or d.get("ssid") or d.get("wlan_ssid") or "").strip()
             psk = (d.get("wifi_psk") or d.get("psk") or d.get("wifi_password") or d.get("password") or d.get("wlan_psk") or "").strip()
             if ssid and psk:
-                chk = subprocess.run("nmcli -t -f active,ssid dev wifi | grep ^yes", shell=True, capture_output=True, text=True, timeout=5)
-                cur = chk.stdout.split(":", 1)[1].strip() if chk.stdout and ":" in chk.stdout else ""
+                cur = ""
+                try:
+                    chk = subprocess.run(["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"], capture_output=True, text=True, timeout=3)
+                    for line in chk.stdout.splitlines():
+                        if line.startswith("yes:"):
+                            cur = line.split(":", 1)[1].strip()
+                            break
+                except Exception:
+                    cur = ""
                 if cur != ssid:
                     subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stderr=subprocess.DEVNULL)
                     r = subprocess.run(["sudo", "nmcli", "connection", "modify", "VisionPi-Setup", "802-11-wireless.ssid", str(ssid), "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk", str(psk), "connection.autoconnect", "yes"], stderr=subprocess.DEVNULL)
