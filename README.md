@@ -186,7 +186,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 * **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.19):**
   * **Zentraler `StuckSerialProxy`:** Fängt `STUCK:`- und `STUCK:CLEAR`-Meldungen zentral für das Hauptmenü und alle Spielmodule ab – 100 % abwärtskompatibel zu nicht aktualisierten Arduinos (`v1.6.4` oder älter) sowie anderen Display-Mappern.
   * **Rollierende Listen für alle 3 Spalten (`SPIEL`, `OPTION`, `MODUS`):** Der aktuell ausgewählte Eintrag steht immer ganz oben, die restlichen Einträge rollen darunter durch. Die sichtbare Zeilenanzahl wird dynamisch aus der Spaltenhöhe berechnet (inkl. dezentem `▼`-Hinweis bei Überlänge) – kein Überlauf mehr im 4:3-Layout, ohne die Schriftgröße verkleinern zu müssen.
-* **Service-Menü (`game_service.py` v1.2.1):**
+* **Service-Menü (`game_service.py` v1.2.2):**
   * **Ausfallsicheres Online-Update:** Strikte Branch-Whitelist (`stable` / `main`), HTTPS-`curl` mit festen Verbindungs-/Gesamt-Timeouts sowie automatischer Neustart zurück ins Hauptmenü (`os.execv`) bei Netzwerk- oder Download-Fehlern statt Hängenbleiben im schwarzen Bildschirm.
   * **Zuverlässige Protokollierung:** Die Boot-Partition wird für den Update-Vorgang gezielt schreibbar eingehängt, sodass `update_log.txt` vollständig auf `bootfs` geschrieben und im Fehlerfall wieder schreibgeschützt verriegelt wird.
 * **Update-Skript (`Pi_Setup/Update.sh` – `stable` & `main`):**
