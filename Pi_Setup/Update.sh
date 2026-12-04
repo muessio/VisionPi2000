@@ -1,12 +1,12 @@
 #!/bin/bash
 # =====================================================================
 # VisionPi2000 - Öffentliches UPDATE-Skript (Debian Trixie & OverlayFS)
-# Fester Ziel-Branch: stable (funktioniert per Service-Menü & curl | bash)
+# Fester Ziel-Branch: main (funktioniert per Service-Menü & curl | bash)
 # Inkl. Timeouts, Retries & sauberem WLAN-Autostart-Restore (ohne Scan-Timeout)
 # Hauptnutzer: visionpi2000
 # =====================================================================
 
-BRANCH="stable"
+BRANCH="main"
 
 # Hilfsfunktion für robustes git clone mit Timeout & Wiederholungen
 safe_git_clone() {
