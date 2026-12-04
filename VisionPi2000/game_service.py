@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.2
+# Version: 1.2.3
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -161,12 +161,16 @@ def get_available_mappers():
 
 def get_wifi_status():
     try:
-        res = subprocess.run("nmcli -t -f active,ssid dev wifi | grep '^yes'", shell=True, capture_output=True, text=True, timeout=4)
-        if res.stdout:
-            ssid = res.stdout.split(":", 1)[1].strip()
-            ip_res = subprocess.run("hostname -I", shell=True, capture_output=True, text=True, timeout=3)
-            ip = ip_res.stdout.split()[0] if ip_res.stdout else "Keine IP"
-            return f"Verbunden ({ssid})  •  IP: {ip}"
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=4
+        )
+        for line in res.stdout.splitlines():
+            if line.startswith("yes:"):
+                ssid = line.split(":", 1)[1].strip()
+                ip_res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3)
+                ip = ip_res.stdout.split()[0] if ip_res.stdout else "Keine IP"
+                return f"Verbunden ({ssid})  •  IP: {ip}"
     except Exception:
         pass
     return "Nicht verbunden"
@@ -216,7 +220,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     tmp_wpa = "/tmp/wps_temp.conf"
     try:
         with open(tmp_wpa, "w") as f:
-            f.write("ctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\n")
+            f.write("country=DE\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\n")
     except Exception:
         return False
 
@@ -231,6 +235,8 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     run_sudo("systemctl stop wpa_supplicant")
     run_sudo("pkill -9 wpa_supplicant || killall wpa_supplicant")
     run_sudo("rm -rf /var/run/wpa_supplicant/wlan0")
+    run_sudo("rfkill unblock wifi")
+    run_sudo("ip link set wlan0 up")
     time.sleep(0.5)
     
     run_sudo(f"wpa_supplicant -B -i wlan0 -c {tmp_wpa}")
