@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.0
+# Version: 1.2.1
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -310,6 +310,10 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
 def do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, branch):
     GOLD = (255, 205, 45)
     NEON_GREEN = (0, 255, 157)
+
+    # Strikte Branch-Whitelist gegen fehlerhafte oder manipulierte settings.json
+    branch = branch if branch in ("stable", "main") else "stable"
+
     boot_dir = get_boot_dir()
     log_file = os.path.join(boot_dir, "update_log.txt")
     
@@ -333,13 +337,30 @@ def do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, 
 
     pygame.quit()
 
-    cmd = (
-        f'curl -s https://raw.githubusercontent.com/muessio/VisionPi2000/{branch}/Pi_Setup/Update.sh -o /tmp/Update.sh '
-        f'&& sudo bash /tmp/Update.sh | tee {log_file}'
+    # Boot-Partition kurzzeitig schreibbar machen, damit update_log.txt zuverlässig gespeichert wird
+    if boot_dir != ".":
+        run_sudo(f'mount -o remount,rw {boot_dir}')
+
+    update_url = f"https://raw.githubusercontent.com/muessio/VisionPi2000/{branch}/Pi_Setup/Update.sh"
+    bash_script = (
+        f'set -o pipefail; '
+        f'{{ '
+        f'echo "=== VisionPi2000 Online-Update gestartet ($(date)) | Branch: {branch} ==="; '
+        f'curl -fSL --proto "=https" --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 2 '
+        f'"{update_url}" -o /tmp/Update.sh '
+        f'&& sudo bash /tmp/Update.sh "{branch}"; '
+        f'}} 2>&1 | sudo tee "{log_file}" >/dev/null'
     )
 
-    os.system(cmd)
-    sys.exit(0)
+    subprocess.run(["bash", "-c", bash_script], check=False)
+
+    # Wenn wir hier ankommen, hat Update.sh keinen Reboot ausgelöst (z. B. Netzwerk-/Download-Fehler):
+    # Boot-Partition sauber wieder verriegeln und Hauptmenü neu starten statt im schwarzen Bildschirm hängen zu bleiben!
+    if boot_dir != ".":
+        run_sudo('sync')
+        run_sudo(f'mount -o remount,ro {boot_dir}')
+
+    os.execv(sys.executable, ['python3'] + sys.argv)
 
 
 def run_game(screen, ser, display, players, game_name, option_name, mode_name):
