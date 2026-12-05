@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.4
+# Version: 1.2.5
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -264,7 +264,14 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     tmp_wpa = "/tmp/wps_temp.conf"
     try:
         with open(tmp_wpa, "w") as f:
-            f.write("country=DE\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\n")
+            f.write(
+                "country=DE\n"
+                "p2p_disabled=1\n"
+                "pmf=0\n"
+                "freq_list=2412 2417 2422 2427 2432 2437 2442 2447 2452 2457 2462 2467 2472\n"
+                "ctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\n"
+                "update_config=1\n"
+            )
     except Exception as e:
         log_lines.append(f"FEHLER beim Schreiben von {tmp_wpa}: {e}")
         _write_wps_log(log_lines)
@@ -294,7 +301,8 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     time.sleep(1.0)
     _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
 
-    _run_sudo_logged(f"wpa_supplicant -B -D nl80211,wext -i wlan0 -c {tmp_wpa}", log_lines)
+    _run_sudo_logged("rm -f /tmp/wpa_wps_debug.log", log_lines)
+    _run_sudo_logged(f"wpa_supplicant -B -D nl80211,wext -i wlan0 -c {tmp_wpa} -f /tmp/wpa_wps_debug.log", log_lines)
 
     # Aktiv auf bereiten wpa_supplicant-Socket warten (statt blindem sleep)
     supplicant_ready = False
@@ -433,10 +441,19 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             time.sleep(1)
 
         log_lines.append(f"Endstatus: {get_wifi_status()}")
+        run_sudo("rm -f /tmp/wpa_wps_debug.log")
         _write_wps_log(log_lines)
         return True
 
     log_lines.append(f"WPS fehlgeschlagen (wps_ok={wps_ok}, ssid='{ssid_found}')")
+    try:
+        dbg = subprocess.run(["sudo", "tail", "-n", "25", "/tmp/wpa_wps_debug.log"], capture_output=True, text=True, timeout=5)
+        if dbg.stdout:
+            log_lines.append("--- wpa_supplicant tail ---")
+            log_lines.extend(dbg.stdout.splitlines())
+    except Exception:
+        pass
+    _run_sudo_logged("rm -f /tmp/wpa_wps_debug.log", log_lines)
     _write_wps_log(log_lines)
     return False
 
