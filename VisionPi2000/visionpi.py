@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.22-main
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen, Stuck-Dart-Proxy & Web-Remote-QR
+# Version: 1.1.23-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
 import serial
@@ -11,7 +11,6 @@ import glob
 import random
 import time
 import json
-import socket
 import importlib
 import subprocess
 import threading
@@ -44,10 +43,8 @@ try: import online_manager
 except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
-try: import qrcode
-except ImportError: qrcode = None
 
-VERSION = "1.1.22-main"
+VERSION = "1.1.23-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -79,7 +76,6 @@ def draw_cyber_frame_colored(surface, x, y, w, h, bg_color, cut=18):
             (r - cut, b), (cut, b), (1, b - cut), (1, cut)
         ]
         
-        # Hintergrundfarbe mit leichter Transparenz (210 von 255) einfüllen, damit das Design erhalten bleibt
         col_with_alpha = (bg_color[0], bg_color[1], bg_color[2], 210)
         pygame.draw.polygon(panel_surf, col_with_alpha, pts_local)
 
@@ -182,59 +178,6 @@ def _cached_sound(file_path):
     return _orig_sound(file_path)
 
 
-def get_local_ip():
-    """Ermittelt die lokale IPv4-Adresse blitzschnell ohne Netzwerk-Traffic."""
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.settimeout(0.2)
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-        s.close()
-        if ip and not ip.startswith("127."):
-            return ip
-    except Exception:
-        pass
-    try:
-        res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=1)
-        for part in (res.stdout or "").split():
-            if "." in part and not part.startswith("127."):
-                return part
-    except Exception:
-        pass
-    return ""
-
-
-def build_qr_surface(url, target_size):
-    """Rendert einen gestochen scharfen QR-Code rein mit Pygame (ohne PIL/Pillow-Abhängigkeit)."""
-    if qrcode is None or not url:
-        return None
-    try:
-        qr = qrcode.QRCode(
-            version=None,
-            error_correction=qrcode.constants.ERROR_CORRECT_L,
-            box_size=1,
-            border=2
-        )
-        qr.add_data(url)
-        qr.make(fit=True)
-        matrix = qr.get_matrix()
-        n = len(matrix)
-        if n <= 0:
-            return None
-        cell = max(2, target_size // n)
-        real_size = cell * n
-        surf = pygame.Surface((real_size, real_size))
-        surf.fill((255, 255, 255))
-        for r_idx, row in enumerate(matrix):
-            y = r_idx * cell
-            for c_idx, val in enumerate(row):
-                if val:
-                    pygame.draw.rect(surf, (8, 16, 24), (c_idx * cell, y, cell, cell))
-        return surf
-    except Exception:
-        return None
-
-
 def get_settings_path():
     if os.path.exists("/boot/firmware"): return "/boot/firmware/settings.json"
     if os.path.exists("/boot"): return "/boot/settings.json"
@@ -289,7 +232,6 @@ def ensure_wifi_connection(settings):
         if _get_active_wifi_ssid() == ssid:
             return
 
-        # Kurz warten, falls openbox/autostart beim Booten gerade schon VisionPi-Setup verbindet
         time.sleep(4)
         current_ssid = _get_active_wifi_ssid()
         if current_ssid == ssid:
@@ -629,7 +571,6 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     NEON_GREEN = (0, 255, 157)
     GOLD_ACCENT = (255, 205, 45)
     
-    # Hier wird nun die übergebene Farbe (Rot, Blau, Grau) als dezenter Hintergrund-Ton eingesetzt
     draw_cyber_frame_colored(screen, x, y, w, h, color, cut=18)
     
     t_surf = title_font.render(title, True, GOLD_ACCENT)
@@ -652,7 +593,6 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     visible_count = min(total_items, max_visible)
     safe_sel = sel_idx % total_items
 
-    # Rollierende Darstellung: Der gewählte Eintrag steht immer ganz oben (Position 0)
     y_off = y + top_padding
     for i in range(visible_count):
         item = items[(safe_sel + i) % total_items]
@@ -662,7 +602,6 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
 
-    # Dezenter Hinweis-Pfeil unten, wenn mehr Einträge existieren als in die Box passen
     if total_items > max_visible:
         cx = x + w // 2
         dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
@@ -673,7 +612,6 @@ def main():
     pygame.init(); pygame.mixer.init()
     pygame.mouse.set_visible(False)
 
-    # Globale Cache-Hooks für Schriften und Sounds aktivieren
     _orig_sound = pygame.mixer.Sound
     pygame.font.SysFont = _cached_sysfont
     pygame.mixer.Sound = _cached_sound
@@ -707,7 +645,6 @@ def main():
             orig_flip()
         pygame.display.flip = hooked_flip
 
-    # Startbild SOFORT auf den Bildschirm bringen, damit das Laden dahinter unsichtbar passiert
     splash_start = pygame.time.get_ticks()
     start_candidates = ["Start_16_9.jpg", "start_16_9.jpg", "Start_16_9.JPG", "Start16_9.jpg"] if is_16_9 else ["Start.jpg", "start.jpg", "Start.JPG"]
     start_file = find_image_file(start_candidates)
@@ -741,7 +678,6 @@ def main():
         except Exception:
             pass
 
-    # Alle Spiel-Assets (Hintergrund, Sounds, Avatare, Fonts) während des Startbilds vorladen
     preload_all_game_assets(TARGET_WIDTH, TARGET_HEIGHT, is_16_9, raw_scaled_bg)
 
     sound_click = pygame.mixer.Sound("sounds/click.wav") if os.path.exists("sounds/click.wav") else None
@@ -782,19 +718,10 @@ def main():
     font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.02), bold=True)
     title_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.026), bold=True)
     big_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.04), bold=True)
-    qr_label_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.017), bold=True)
     
     info_title_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.034), bold=True)
     info_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.032), bold=True)
     info_hint_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.033), bold=True)
-
-    # QR-Code-Cache für Web-Remote (oben rechts, automatisch für 4:3 & 16:9 skaliert)
-    qr_target_size = int(TARGET_HEIGHT * 0.112)
-    cached_qr_ip = ""
-    cached_qr_surf = None
-    cached_qr_url_surf = None
-    cached_qr_title_surf = qr_label_font.render("WEB-REMOTE", True, (0, 255, 157))
-    last_ip_check = 0.0
 
     game_registry = []
     for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_spieleanleitung, game_service, game_about]:
@@ -804,7 +731,6 @@ def main():
         elif m:
             print(f"Warnung: Modul {m.__name__} übersprungen (GAMES oder OPTIONS fehlt)")
 
-    # Standard-Modi ohne Team für alle Nicht-X01 Spiele (wie Cricket etc.)
     standard_modes_no_team = [
         "Normales Spiel",
         "Bullseye-Berry (Stufe 1)",
@@ -814,7 +740,6 @@ def main():
         "Online: Gast (Beitreten)"
     ]
 
-    # Modi mit Team exklusiv für X01 Spiele (301, 501, 701)
     standard_modes_with_team = [
         "Normales Spiel",
         "Bullseye-Berry (Stufe 1)",
@@ -858,26 +783,13 @@ def main():
     screensaver.reset_timer()
 
     while running:
-        now_loop = time.time()
-        if now_loop - last_gc_collect > 60.0:
-            last_gc_collect = now_loop
+        if time.time() - last_gc_collect > 60.0:
+            last_gc_collect = time.time()
             gc.collect()
-
-        # IP-Adresse für den kleinen Web-Remote-QR-Code alle 8 Sekunden prüfen (0 ms wenn unverändert)
-        if web_streamer and qrcode and (now_loop - last_ip_check >= 8.0):
-            last_ip_check = now_loop
-            cur_ip = get_local_ip()
-            if cur_ip and cur_ip != cached_qr_ip:
-                cached_qr_ip = cur_ip
-                port = getattr(web_streamer, "PORT", 8080)
-                qr_url = f"http://{cur_ip}:{port}"
-                cached_qr_surf = build_qr_surface(qr_url, qr_target_size)
-                cached_qr_url_surf = qr_label_font.render(f"{cur_ip}:{port}", True, (0, 216, 255))
 
         g_list = [g["name"] for g in game_registry]
         current_game_name = g_list[sel_game] if g_list else ""
         
-        # Exakte Zuweisung der Modi je nach Spieltyp
         if current_game_name == "Service-Menü":
             c_opts = game_service.OPTIONS if game_service else ["Einstellungen"]
             modes = ["Konfiguration & Tests"]
@@ -1081,7 +993,6 @@ def main():
         
         sy = int(TARGET_HEIGHT * 0.38)  
         
-        # Hier werden die klassischen Farben (Rot, Blau, Grau) als dezent getönter Hintergrund in die Spalten übergeben
         draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
         draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
         draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
@@ -1093,20 +1004,6 @@ def main():
             berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
             screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
             screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
-
-        # Kompakter QR-Code oben rechts (auf Höhe des Logos, Text zentriert darunter, 4:3 & 16:9)
-        if cached_qr_surf is not None:
-            right_edge = sx + 3 * cw + 2 * pad
-            qr_w, qr_h = cached_qr_surf.get_size()
-            qr_x = right_edge - qr_w - int(TARGET_WIDTH * 0.01)
-            qr_y = int(TARGET_HEIGHT * 0.035)
-            pygame.draw.rect(screen, (0, 255, 157), (qr_x - 2, qr_y - 2, qr_w + 4, qr_h + 4), 2, border_radius=4)
-            screen.blit(cached_qr_surf, (qr_x, qr_y))
-            center_x = qr_x + qr_w // 2
-            txt_y = qr_y + qr_h + int(TARGET_HEIGHT * 0.006)
-            screen.blit(cached_qr_title_surf, (center_x - cached_qr_title_surf.get_width() // 2, txt_y))
-            if cached_qr_url_surf is not None:
-                screen.blit(cached_qr_url_surf, (center_x - cached_qr_url_surf.get_width() // 2, txt_y + cached_qr_title_surf.get_height() + 2))
 
         pygame.display.flip()
         clock.tick(30)
