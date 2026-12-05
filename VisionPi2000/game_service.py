@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.9
+# Version: 1.2.10
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.9"
+VERSION = "1.2.10"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -560,6 +560,39 @@ def _write_wps_log(log_lines, filename="wps_log.txt"):
             pass
 
 
+def _parse_wps_scan_candidates(scan_stdout, exclude_bssids=None):
+    """Parst 'wpa_cli scan_results' nach WPS-APs (bevorzugt [WPS-PBC] und 2,4 GHz)."""
+    exclude = {b.lower() for b in (exclude_bssids or set())}
+    pbc_candidates = []
+    wps_lines = []
+    for line in (scan_stdout or "").splitlines():
+        if line.startswith("bssid") or "\t" not in line:
+            continue
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        bssid = parts[0].strip().lower()
+        try:
+            freq = int(parts[1].strip())
+        except ValueError:
+            freq = 0
+        try:
+            rssi = int(parts[2].strip())
+        except ValueError:
+            rssi = -100
+        flags = parts[3].strip()
+        ssid = parts[4].strip() if len(parts) >= 5 else ""
+        if "WPS" in flags:
+            wps_lines.append(f"  {bssid} | {freq} MHz | {rssi} dBm | {flags} | '{ssid}'")
+        if "[WPS-PBC]" in flags and bssid not in exclude:
+            is_24g = 1 if (2400 <= freq <= 2500) else 0
+            pbc_candidates.append((is_24g, rssi, bssid, freq, ssid))
+
+    # Zuerst 2,4 GHz, danach stärkstes Signal
+    pbc_candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return pbc_candidates, wps_lines
+
+
 def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh):
     GOLD = (255, 205, 45)
     NEON_CYAN = (0, 216, 255)
@@ -567,19 +600,18 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
 
     log_lines = [f"=== VisionPi2000 WPS-Diagnose gestartet ({time.strftime('%Y-%m-%d %H:%M:%S')}) | game_service v{VERSION} ==="]
     tmp_wpa = "/tmp/wps_temp.conf"
+    wpa_dbg = "/tmp/wpa_wps_debug.log"
     try:
         with open(tmp_wpa, "w") as f:
             f.write(
                 "country=DE\n"
-                "p2p_disabled=1\n"
-                "pmf=0\n"
-                "freq_list=2412 2417 2422 2427 2432 2437 2442 2447 2452 2457 2462 2467 2472\n"
                 "ctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\n"
                 "update_config=1\n"
             )
     except Exception as e:
         log_lines.append(f"FEHLER beim Schreiben von {tmp_wpa}: {e}")
-        _write_wps_log(log_lines)
+        _write_wps_log(log_lines, "wps_log.txt")
+        _write_wps_log(log_lines, "wps_fail_log.txt")
         return False
 
     box_x, box_y, box_w, box_h = render_cyber_shell(
@@ -589,52 +621,54 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     screen.blit(info1, ((sw - info1.get_width()) // 2, box_y + int(box_h * 0.42)))
     pygame.display.flip()
 
-    # Ausgangszustand protokollieren (wichtig für First-Boot-Analyse)
+    # Ausgangszustand protokollieren
     _run_sudo_logged("mount | grep -E 'overlay|root-ro|boot'", log_lines, timeout=5)
     _run_sudo_logged("rfkill list", log_lines, timeout=5)
     _run_sudo_logged("iw reg get | head -n 5", log_lines, timeout=5)
     _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
     _run_sudo_logged("nmcli -t -f DEVICE,TYPE,STATE dev", log_lines, timeout=5)
 
-    # WLAN-Radio bereits vor dem Stoppen von NetworkManager entsperren (gleicher Ausgangszustand wie Versuch 2)
-    _run_sudo_logged("nmcli radio wifi on || true", log_lines, timeout=5)
+    # Dienste sauber und ohne Interface-Reset (kein ip link down / kein pkill -9 vorab) beenden
     _run_sudo_logged("systemctl stop NetworkManager", log_lines)
     _run_sudo_logged("systemctl stop wpa_supplicant", log_lines)
+    _run_sudo_logged("wpa_cli -i wlan0 terminate || true", log_lines, timeout=5)
+    time.sleep(0.5)
+    _run_sudo_logged("if pgrep -x wpa_supplicant >/dev/null; then pkill -9 -x wpa_supplicant; fi", log_lines, timeout=5)
+    _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0", log_lines)
+    _run_sudo_logged("rfkill unblock wifi", log_lines)
 
-    def _start_fresh_wps_supplicant(tag):
-        _run_sudo_logged("pkill -9 wpa_supplicant || killall wpa_supplicant || true", log_lines)
-        _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0", log_lines)
-        _run_sudo_logged("iw dev p2p-dev-wlan0 del || true", log_lines)
-        _run_sudo_logged("ip link set wlan0 down", log_lines)
-        time.sleep(0.5)
-        _run_sudo_logged("rfkill unblock wifi", log_lines)
-        _run_sudo_logged("iw reg set DE || true", log_lines)
+    # wlan0 nur hochfahren, falls es wirklich nicht UP ist (kein erzwungenes down/up!)
+    chk_up = subprocess.run(["sudo", "ip", "link", "show", "wlan0"], capture_output=True, text=True, timeout=5)
+    if ",UP" not in (chk_up.stdout or "") and "<UP" not in (chk_up.stdout or ""):
         _run_sudo_logged("ip link set wlan0 up", log_lines)
-        time.sleep(1.5)
-        _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
-        _run_sudo_logged("rm -f /tmp/wpa_wps_debug.log", log_lines)
-        _run_sudo_logged(f"wpa_supplicant -B -D nl80211,wext -i wlan0 -c {tmp_wpa} -t -f /tmp/wpa_wps_debug.log", log_lines)
+        time.sleep(0.8)
 
-        supplicant_ready = False
-        for _ in range(10):
-            ping_res = subprocess.run(["sudo", "wpa_cli", "-i", "wlan0", "ping"], capture_output=True, text=True, timeout=3)
-            if "PONG" in (ping_res.stdout or ""):
-                supplicant_ready = True
-                break
-            time.sleep(0.5)
-        log_lines.append(f"[{tag}] wpa_supplicant Socket bereit: {supplicant_ready}")
-        time.sleep(1.0)
-        _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines)
+    _run_sudo_logged(f"rm -f {wpa_dbg}", log_lines)
+    _run_sudo_logged(f"wpa_supplicant -B -i wlan0 -c {tmp_wpa} -t -f {wpa_dbg}", log_lines)
 
-    _start_fresh_wps_supplicant("START")
+    # Aktiv auf bereiten wpa_supplicant-Socket warten
+    supplicant_ready = False
+    for _ in range(10):
+        ping_res = subprocess.run(["sudo", "wpa_cli", "-i", "wlan0", "ping"], capture_output=True, text=True, timeout=3)
+        if "PONG" in (ping_res.stdout or ""):
+            supplicant_ready = True
+            break
+        time.sleep(0.5)
+    log_lines.append(f"wpa_supplicant Socket bereit: {supplicant_ready}")
+    time.sleep(1.0)
+    _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines)
 
     wps_ok = False
     ssid_found = ""
     psk_found = ""
     last_wpa_state = ""
+    dbg_offset = 0
+    current_bssid = ""
+    m2d_bssids = set()
+    last_retrigger_t = time.time()
+    logged_scan_once = False
 
     start_t = time.time()
-    last_pbc_t = start_t
     while time.time() - start_t < 60:
         pygame.event.pump()
         remaining = max(0, 60 - int(time.time() - start_t))
@@ -676,19 +710,51 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
                 log_lines.append(f"FEHLER beim Lesen von {tmp_wpa}: {e}")
             break
 
-        # Echter Hard-Reset (wie manueller 2. Versuch) nach 22s, falls Handshake noch nicht erfolgreich war
-        if (time.time() - last_pbc_t >= 22) and (60 - (time.time() - start_t) >= 18):
-            log_lines.append(f"[{time.strftime('%H:%M:%S')}] Auto-Hard-Reset: starte wlan0 & wpa_supplicant neu (state={cur_state})")
-            try:
-                dbg_mid = subprocess.run(["sudo", "tail", "-n", "15", "/tmp/wpa_wps_debug.log"], capture_output=True, text=True, timeout=5)
-                if dbg_mid.stdout:
-                    log_lines.append("--- wpa_supplicant vor Auto-Hard-Reset ---")
-                    log_lines.extend(dbg_mid.stdout.splitlines())
-            except Exception:
-                pass
-            _start_fresh_wps_supplicant("RETRY")
-            last_pbc_t = time.time()
-            last_wpa_state = ""
+        # Neue wpa_supplicant-Logzeilen prüfen (erkennt WPS-M2D / WPS-FAIL auf falscher BSSID z. B. 5 GHz)
+        saw_m2d = False
+        saw_wps_fail = False
+        try:
+            dbg_read = subprocess.run(["sudo", "cat", wpa_dbg], capture_output=True, text=True, timeout=3)
+            dbg_txt = dbg_read.stdout or ""
+            if len(dbg_txt) > dbg_offset:
+                new_chunk = dbg_txt[dbg_offset:]
+                dbg_offset = len(dbg_txt)
+                for dline in new_chunk.splitlines():
+                    m_b = re.search(r'Trying to associate with ([0-9a-fA-F:]{17})', dline)
+                    if m_b:
+                        current_bssid = m_b.group(1).lower()
+                    if "WPS-M2D" in dline:
+                        saw_m2d = True
+                    if "WPS-FAIL" in dline or "WPS-TIMEOUT" in dline:
+                        saw_wps_fail = True
+        except Exception:
+            pass
+
+        if (saw_m2d or saw_wps_fail) and (time.time() - last_retrigger_t >= 5) and (60 - (time.time() - start_t) >= 8):
+            if saw_m2d and current_bssid:
+                m2d_bssids.add(current_bssid)
+                log_lines.append(f"[{time.strftime('%H:%M:%S')}] WPS-M2D auf BSSID {current_bssid} erkannt -> prüfe alternative WPS-BSSIDs")
+            else:
+                log_lines.append(f"[{time.strftime('%H:%M:%S')}] WPS-FAIL/TIMEOUT erkannt (state={cur_state})")
+
+            sc = subprocess.run(["sudo", "wpa_cli", "-i", "wlan0", "scan_results"], capture_output=True, text=True, timeout=5)
+            candidates, wps_lines = _parse_wps_scan_candidates(sc.stdout, exclude_bssids=m2d_bssids)
+            if wps_lines and not logged_scan_once:
+                log_lines.append("--- Sichtbare WPS-APs (scan_results) ---")
+                log_lines.extend(wps_lines[:15])
+                logged_scan_once = True
+
+            if candidates:
+                is_24g, rssi, target_bssid, target_freq, target_ssid = candidates[0]
+                log_lines.append(f"[{time.strftime('%H:%M:%S')}] Wechsle WPS-PBC gezielt auf {target_bssid} ({target_freq} MHz, {rssi} dBm, '{target_ssid}')")
+                _run_sudo_logged("wpa_cli -i wlan0 wps_cancel || true", log_lines, timeout=5)
+                time.sleep(0.4)
+                _run_sudo_logged(f"wpa_cli -i wlan0 wps_pbc {target_bssid}", log_lines, timeout=5)
+                last_retrigger_t = time.time()
+            elif saw_wps_fail and cur_state in ("DISCONNECTED", "INACTIVE"):
+                # Falls noch kein anderer [WPS-PBC]-AP sichtbar ist, PBC sanft offen halten
+                _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines, timeout=5)
+                last_retrigger_t = time.time()
 
         time.sleep(1)
 
@@ -699,12 +765,25 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     screen.blit(wait_surf, ((sw - wait_surf.get_width()) // 2, box_y + int(box_h * 0.44)))
     pygame.display.flip()
 
-    _run_sudo_logged("pkill -9 wpa_supplicant || killall wpa_supplicant || true", log_lines)
+    if not wps_ok and not logged_scan_once:
+        try:
+            sc_end = subprocess.run(["sudo", "wpa_cli", "-i", "wlan0", "scan_results"], capture_output=True, text=True, timeout=5)
+            _, wps_lines_end = _parse_wps_scan_candidates(sc_end.stdout)
+            if wps_lines_end:
+                log_lines.append("--- Sichtbare WPS-APs am Ende (scan_results) ---")
+                log_lines.extend(wps_lines_end[:15])
+        except Exception:
+            pass
+
+    # wpa_supplicant sauber beenden (verhindert hängenden mode DORMANT im Treiber)
+    _run_sudo_logged("wpa_cli -i wlan0 terminate || true", log_lines, timeout=5)
+    time.sleep(0.5)
+    _run_sudo_logged("if pgrep -x wpa_supplicant >/dev/null; then pkill -9 -x wpa_supplicant; fi", log_lines, timeout=5)
     _run_sudo_logged(f"rm -f {tmp_wpa}", log_lines)
     _run_sudo_logged("systemctl start wpa_supplicant", log_lines)
     _run_sudo_logged("systemctl start NetworkManager", log_lines)
 
-    # Aktiv auf bereites wlan0 im NetworkManager warten (max. 15s statt blindem sleep)
+    # Aktiv auf bereites wlan0 im NetworkManager warten (max. 15s)
     nm_ready = False
     for attempt in range(15):
         if attempt in (1, 4):
@@ -769,19 +848,19 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             time.sleep(1)
 
         log_lines.append(f"Endstatus: {get_wifi_status()}")
-        run_sudo("rm -f /tmp/wpa_wps_debug.log")
-        _write_wps_log(log_lines)
+        run_sudo(f"rm -f {wpa_dbg}")
+        _write_wps_log(log_lines, "wps_log.txt")
         return True
 
     log_lines.append(f"WPS fehlgeschlagen (wps_ok={wps_ok}, ssid='{ssid_found}')")
     try:
-        dbg = subprocess.run(["sudo", "tail", "-n", "25", "/tmp/wpa_wps_debug.log"], capture_output=True, text=True, timeout=5)
+        dbg = subprocess.run(["sudo", "tail", "-n", "40", wpa_dbg], capture_output=True, text=True, timeout=5)
         if dbg.stdout:
             log_lines.append("--- wpa_supplicant tail ---")
             log_lines.extend(dbg.stdout.splitlines())
     except Exception:
         pass
-    _run_sudo_logged("rm -f /tmp/wpa_wps_debug.log", log_lines)
+    _run_sudo_logged(f"rm -f {wpa_dbg}", log_lines)
     _write_wps_log(log_lines, "wps_log.txt")
     _write_wps_log(log_lines, "wps_fail_log.txt")
     return False
