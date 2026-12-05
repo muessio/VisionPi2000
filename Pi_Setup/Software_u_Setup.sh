@@ -8,21 +8,6 @@
 # 1. Paketlisten aktualisieren (KEIN volles apt upgrade, um WLAN nicht zu zerstören!)
 sudo apt update
 
-# Kopiere lokale Firmware-Datei cyfmac43455-sdio-standard.bin (7.45.265) aus Repo-Ordner nach /lib/firmware/cypress/
-FW_LOCAL_SRC=""
-for cand in "/tmp/VisionPiRepo/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/Pi-Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/VisionPi2000/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/VisionPi2000/Pi-Setup/cyfmac43455-sdio-standard.bin"; do
-    if [ -f "$cand" ] && [ -s "$cand" ]; then
-        FW_LOCAL_SRC="$cand"
-        break
-    fi
-done
-if [ -n "$FW_LOCAL_SRC" ]; then
-    echo "Installiere WLAN-Firmware aus $FW_LOCAL_SRC nach /lib/firmware/cypress/cyfmac43455-sdio-standard.bin..."
-    sudo mkdir -p /lib/firmware/cypress
-    sudo cp -f "$FW_LOCAL_SRC" /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
-    sudo chmod 0644 /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
-fi
-
 # 2. Sudo-Passwortabfrage für den Benutzer visionpi2000 direkt am Anfang deaktivieren,
 # damit alle nachfolgenden sudo-Befehle im Skript ohne Blockade durchlaufen!
 echo "Konfiguriere passwortlose Sudo-Rechte für visionpi2000..."
@@ -167,6 +152,21 @@ git clone --branch main --depth 1 https://github.com/muessio/VisionPi2000.git /t
 if [ ! -d "/tmp/VisionPiRepo/VisionPi2000" ]; then
     echo "FEHLER: Download fehlgeschlagen! Überprüfe die Internetverbindung."
     exit 1
+fi
+
+# Kopiere lokale Firmware-Datei cyfmac43455-sdio-standard.bin (7.45.265) aus Repo-Ordner nach /lib/firmware/cypress/
+FW_LOCAL_SRC=""
+for cand in "/tmp/VisionPiRepo/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/Pi-Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/VisionPi2000/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/VisionPi2000/Pi-Setup/cyfmac43455-sdio-standard.bin"; do
+    if [ -f "$cand" ] && [ -s "$cand" ]; then
+        FW_LOCAL_SRC="$cand"
+        break
+    fi
+done
+if [ -n "$FW_LOCAL_SRC" ]; then
+    echo "Installiere WLAN-Firmware aus $FW_LOCAL_SRC nach /lib/firmware/cypress/cyfmac43455-sdio-standard.bin..."
+    sudo mkdir -p /lib/firmware/cypress
+    sudo cp -f "$FW_LOCAL_SRC" /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
+    sudo chmod 0644 /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
 fi
 
 # 12. paho-mqtt direkt in das Spielverzeichnis einbetten (100% Trixie- & OverlayFS-sicher)
