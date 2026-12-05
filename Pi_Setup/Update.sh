@@ -2,7 +2,7 @@
 # =====================================================================
 # VisionPi2000 - Öffentliches UPDATE-Skript (Debian Trixie & OverlayFS)
 # Fester Ziel-Branch: main (funktioniert per Service-Menü & curl | bash)
-# Inkl. Timeouts, Retries & sauberem WLAN-Autostart-Restore (ohne Scan-Timeout)
+# Inkl. Timeouts, Retries, Firmware-Fix & sauberem WLAN-Autostart-Restore
 # Hauptnutzer: visionpi2000
 # =====================================================================
 
@@ -126,6 +126,31 @@ else
     SYS_ROOT=""
     TARGET_DIR="/home/visionpi2000/VisionPi2000"
     OVERLAY_ACTIVE=0
+fi
+
+# 7b. Broadcom-WLAN-Firmware (firmware-brcm80211) aktualisieren & gegen status_code=16 absichern
+echo "Aktualisiere WLAN-Firmware (firmware-brcm80211) für Bestandsautomaten..."
+FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
+sudo apt-get update -qq 2>/dev/null || true
+sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
+if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+else
+    sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+fi
+sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
+
+# Fallback falls 7.45.286 (status_code=16 Bug) weiterhin aktiv ist: stabile 7.45.265 einspielen
+FW_BIN_CYPRESS="${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin"
+FW_BIN_BRCM="${SYS_ROOT}/lib/firmware/brcm/brcmfmac43455-sdio.bin"
+if strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286"; then
+    echo "Ersetze fehlerhafte BCM43455-Firmware 7.45.286 durch stabile 7.45.265..."
+    FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
+    if curl -fsSL --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
+        sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_CYPRESS"
+        [ -d "$(dirname "$FW_BIN_BRCM")" ] && sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_BRCM" 2>/dev/null || true
+    fi
+    rm -f /tmp/cyfmac43455-sdio-standard.bin
 fi
 
 # 8. Spieldateien (inkl. eingebettetem paho-mqtt & qrcode) aktualisieren
