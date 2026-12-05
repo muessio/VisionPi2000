@@ -71,8 +71,9 @@ jobs:
           printf '#!/bin/sh\nexit 101\n' | sudo tee "$MNT/usr/sbin/policy-rc.d" > /dev/null
           sudo chmod +x "$MNT/usr/sbin/policy-rc.d"
 
-          # Aktuelles Master-Setup-Skript direkt aus GitHub laden
+          # Aktuelles Master-Setup-Skript & geprüfte WLAN-Firmware direkt aus eigenem GitHub-Branch laden
           curl -fL "https://raw.githubusercontent.com/muessio/VisionPi2000/${SETUP_BRANCH}/Pi_Setup/Software_u_Setup.sh" -o work/Software_u_Setup.sh
+          curl -fL "https://raw.githubusercontent.com/muessio/VisionPi2000/${SETUP_BRANCH}/Pi_Setup/cyfmac43455-sdio-standard.bin" -o work/cyfmac43455-sdio-standard.bin
 
           # OverlayFS-Aktivierung & Reboot aus der Build-Kopie entfernen (übernimmt First-Boot-Dienst)
           sed -i \
@@ -84,6 +85,7 @@ jobs:
             work/Software_u_Setup.sh
 
           sudo cp work/Software_u_Setup.sh "$MNT/tmp/Software_u_Setup.sh"
+          sudo cp work/cyfmac43455-sdio-standard.bin "$MNT/tmp/cyfmac43455-sdio-standard.bin"
           sudo chmod +x "$MNT/tmp/Software_u_Setup.sh"
 
           # Benutzer anlegen, Setup ausführen, Firmware absichern & Appliance-Hardening anwenden
@@ -99,22 +101,17 @@ jobs:
           bash /tmp/Software_u_Setup.sh
           rm -f /tmp/Software_u_Setup.sh
 
-          # Broadcom-WLAN-Firmware (firmware-brcm80211) auf stabile 7.45.265 halten / absichern
-          FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
-          apt-mark unhold firmware-brcm80211 2>/dev/null || true
-          if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
-            apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" || true
-          fi
-          apt-mark hold firmware-brcm80211 || true
+          # Geprüfte BCM43455-WLAN-Firmware (7.45.265) aus eigenem Repo ins Image schreiben & verifizieren
+          mkdir -p /lib/firmware/cypress
+          cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
+          chmod 0644 /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
+          rm -f /tmp/cyfmac43455-sdio-standard.bin
 
-          if strings /lib/firmware/cypress/cyfmac43455-sdio-standard.bin 2>/dev/null | grep -q "7\.45\.286"; then
-            FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
-            if curl -fsSL --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
-              cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
-              [ -d /lib/firmware/brcm ] && cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/brcm/brcmfmac43455-sdio.bin || true
-            fi
-            rm -f /tmp/cyfmac43455-sdio-standard.bin
+          if ! strings /lib/firmware/cypress/cyfmac43455-sdio-standard.bin | grep -q "7\.45\.265"; then
+            echo "FEHLER: Firmware 7.45.265 wurde nicht korrekt im Image installiert!"
+            exit 1
           fi
+          echo "OK: BCM43455-Firmware 7.45.265 im Image verifiziert."
 
           # overlayroot & initramfs-tools vorab im chroot installieren (solange apt-Listen & Internet aktiv sind)
           apt-get install -y initramfs-tools
