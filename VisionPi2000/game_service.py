@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.16
+# Version: 1.2.17
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -7,11 +7,22 @@ import json
 import os
 import sys
 import glob
+import socket
 import subprocess
 import time
 import re
 
-VERSION = "1.2.16"
+try:
+    import qrcode
+except ImportError:
+    qrcode = None
+
+try:
+    import web_streamer as _web_streamer_mod
+except ImportError:
+    _web_streamer_mod = None
+
+VERSION = "1.2.17"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -26,6 +37,122 @@ DEFAULT_SETTINGS = {
 }
 
 _frame_cache = {}
+
+
+def _get_local_ip_for_qr():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.3)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=1)
+        for part in (res.stdout or "").split():
+            if "." in part and not part.startswith("127."):
+                return part
+    except Exception:
+        pass
+    return ""
+
+
+def _build_qr_surface(url, target_size):
+    if qrcode is None or not url:
+        return None
+    try:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=1,
+            border=2
+        )
+        qr.add_data(url)
+        qr.make(fit=True)
+        matrix = qr.get_matrix()
+        n = len(matrix)
+        if n <= 0:
+            return None
+        cell = max(3, target_size // n)
+        real_size = cell * n
+        surf = pygame.Surface((real_size, real_size))
+        surf.fill((255, 255, 255))
+        for r_idx, row in enumerate(matrix):
+            y = r_idx * cell
+            for c_idx, val in enumerate(row):
+                if val:
+                    pygame.draw.rect(surf, (8, 16, 24), (c_idx * cell, y, cell, cell))
+        return surf
+    except Exception:
+        return None
+
+
+def show_web_remote_qr(screen, bg_img, header_img, role_font, font, sub_font, small_font, sw, sh, ser, clock):
+    """Zeigt den Web-Remote-QR-Code im Cyber-Rahmen des Service-Menüs an (4:3 & 16:9)."""
+    GOLD = (255, 205, 45)
+    NEON_GREEN = (0, 255, 157)
+    NEON_CYAN = (0, 216, 255)
+    WHITE = (255, 255, 255)
+
+    port = getattr(_web_streamer_mod, "PORT", 8080) if _web_streamer_mod else 8080
+    ip = _get_local_ip_for_qr()
+    url = f"http://{ip}:{port}" if ip else ""
+    qr_size = int(min(sw, sh) * 0.25)
+    qr_surf = _build_qr_surface(url, qr_size) if url else None
+
+    url_surf = font.render(url if url else "Keine aktive Netzwerk-IP gefunden", True, NEON_CYAN)
+    if qr_surf is None and qrcode is None:
+        sub_surf = sub_font.render("Python-Modul 'qrcode' nicht installiert – Adresse direkt im Browser öffnen", True, WHITE)
+    else:
+        sub_surf = sub_font.render("Mit Smartphone scannen – Fernbedienung im Browser einblendbar (TV-Modus aus)", True, WHITE)
+    hint_surf = small_font.render("SPIELERWECHSEL / BLAU / GRAU / ESC: Zurück zu WLAN & WPS", True, GOLD)
+
+    if ser:
+        try:
+            ser.reset_input_buffer()
+        except Exception:
+            pass
+
+    while True:
+        box_x, box_y, box_w, box_h = render_cyber_shell(
+            screen, bg_img, header_img, role_font, "SERVICE-MENÜ  •  WEB-REMOTE QR-CODE"
+        )
+        cur_y = box_y + int(box_h * 0.16)
+        if qr_surf is not None:
+            qw, qh = qr_surf.get_size()
+            qx = (sw - qw) // 2
+            pygame.draw.rect(screen, NEON_GREEN, (qx - 4, cur_y - 4, qw + 8, qh + 8), 3, border_radius=6)
+            screen.blit(qr_surf, (qx, cur_y))
+            cur_y += qh + int(box_h * 0.045)
+        else:
+            cur_y += int(box_h * 0.18)
+
+        screen.blit(url_surf, ((sw - url_surf.get_width()) // 2, cur_y))
+        cur_y += int(box_h * 0.085)
+        screen.blit(sub_surf, ((sw - sub_surf.get_width()) // 2, cur_y))
+        screen.blit(hint_surf, ((sw - hint_surf.get_width()) // 2, box_y + box_h - int(box_h * 0.075)))
+
+        pygame.display.flip()
+        clock.tick(20)
+
+        for ev in pygame.event.get():
+            if ev.type == pygame.QUIT:
+                return
+            if ev.type == pygame.KEYDOWN and ev.key in (
+                pygame.K_ESCAPE, pygame.K_p, pygame.K_b, pygame.K_g, pygame.K_r
+            ):
+                return
+
+        if ser and getattr(ser, "in_waiting", 0) > 0:
+            try:
+                line = ser.readline().decode("utf-8", "ignore").strip()
+                if line in ("BTN:PLAYER", "BTN:BLUE", "BTN:GREY", "BTN:RED", "BTN:COMBO"):
+                    return
+            except Exception:
+                pass
 
 
 def find_image_file(preferred_names):
@@ -1041,6 +1168,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _write_wps_log(log_lines, "wps_fail_log.txt")
     return False
 
+
 def do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, branch):
     GOLD = (255, 205, 45)
     NEON_GREEN = (0, 255, 157)
@@ -1305,7 +1433,10 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
                     running = False
                 elif raw_data == "BTN:RED":
-                    wps_error_msg = ""
+                    show_web_remote_qr(
+                        screen, bg_img, header_img, role_font,
+                        font, sub_font, small_font, sw, sh, ser, clock
+                    )
                     net_info = get_network_details(prev_net_stats)
                     prev_net_stats = net_info["stats"]
                     last_net_refresh = time.time()
@@ -1376,11 +1507,11 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             pygame.draw.rect(screen, (45, 36, 12), (card_x, c3_y, card_w, c3_h), border_radius=10)
             pygame.draw.rect(screen, GOLD, (card_x, c3_y, card_w, c3_h), width=3, border_radius=10)
             btn_surf = font.render("▶  [ BLAUE TASTE DRÜCKEN: WPS-KOPPLUNG MIT ROUTER STARTEN ]  ◀", True, GOLD)
-            sub_wps = small_font.render("Verbindet den Automaten automatisch per Knopfdruck und speichert das Passwort.", True, WHITE)
+            sub_wps = small_font.render("BLAU: WPS-Kopplung   |   ROT: Web-Remote QR-Code   |   GRAU: Speedtest", True, WHITE)
             screen.blit(btn_surf, ((sw - btn_surf.get_width()) // 2, c3_y + int(c3_h * 0.20)))
             screen.blit(sub_wps, ((sw - sub_wps.get_width()) // 2, c3_y + int(c3_h * 0.60)))
 
-            h_surf = small_font.render("BLAU: WPS-Kopplung   |   GRAU: Speedtest   |   ROT: Aktualisieren   |   SPIELERWECHSEL: Zurück", True, GOLD)
+            h_surf = small_font.render("BLAU: WPS   |   ROT: QR-Code   |   GRAU: Speedtest   |   SPIELERWECHSEL: Zurück", True, GOLD)
             draw_centered(h_surf, box_y + box_h - int(box_h * 0.07))
 
             pygame.display.flip()
