@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.20-main
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
+# Version: 1.1.21-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen, Stuck-Dart-Proxy & Web-Remote-QR
 
 import pygame
 import serial
@@ -11,6 +11,7 @@ import glob
 import random
 import time
 import json
+import socket
 import importlib
 import subprocess
 import threading
@@ -43,8 +44,10 @@ try: import online_manager
 except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
+try: import qrcode
+except ImportError: qrcode = None
 
-VERSION = "1.1.20-main"
+VERSION = "1.1.21-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -177,6 +180,59 @@ def _cached_sound(file_path):
             GLOBAL_SOUND_CACHE[file_path] = _orig_sound(file_path)
         return GLOBAL_SOUND_CACHE[file_path]
     return _orig_sound(file_path)
+
+
+def get_local_ip():
+    """Ermittelt die lokale IPv4-Adresse blitzschnell ohne Netzwerk-Traffic."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.2)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=1)
+        for part in (res.stdout or "").split():
+            if "." in part and not part.startswith("127."):
+                return part
+    except Exception:
+        pass
+    return ""
+
+
+def build_qr_surface(url, target_size):
+    """Rendert einen gestochen scharfen QR-Code rein mit Pygame (ohne PIL/Pillow-Abhängigkeit)."""
+    if qrcode is None or not url:
+        return None
+    try:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_L,
+            box_size=1,
+            border=2
+        )
+        qr.add_data(url)
+        qr.make(fit=True)
+        matrix = qr.get_matrix()
+        n = len(matrix)
+        if n <= 0:
+            return None
+        cell = max(2, target_size // n)
+        real_size = cell * n
+        surf = pygame.Surface((real_size, real_size))
+        surf.fill((255, 255, 255))
+        for r_idx, row in enumerate(matrix):
+            y = r_idx * cell
+            for c_idx, val in enumerate(row):
+                if val:
+                    pygame.draw.rect(surf, (8, 16, 24), (c_idx * cell, y, cell, cell))
+        return surf
+    except Exception:
+        return None
 
 
 def get_settings_path():
@@ -508,12 +564,31 @@ def init_serial():
     return None
 
 class StuckSerialProxy:
-    """Fängt STUCK:-Meldungen zentral für Hauptmenü und alle Spielmodule ab."""
+    """Fängt STUCK:-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten in Hauptmenü & alle Spielmodule ein."""
     def __init__(self, ser, display):
         self._ser = ser
         self._display = display
 
+    @property
+    def in_waiting(self):
+        if web_streamer and hasattr(web_streamer, "has_remote_buttons") and web_streamer.has_remote_buttons():
+            return 1
+        if self._ser is not None:
+            try:
+                return self._ser.in_waiting
+            except Exception:
+                return 0
+        return 0
+
     def readline(self, *args, **kwargs):
+        if web_streamer and hasattr(web_streamer, "pop_remote_button"):
+            btn = web_streamer.pop_remote_button()
+            if btn:
+                return (btn + "\n").encode("utf-8")
+
+        if self._ser is None:
+            return b""
+
         raw = self._ser.readline(*args, **kwargs)
         if raw:
             try:
@@ -530,8 +605,25 @@ class StuckSerialProxy:
                 pass
         return raw
 
+    def write(self, data):
+        if self._ser is not None:
+            return self._ser.write(data)
+        return 0
+
+    def flush(self):
+        if self._ser is not None:
+            self._ser.flush()
+
+    def reset_input_buffer(self):
+        if web_streamer and hasattr(web_streamer, "clear_remote_buttons"):
+            web_streamer.clear_remote_buttons()
+        if self._ser is not None:
+            self._ser.reset_input_buffer()
+
     def __getattr__(self, name):
-        return getattr(self._ser, name)
+        if self._ser is not None:
+            return getattr(self._ser, name)
+        raise AttributeError(name)
 
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
@@ -628,10 +720,9 @@ def main():
         except Exception:
             pass
     
-    ser = init_serial()
-    display = LoewenDisplay(ser)
-    if ser:
-        ser = StuckSerialProxy(ser, display)
+    raw_ser = init_serial()
+    display = LoewenDisplay(raw_ser)
+    ser = StuckSerialProxy(raw_ser, display)
     display.set_light(True)      
     display.clear_all()
 
@@ -691,10 +782,19 @@ def main():
     font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.02), bold=True)
     title_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.026), bold=True)
     big_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.04), bold=True)
+    qr_label_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.017), bold=True)
     
     info_title_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.034), bold=True)
     info_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.032), bold=True)
     info_hint_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.033), bold=True)
+
+    # QR-Code-Cache für Web-Remote (unten rechts, automatisch für 4:3 & 16:9 skaliert)
+    qr_target_size = int(TARGET_HEIGHT * 0.112)
+    cached_qr_ip = ""
+    cached_qr_surf = None
+    cached_qr_url_surf = None
+    cached_qr_title_surf = qr_label_font.render("WEB-REMOTE", True, (0, 255, 157))
+    last_ip_check = 0.0
 
     game_registry = []
     for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_spieleanleitung, game_service, game_about]:
@@ -758,9 +858,21 @@ def main():
     screensaver.reset_timer()
 
     while running:
-        if time.time() - last_gc_collect > 60.0:
-            last_gc_collect = time.time()
+        now_loop = time.time()
+        if now_loop - last_gc_collect > 60.0:
+            last_gc_collect = now_loop
             gc.collect()
+
+        # IP-Adresse für den kleinen Web-Remote-QR-Code alle 8 Sekunden prüfen (0 ms wenn unverändert)
+        if web_streamer and qrcode and (now_loop - last_ip_check >= 8.0):
+            last_ip_check = now_loop
+            cur_ip = get_local_ip()
+            if cur_ip and cur_ip != cached_qr_ip:
+                cached_qr_ip = cur_ip
+                port = getattr(web_streamer, "PORT", 8080)
+                qr_url = f"http://{cur_ip}:{port}"
+                cached_qr_surf = build_qr_surface(qr_url, qr_target_size)
+                cached_qr_url_surf = qr_label_font.render(f"{cur_ip}:{port}", True, (0, 216, 255))
 
         g_list = [g["name"] for g in game_registry]
         current_game_name = g_list[sel_game] if g_list else ""
@@ -981,6 +1093,21 @@ def main():
             berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
             screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
             screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+
+        # Kompakter QR-Code unten rechts (bündig mit Spalte 3, passt sauber in 4:3 und 16:9)
+        if cached_qr_surf is not None:
+            right_edge = sx + 3 * cw + 2 * pad
+            qr_w, qr_h = cached_qr_surf.get_size()
+            qr_x = right_edge - qr_w
+            qr_y = sy + ch + int(TARGET_HEIGHT * 0.014)
+            # Dezenter Neon-Rahmen um den QR-Code
+            pygame.draw.rect(screen, (0, 255, 157), (qr_x - 2, qr_y - 2, qr_w + 4, qr_h + 4), 2, border_radius=4)
+            screen.blit(cached_qr_surf, (qr_x, qr_y))
+            # Kompaktes Label links neben dem QR-Code
+            lbl_x = qr_x - 10
+            screen.blit(cached_qr_title_surf, (lbl_x - cached_qr_title_surf.get_width(), qr_y + int(qr_h * 0.22)))
+            if cached_qr_url_surf is not None:
+                screen.blit(cached_qr_url_surf, (lbl_x - cached_qr_url_surf.get_width(), qr_y + int(qr_h * 0.56)))
 
         pygame.display.flip()
         clock.tick(30)
