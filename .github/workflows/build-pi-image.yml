@@ -22,7 +22,7 @@ jobs:
       - name: Abhängigkeiten installieren
         run: |
           sudo apt-get update
-          sudo apt-get install -y curl xz-utils parted e2fsprogs fdisk dosfstools
+          sudo apt-get install -y curl xz-utils parted e2fsprogs fdisk dosfstools binutils
 
       - name: Aktuelles Raspberry Pi OS Lite (64-Bit) herunterladen & entpacken
         run: |
@@ -86,7 +86,7 @@ jobs:
           sudo cp work/Software_u_Setup.sh "$MNT/tmp/Software_u_Setup.sh"
           sudo chmod +x "$MNT/tmp/Software_u_Setup.sh"
 
-          # Benutzer anlegen, Setup ausführen & Appliance-Hardening anwenden
+          # Benutzer anlegen, Setup ausführen, Firmware absichern & Appliance-Hardening anwenden
           sudo chroot "$MNT" /bin/bash -e << 'CHROOT_EOF'
           export DEBIAN_FRONTEND=noninteractive
           export HOME=/root
@@ -98,6 +98,23 @@ jobs:
 
           bash /tmp/Software_u_Setup.sh
           rm -f /tmp/Software_u_Setup.sh
+
+          # Broadcom-WLAN-Firmware (firmware-brcm80211) auf stabile 7.45.265 halten / absichern
+          FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
+          apt-mark unhold firmware-brcm80211 2>/dev/null || true
+          if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
+            apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" || true
+          fi
+          apt-mark hold firmware-brcm80211 || true
+
+          if strings /lib/firmware/cypress/cyfmac43455-sdio-standard.bin 2>/dev/null | grep -q "7\.45\.286"; then
+            FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
+            if curl -fsSL --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
+              cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
+              [ -d /lib/firmware/brcm ] && cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/brcm/brcmfmac43455-sdio.bin || true
+            fi
+            rm -f /tmp/cyfmac43455-sdio-standard.bin
+          fi
 
           # overlayroot & initramfs-tools vorab im chroot installieren (solange apt-Listen & Internet aktiv sind)
           apt-get install -y initramfs-tools
