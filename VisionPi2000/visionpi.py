@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.21-main
+# Version: 1.1.22-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen, Stuck-Dart-Proxy & Web-Remote-QR
 
 import pygame
@@ -47,7 +47,7 @@ except ImportError: web_streamer = None
 try: import qrcode
 except ImportError: qrcode = None
 
-VERSION = "1.1.21-main"
+VERSION = "1.1.22-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -788,7 +788,7 @@ def main():
     info_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.032), bold=True)
     info_hint_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.033), bold=True)
 
-    # QR-Code-Cache für Web-Remote (unten rechts, automatisch für 4:3 & 16:9 skaliert)
+    # QR-Code-Cache für Web-Remote (oben rechts, automatisch für 4:3 & 16:9 skaliert)
     qr_target_size = int(TARGET_HEIGHT * 0.112)
     cached_qr_ip = ""
     cached_qr_surf = None
@@ -1094,20 +1094,19 @@ def main():
             screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
             screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
 
-        # Kompakter QR-Code unten rechts (bündig mit Spalte 3, passt sauber in 4:3 und 16:9)
+        # Kompakter QR-Code oben rechts (auf Höhe des Logos, Text zentriert darunter, 4:3 & 16:9)
         if cached_qr_surf is not None:
             right_edge = sx + 3 * cw + 2 * pad
             qr_w, qr_h = cached_qr_surf.get_size()
-            qr_x = right_edge - qr_w
-            qr_y = sy + ch + int(TARGET_HEIGHT * 0.014)
-            # Dezenter Neon-Rahmen um den QR-Code
+            qr_x = right_edge - qr_w - int(TARGET_WIDTH * 0.01)
+            qr_y = int(TARGET_HEIGHT * 0.035)
             pygame.draw.rect(screen, (0, 255, 157), (qr_x - 2, qr_y - 2, qr_w + 4, qr_h + 4), 2, border_radius=4)
             screen.blit(cached_qr_surf, (qr_x, qr_y))
-            # Kompaktes Label links neben dem QR-Code
-            lbl_x = qr_x - 10
-            screen.blit(cached_qr_title_surf, (lbl_x - cached_qr_title_surf.get_width(), qr_y + int(qr_h * 0.22)))
+            center_x = qr_x + qr_w // 2
+            txt_y = qr_y + qr_h + int(TARGET_HEIGHT * 0.006)
+            screen.blit(cached_qr_title_surf, (center_x - cached_qr_title_surf.get_width() // 2, txt_y))
             if cached_qr_url_surf is not None:
-                screen.blit(cached_qr_url_surf, (lbl_x - cached_qr_url_surf.get_width(), qr_y + int(qr_h * 0.56)))
+                screen.blit(cached_qr_url_surf, (center_x - cached_qr_url_surf.get_width() // 2, txt_y + cached_qr_title_surf.get_height() + 2))
 
         pygame.display.flip()
         clock.tick(30)
