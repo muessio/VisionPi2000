@@ -2,7 +2,7 @@
 # =====================================================================
 # VisionPi2000 - Öffentliches UPDATE-Skript (Debian Trixie & OverlayFS)
 # Fester Ziel-Branch: stable (funktioniert per Service-Menü & curl | bash)
-# Inkl. Timeouts, Retries, Firmware-Fix & sauberem WLAN-Autostart-Restore
+# Inkl. Timeouts, Retries, OverlayFS-Firmware-Fix & WLAN-Autostart-Restore
 # Hauptnutzer: visionpi2000
 # =====================================================================
 
@@ -34,6 +34,7 @@ safe_git_clone() {
 rm -rf /tmp/VisionPiRepoUpdate
 rm -rf /tmp/paho_temp
 rm -rf /tmp/qrcode_temp
+rm -f /tmp/cyfmac43455-sdio-standard.bin
 
 # 1.1 Auf stabile WLAN-/GitHub-Verbindung warten (behebt Kaltstart-Timing-Probleme)
 echo "Prüfe Netzwerk- und GitHub-Verbindung (Branch: $BRANCH)..."
@@ -111,7 +112,7 @@ fi
 
 # 7. PRÜFUNG: Ist das System im OverlayFS-Modus (/media/root-ro existiert) oder offen?
 if mountpoint -q /media/root-ro; then
-    echo "OverlayFS erkannt! Öffne /media/root-ro kurzzeitig zum Schreiben..."
+    echo "OverlayFS erkannt! Öffne /media/root-ro dauerhaft für das Update zum Schreiben..."
     sudo mount -o remount,rw /media/root-ro
     if [ $? -ne 0 ]; then
         echo "FEHLER: Konnte /media/root-ro nicht entsperren!"
@@ -128,29 +129,46 @@ else
     OVERLAY_ACTIVE=0
 fi
 
-# 7b. Broadcom-WLAN-Firmware (firmware-brcm80211) aktualisieren & gegen status_code=16 absichern
-echo "Aktualisiere WLAN-Firmware (firmware-brcm80211) für Bestandsautomaten..."
+# 7b. Broadcom-WLAN-Firmware (BCM43455) direkt im Ziel-Dateisystem (${SYS_ROOT}) auf 7.45.265 setzen
+echo "Aktualisiere WLAN-Firmware auf stabile Version 7.45.265 (gegen status_code=16)..."
 FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
-sudo apt-get update -qq 2>/dev/null || true
-sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
-if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+if [ "$OVERLAY_ACTIVE" -eq 1 ]; then
+    sudo chroot /media/root-ro apt-mark unhold firmware-brcm80211 2>/dev/null || true
+    if sudo chroot /media/root-ro apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
+        sudo DEBIAN_FRONTEND=noninteractive chroot /media/root-ro apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || true
+    fi
+    sudo chroot /media/root-ro apt-mark hold firmware-brcm80211 2>/dev/null || true
 else
-    sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+    sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
+    if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || true
+    fi
+    sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
 fi
-sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
 
-# Fallback falls 7.45.286 (status_code=16 Bug) weiterhin aktiv ist: stabile 7.45.265 einspielen
+# Direktes Einspielen der geprüften 7.45.265-Firmware auf die SD-Karte (${SYS_ROOT}/lib/firmware),
+# falls auf dem Zielsystem noch 7.45.286 vorhanden ist
 FW_BIN_CYPRESS="${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin"
 FW_BIN_BRCM="${SYS_ROOT}/lib/firmware/brcm/brcmfmac43455-sdio.bin"
-if strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286"; then
-    echo "Ersetze fehlerhafte BCM43455-Firmware 7.45.286 durch stabile 7.45.265..."
-    FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
+FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
+
+if [ -f "$FW_BIN_CYPRESS" ] && strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286"; then
+    echo "7.45.286 im Zielsystem erkannt -> lade 7.45.265 nach ${FW_BIN_CYPRESS}..."
     if curl -fsSL --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
         sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_CYPRESS"
-        [ -d "$(dirname "$FW_BIN_BRCM")" ] && sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_BRCM" 2>/dev/null || true
+        sudo chmod 0644 "$FW_BIN_CYPRESS"
+        if [ -f "$FW_BIN_BRCM" ] || [ -L "$FW_BIN_BRCM" ]; then
+            sudo rm -f "$FW_BIN_BRCM"
+            sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_BRCM"
+            sudo chmod 0644 "$FW_BIN_BRCM"
+        fi
+        echo "Firmware 7.45.265 erfolgreich auf Zielsystem geschrieben!"
+    else
+        echo "WARNUNG: Konnte 7.45.265-Firmware nicht herunterladen."
     fi
     rm -f /tmp/cyfmac43455-sdio-standard.bin
+else
+    echo "Firmware-Check: 7.45.286 nicht im Zielsystem gefunden (oder 'strings' nicht installiert)."
 fi
 
 # 8. Spieldateien (inkl. eingebettetem paho-mqtt & qrcode) aktualisieren
