@@ -2,12 +2,8 @@
 # =====================================================================
 # VisionPi2000 - Öffentliches Master Installations- und Setup-Skript
 # (Standard-Edition mit automatischem OverlayFS-Schreibschutz & MQTT Online)
-# Hauptnutzer: visionpi2000 | Zweig: stable
+# Hauptnutzer: visionpi2000
 # =====================================================================
-
-set -o pipefail
-
-BRANCH="stable"
 
 # 1. Paketlisten aktualisieren (KEIN volles apt upgrade, um WLAN nicht zu zerstören!)
 sudo apt update
@@ -15,32 +11,8 @@ sudo apt update
 # 2. Sudo-Passwortabfrage für den Benutzer visionpi2000 direkt am Anfang deaktivieren,
 # damit alle nachfolgenden sudo-Befehle im Skript ohne Blockade durchlaufen!
 echo "Konfiguriere passwortlose Sudo-Rechte für visionpi2000..."
-echo "visionpi2000 ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/visionpi2000 >/dev/null
+echo "visionpi2000 ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/visionpi2000
 sudo chmod 0440 /etc/sudoers.d/visionpi2000
-
-# 2b. Bekannte Broadcom-Firmware 7.45.286 (status_code=16 Bug auf Pi 4B) abfangen & auf 7.45.265 halten
-echo "Prüfe WLAN-Firmware (firmware-brcm80211) auf status_code=16-Bug..."
-FW_VER_INSTALLED=$(dpkg-query -W -f='${Version}' firmware-brcm80211 2>/dev/null || true)
-FW_CANDIDATE_RPT2="1:20260519-1~bpo13+1+rpt2"
-if apt-cache show "firmware-brcm80211=${FW_CANDIDATE_RPT2}" >/dev/null 2>&1; then
-    if [ "$FW_VER_INSTALLED" != "$FW_CANDIDATE_RPT2" ]; then
-        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_CANDIDATE_RPT2}" 2>/dev/null || true
-    fi
-fi
-sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
-
-# Falls 7.45.286 weiterhin aktiv im Kernel/Binary liegt, bekannte 7.45.265-Firmware (cyfmac43455-sdio-standard.bin) nachziehen
-if strings /lib/firmware/cypress/cyfmac43455-sdio-standard.bin 2>/dev/null | grep -q "7\.45\.286"; then
-    echo "Ersetze fehlerhafte BCM43455-Firmware 7.45.286 durch stabile 7.45.265..."
-    FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
-    if curl -fsSL --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin; then
-        if [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
-            sudo cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
-            sudo cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/brcm/brcmfmac43455-sdio.bin 2>/dev/null || true
-        fi
-    fi
-    rm -f /tmp/cyfmac43455-sdio-standard.bin
-fi
 
 # 3. USB-Stromlimit auf Maximum setzen, USB-Energiesparmodus deaktivieren & WLAN-Ländercode im Kernel verankern
 CONFIG_FILE="/boot/firmware/config.txt"
@@ -51,7 +23,7 @@ fi
 if [ -f "$CONFIG_FILE" ]; then
     if ! grep -q "max_usb_current=1" "$CONFIG_FILE"; then
         echo "Füge max_usb_current=1 zur $CONFIG_FILE hinzu..."
-        echo "max_usb_current=1" | sudo tee -a "$CONFIG_FILE" >/dev/null
+        echo "max_usb_current=1" | sudo tee -a "$CONFIG_FILE"
     fi
 fi
 
@@ -169,13 +141,13 @@ sudo systemctl set-default graphical.target
 sudo systemctl enable lightdm
 
 # 11. Öffentliches GitHub-Repository klonen (Zweig: stable) und Dateien ablegen
-echo "Lade Dateien von GitHub herunter (Zweig: ${BRANCH})..."
+echo "Lade Dateien von GitHub herunter (Zweig: stable)..."
 mkdir -p /home/visionpi2000/VisionPi2000
 rm -rf /tmp/VisionPiRepo
 rm -rf /tmp/paho_temp
 rm -rf /tmp/qrcode_temp
 
-git clone --branch "$BRANCH" --depth 1 https://github.com/muessio/VisionPi2000.git /tmp/VisionPiRepo
+git clone --branch stable --depth 1 https://github.com/muessio/VisionPi2000.git /tmp/VisionPiRepo
 
 if [ ! -d "/tmp/VisionPiRepo/VisionPi2000" ]; then
     echo "FEHLER: Download fehlgeschlagen! Überprüfe die Internetverbindung."
@@ -255,7 +227,7 @@ for p in ["/boot/firmware/settings.json", "/boot/settings.json"]:
             ssid = d.get("wifi_ssid") or d.get("ssid") or d.get("wlan_ssid")
             psk = d.get("wifi_psk") or d.get("psk") or d.get("wifi_password") or d.get("password") or d.get("wlan_psk")
             if ssid and psk:
-                subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stderr=subprocess.DEVNULL)
+                subprocess.run(["sudo", "nmcli", " radio", "wifi", "on"], stderr=subprocess.DEVNULL)
                 r = subprocess.run(["sudo", "nmcli", "connection", "modify", "VisionPi-Setup", "802-11-wireless.ssid", str(ssid), "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk", str(psk), "connection.autoconnect", "yes"], stderr=subprocess.DEVNULL)
                 if r.returncode != 0:
                     subprocess.run(["sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", "VisionPi-Setup", "ssid", str(ssid), "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", str(psk), "autoconnect", "yes"], stderr=subprocess.DEVNULL)
