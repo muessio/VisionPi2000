@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.1.9
+# Version: 1.1.10
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Keep-Alive & Web-Remote)
 
 import http.server
@@ -13,7 +13,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.9"
+VERSION = "1.1.10"
 PORT = 8080
 
 FRAME_INTERVAL = 0.09
@@ -255,14 +255,14 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         img.stream-view {
             display: block;
             max-width: 92vw;
-            max-height: 54vh;
+            max-height: 75vh;
             width: auto;
             height: auto;
             border-radius: 6px;
             transition: max-height 0.2s ease;
         }
-        body.tv-mode img.stream-view {
-            max-height: 75vh;
+        body:not(.tv-mode) img.stream-view {
+            max-height: 54vh;
         }
         body.tv-mode .remote-panel {
             display: none;
@@ -356,7 +356,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
     </style>
 </head>
-<body>
+<body class="tv-mode">
     <header class="header-wrap">
         <img class="header-logo" src="/header.png" alt="VisionPi2000"
              onerror="this.style.display='none'; document.getElementById('fb-title').style.display='block';" />
@@ -373,7 +373,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         </div>
     </main>
 
-    <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung ausblenden (TV-Modus)</button>
+    <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung einblenden (Steuerung)</button>
 
     <section class="remote-panel">
         <div class="remote-title">AUTOMATEN-TASTEN (WEB-REMOTE)</div>
@@ -391,23 +391,26 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
     </section>
 
     <script>
-        function toggleRemote() {
-            const hidden = document.body.classList.toggle('tv-mode');
+        function updateRemoteToggleUi() {
+            const hidden = document.body.classList.contains('tv-mode');
             const btn = document.getElementById('toggle-remote-btn');
             if (btn) {
                 btn.textContent = hidden
                     ? 'Fernbedienung einblenden (Steuerung)'
                     : 'Fernbedienung ausblenden (TV-Modus)';
             }
-            try { localStorage.setItem('vp2000_tv_mode', hidden ? '1' : '0'); } catch (e) {}
+        }
+        function toggleRemote() {
+            const hidden = document.body.classList.toggle('tv-mode');
+            updateRemoteToggleUi();
+            try { localStorage.setItem('vp2000_remote_open', hidden ? '0' : '1'); } catch (e) {}
         }
         try {
-            if (localStorage.getItem('vp2000_tv_mode') === '1') {
-                document.body.classList.add('tv-mode');
-                const btn = document.getElementById('toggle-remote-btn');
-                if (btn) btn.textContent = 'Fernbedienung einblenden (Steuerung)';
+            if (localStorage.getItem('vp2000_remote_open') === '1') {
+                document.body.classList.remove('tv-mode');
             }
         } catch (e) {}
+        updateRemoteToggleUi();
 
         const img = document.querySelector('.stream-view');
         img.onerror = function() {
