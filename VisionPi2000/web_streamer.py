@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.1.13
+# Version: 1.1.14
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Keep-Alive & Dynamische Web-Remote-Priorität)
 
 import http.server
@@ -13,7 +13,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.13"
+VERSION = "1.1.14"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -331,7 +331,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
         .btn-grid-bottom {
             display: grid;
-            grid-template-columns: 1.2fr 1.2fr 0.8fr;
+            grid-template-columns: repeat(3, 1fr);
             gap: 10px;
         }
         .arc-btn {
@@ -369,7 +369,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         .btn-grey   { background: linear-gradient(180deg, #64707d 0%, #3a424a 100%); border-color: #aeb8c2; }
         .btn-start  { background: linear-gradient(180deg, #00b86b 0%, #006e40 100%); border-color: var(--neon-green); }
         .btn-player { background: linear-gradient(180deg, #d48806 0%, #875200 100%); border-color: var(--gold-bright); }
-        .btn-combo  { background: linear-gradient(180deg, #2d3e50 0%, #15202b 100%); border-color: var(--neon-cyan); font-size: 0.78rem; }
+        .btn-combo  { background: linear-gradient(180deg, #2d3e50 0%, #15202b 100%); border-color: var(--neon-cyan); }
         .remote-status {
             text-align: center;
             margin-top: 8px;
