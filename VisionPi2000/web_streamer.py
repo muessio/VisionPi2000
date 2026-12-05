@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.1.7
-# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect & Keep-Alive für Online-Lobbies)
+# Version: 1.1.9
+# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Keep-Alive & Web-Remote)
 
 import http.server
 import socketserver
@@ -9,9 +9,11 @@ import threading
 import time
 import io
 import os
+from collections import deque
+from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.7"
+VERSION = "1.1.9"
 PORT = 8080
 
 FRAME_INTERVAL = 0.09
@@ -31,6 +33,37 @@ _raw_lock = threading.Lock()
 _last_capture_time = 0.0
 
 _cached_header_bytes = None
+
+# Virtuelle Tasten-Queue für die Web-Fernbedienung (100% Thread-sicher)
+VALID_REMOTE_BUTTONS = {"RED", "BLUE", "GREY", "START", "PLAYER", "COMBO"}
+_remote_btn_queue = deque(maxlen=16)
+_remote_btn_lock = threading.Lock()
+
+
+def push_remote_button(key_name):
+    k = str(key_name or "").strip().upper()
+    if k not in VALID_REMOTE_BUTTONS:
+        return False
+    with _remote_btn_lock:
+        _remote_btn_queue.append(f"BTN:{k}")
+    return True
+
+
+def has_remote_buttons():
+    with _remote_btn_lock:
+        return len(_remote_btn_queue) > 0
+
+
+def pop_remote_button():
+    with _remote_btn_lock:
+        if _remote_btn_queue:
+            return _remote_btn_queue.popleft()
+    return None
+
+
+def clear_remote_buttons():
+    with _remote_btn_lock:
+        _remote_btn_queue.clear()
 
 
 def get_header_bytes():
@@ -111,13 +144,16 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global active_clients
         try:
-            if self.path == "/" or self.path.startswith("/stream.html"):
+            parsed = urlparse(self.path)
+            path = parsed.path
+
+            if path == "/" or path.startswith("/stream.html"):
                 html = """<!DOCTYPE html>
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <title>VisionPi2000 • Open-Source-Dartsports Live</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionPi2000 • Live &amp; Web-Remote</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <style>
         :root {
             --bg-deep: #06111c;
@@ -126,7 +162,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             --neon-red: #ff384c;
             --gold-bright: #ffe066;
         }
-        * { box-sizing: border-box; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         body {
             background-color: var(--bg-deep);
             background-image:
@@ -136,11 +172,11 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             color: #ffffff;
             font-family: 'Segoe UI', Arial, sans-serif;
             margin: 0;
-            padding: 10px 20px;
+            padding: 10px 14px 20px 14px;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
-            justify-content: center;
+            justify-content: flex-start;
             align-items: center;
         }
         .header-wrap {
@@ -152,7 +188,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             margin-bottom: 8px;
         }
         .header-logo {
-            max-height: 110px;
+            max-height: 85px;
             max-width: 85vw;
             width: auto;
             height: auto;
@@ -160,7 +196,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
         .header-fallback {
             display: none;
-            font-size: 1.8rem;
+            font-size: 1.5rem;
             font-weight: 900;
             letter-spacing: 1.5px;
             color: #ffffff;
@@ -171,19 +207,19 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             align-items: center;
             gap: 8px;
             margin-top: 6px;
-            padding: 5px 15px;
+            padding: 4px 14px;
             border-radius: 999px;
             background: rgba(8, 28, 44, 0.85);
             border: 2px solid var(--neon-green);
             box-shadow: 0 0 14px rgba(0, 255, 157, 0.35);
             font-weight: 800;
-            font-size: 0.85rem;
+            font-size: 0.8rem;
             letter-spacing: 1px;
             color: var(--gold-bright);
         }
         .live-dot {
-            width: 10px;
-            height: 10px;
+            width: 9px;
+            height: 9px;
             border-radius: 50%;
             background: var(--neon-red);
             box-shadow: 0 0 10px var(--neon-red);
@@ -195,34 +231,128 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
         .cyber-frame {
             position: relative;
-            padding: 10px;
-            background: linear-gradient(135deg, var(--neon-red) 0%, var(--neon-green) 28%, var(--neon-cyan) 72%, var(--neon-red) 100%);
-            clip-path: polygon(
-                22px 0, calc(100% - 22px) 0,
-                100% 22px, 100% calc(100% - 22px),
-                calc(100% - 22px) 100%, 22px 100%,
-                0 calc(100% - 22px), 0 22px
-            );
-            box-shadow: 0 0 35px rgba(0, 255, 157, 0.35);
-            max-width: 95vw;
-        }
-        .cyber-inner {
-            background: #050c14;
             padding: 8px;
+            background: linear-gradient(135deg, var(--neon-red) 0%, var(--neon-green) 28%, var(--neon-cyan) 72%, var(--neon-red) 100%);
             clip-path: polygon(
                 18px 0, calc(100% - 18px) 0,
                 100% 18px, 100% calc(100% - 18px),
                 calc(100% - 18px) 100%, 18px 100%,
                 0 calc(100% - 18px), 0 18px
             );
+            box-shadow: 0 0 30px rgba(0, 255, 157, 0.30);
+            max-width: 96vw;
+        }
+        .cyber-inner {
+            background: #050c14;
+            padding: 6px;
+            clip-path: polygon(
+                14px 0, calc(100% - 14px) 0,
+                100% 14px, 100% calc(100% - 14px),
+                calc(100% - 14px) 100%, 14px 100%,
+                0 calc(100% - 14px), 0 14px
+            );
         }
         img.stream-view {
             display: block;
             max-width: 92vw;
-            max-height: 72vh;
+            max-height: 54vh;
             width: auto;
             height: auto;
             border-radius: 6px;
+            transition: max-height 0.2s ease;
+        }
+        body.tv-mode img.stream-view {
+            max-height: 75vh;
+        }
+        body.tv-mode .remote-panel {
+            display: none;
+        }
+        .toggle-remote-btn {
+            margin-top: 10px;
+            padding: 6px 16px;
+            border-radius: 999px;
+            border: 1px solid rgba(0, 216, 255, 0.65);
+            background: rgba(8, 28, 44, 0.88);
+            color: var(--neon-cyan);
+            font-size: 0.76rem;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            cursor: pointer;
+            transition: background 0.12s ease, transform 0.08s ease;
+        }
+        .toggle-remote-btn:active {
+            transform: scale(0.96);
+        }
+        .remote-panel {
+            width: 100%;
+            max-width: 640px;
+            margin-top: 14px;
+            padding: 12px;
+            background: rgba(8, 22, 36, 0.90);
+            border: 2px solid rgba(0, 255, 157, 0.55);
+            border-radius: 14px;
+            box-shadow: 0 0 20px rgba(0, 216, 255, 0.18);
+        }
+        .remote-title {
+            text-align: center;
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 1.2px;
+            color: var(--gold-bright);
+            margin-bottom: 10px;
+        }
+        .btn-grid-top {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        .btn-grid-bottom {
+            display: grid;
+            grid-template-columns: 1.2fr 1.2fr 0.8fr;
+            gap: 10px;
+        }
+        .arc-btn {
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-radius: 10px;
+            padding: 13px 6px;
+            font-size: 0.92rem;
+            font-weight: 800;
+            color: #ffffff;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            transition: transform 0.08s ease, filter 0.08s ease;
+            user-select: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            line-height: 1.15;
+        }
+        .arc-btn small {
+            font-size: 0.65rem;
+            font-weight: 600;
+            opacity: 0.88;
+            margin-top: 3px;
+            text-transform: none;
+        }
+        .arc-btn:active, .arc-btn.pressed {
+            transform: scale(0.95);
+            filter: brightness(1.3);
+        }
+        .btn-red    { background: linear-gradient(180deg, #d92638 0%, #8f1421 100%); border-color: #ff6b7a; }
+        .btn-blue   { background: linear-gradient(180deg, #1f6feb 0%, #11408a 100%); border-color: #6cb0ff; }
+        .btn-grey   { background: linear-gradient(180deg, #64707d 0%, #3a424a 100%); border-color: #aeb8c2; }
+        .btn-start  { background: linear-gradient(180deg, #00b86b 0%, #006e40 100%); border-color: var(--neon-green); }
+        .btn-player { background: linear-gradient(180deg, #d48806 0%, #875200 100%); border-color: var(--gold-bright); }
+        .btn-combo  { background: linear-gradient(180deg, #2d3e50 0%, #15202b 100%); border-color: var(--neon-cyan); font-size: 0.78rem; }
+        .remote-status {
+            text-align: center;
+            margin-top: 8px;
+            font-size: 0.72rem;
+            color: var(--neon-cyan);
+            min-height: 16px;
         }
     </style>
 </head>
@@ -230,10 +360,10 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
     <header class="header-wrap">
         <img class="header-logo" src="/header.png" alt="VisionPi2000"
              onerror="this.style.display='none'; document.getElementById('fb-title').style.display='block';" />
-        <div id="fb-title" class="header-fallback">VisionPi2000 • Open-Source-Dartsports</div>
+        <div id="fb-title" class="header-fallback">VisionPi2000 • Live &amp; Remote</div>
         <div class="live-pill">
             <span class="live-dot"></span>
-            <span>VisionPi2000 LIVE-STREAM</span>
+            <span>LIVE-STREAM &amp; FERNBEDIENUNG</span>
         </div>
     </header>
 
@@ -243,14 +373,70 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         </div>
     </main>
 
+    <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung ausblenden (TV-Modus)</button>
+
+    <section class="remote-panel">
+        <div class="remote-title">AUTOMATEN-TASTEN (WEB-REMOTE)</div>
+        <div class="btn-grid-top">
+            <button class="arc-btn btn-red" onclick="sendBtn('RED', this)">Rot<small>Spiel</small></button>
+            <button class="arc-btn btn-blue" onclick="sendBtn('BLUE', this)">Blau<small>Option</small></button>
+            <button class="arc-btn btn-grey" onclick="sendBtn('GREY', this)">Grau<small>Modus</small></button>
+        </div>
+        <div class="btn-grid-bottom">
+            <button class="arc-btn btn-start" onclick="sendBtn('START', this)">Start<small>Bestätigen</small></button>
+            <button class="arc-btn btn-player" onclick="sendBtn('PLAYER', this)">Spieler<small>Wechsel / Zurück</small></button>
+            <button class="arc-btn btn-combo" onclick="sendBtn('COMBO', this)">Menü<small>3er-Kombi</small></button>
+        </div>
+        <div id="remote-status" class="remote-status">Bereit</div>
+    </section>
+
     <script>
-        // Auto-Reconnect Script: Falls der Stream durch einen Moduswechsel kurz pausiert, verbindet sich der Browser automatisch neu
+        function toggleRemote() {
+            const hidden = document.body.classList.toggle('tv-mode');
+            const btn = document.getElementById('toggle-remote-btn');
+            if (btn) {
+                btn.textContent = hidden
+                    ? 'Fernbedienung einblenden (Steuerung)'
+                    : 'Fernbedienung ausblenden (TV-Modus)';
+            }
+            try { localStorage.setItem('vp2000_tv_mode', hidden ? '1' : '0'); } catch (e) {}
+        }
+        try {
+            if (localStorage.getItem('vp2000_tv_mode') === '1') {
+                document.body.classList.add('tv-mode');
+                const btn = document.getElementById('toggle-remote-btn');
+                if (btn) btn.textContent = 'Fernbedienung einblenden (Steuerung)';
+            }
+        } catch (e) {}
+
         const img = document.querySelector('.stream-view');
         img.onerror = function() {
             setTimeout(() => {
                 img.src = '/stream.mjpg?t=' + new Date().getTime();
             }, 1500);
         };
+
+        let statusTimer = null;
+        function sendBtn(key, el) {
+            if (el) {
+                el.classList.add('pressed');
+                setTimeout(() => el.classList.remove('pressed'), 120);
+            }
+            const st = document.getElementById('remote-status');
+            fetch('/api/btn?key=' + encodeURIComponent(key) + '&t=' + Date.now(), { cache: 'no-store' })
+                .then(r => {
+                    if (r.ok) {
+                        st.textContent = 'Taste gesendet: ' + key;
+                    } else {
+                        st.textContent = 'Fehler beim Senden';
+                    }
+                })
+                .catch(() => {
+                    st.textContent = 'Keine Verbindung zum Automaten';
+                });
+            if (statusTimer) clearTimeout(statusTimer);
+            statusTimer = setTimeout(() => { st.textContent = 'Bereit'; }, 1500);
+        }
     </script>
 </body>
 </html>"""
@@ -260,7 +446,22 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(html.encode("utf-8"))
 
-            elif self.path == "/header.png":
+            elif path == "/api/btn":
+                qs = parse_qs(parsed.query)
+                key = qs.get("key", [""])[0]
+                if push_remote_button(key):
+                    body = f'{{"ok":true,"btn":"BTN:{key.upper()}"}}'.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(400)
+                    self.end_headers()
+
+            elif path == "/header.png":
                 data = get_header_bytes()
                 if data:
                     self.send_response(200)
@@ -273,7 +474,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
 
-            elif self.path == "/stream.mjpg":
+            elif path == "/stream.mjpg":
                 with clients_lock:
                     if active_clients >= MAX_CLIENTS:
                         self.send_response(503)
