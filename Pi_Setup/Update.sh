@@ -129,57 +129,19 @@ else
     OVERLAY_ACTIVE=0
 fi
 
-# 7b. Broadcom-WLAN-Firmware (BCM43455) direkt auf ${SYS_ROOT} gegen status_code=16 absichern
-echo "Prüfe & aktualisiere BCM43455-WLAN-Firmware im Zielsystem (${SYS_ROOT:-/})..."
-FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
-FW_BIN_CYPRESS="${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin"
-FW_BIN_BRCM="${SYS_ROOT}/lib/firmware/brcm/brcmfmac43455-sdio.bin"
-FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
-
-if [ "$OVERLAY_ACTIVE" -eq 1 ]; then
-    sudo chroot /media/root-ro apt-mark hold firmware-brcm80211 2>/dev/null || true
-else
-    sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
-fi
-
-# Prüfen, ob im Ziel-Firmware-Binary 7.45.286 steckt (mit strings oder grep -a als Fallback)
-HAS_286=0
-if [ -f "$FW_BIN_CYPRESS" ]; then
-    if command -v strings >/dev/null 2>&1; then
-        strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286" && HAS_286=1
-    else
-        grep -a -q "7\.45\.286" "$FW_BIN_CYPRESS" 2>/dev/null && HAS_286=1
+# 7b. Kopiere lokale Firmware-Datei cyfmac43455-sdio-standard.bin aus geklontem Repo-Ordner ins Zielsystem
+FW_LOCAL_SRC=""
+for cand in "/tmp/VisionPiRepoUpdate/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepoUpdate/Pi-Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepoUpdate/VisionPi2000/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepoUpdate/VisionPi2000/Pi-Setup/cyfmac43455-sdio-standard.bin"; do
+    if [ -f "$cand" ] && [ -s "$cand" ]; then
+        FW_LOCAL_SRC="$cand"
+        break
     fi
-fi
-
-if [ "$HAS_286" -eq 1 ]; then
-    echo "[FW-FIX] Fehlerhafte Firmware 7.45.286 erkannt -> lade stabile 7.45.265..."
-    if curl -fsSL --proto "=https" --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
-        sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_CYPRESS"
-        sudo chmod 0644 "$FW_BIN_CYPRESS"
-        if [ -f "$FW_BIN_BRCM" ] || [ -L "$FW_BIN_BRCM" ]; then
-            sudo rm -f "$FW_BIN_BRCM"
-            sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_BRCM"
-            sudo chmod 0644 "$FW_BIN_BRCM"
-        fi
-        # Gegenprüfen, ob 7.45.286 jetzt aus der Zieldatei entfernt wurde
-        STILL_286=0
-        if command -v strings >/dev/null 2>&1; then
-            strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286" && STILL_286=1
-        else
-            grep -a -q "7\.45\.286" "$FW_BIN_CYPRESS" 2>/dev/null && STILL_286=1
-        fi
-        if [ "$STILL_286" -eq 0 ]; then
-            echo "[FW-FIX] ERFOLG: Firmware 7.45.265 dauerhaft in ${FW_BIN_CYPRESS} geschrieben!"
-        else
-            echo "[FW-FIX] WARNUNG: 7.45.286 noch in ${FW_BIN_CYPRESS} enthalten!"
-        fi
-    else
-        echo "[FW-FIX] FEHLER: Download von 7.45.265 fehlgeschlagen."
-    fi
-    rm -f /tmp/cyfmac43455-sdio-standard.bin
-else
-    echo "[FW-FIX] Hinweis: 7.45.286 in ${FW_BIN_CYPRESS} nicht gefunden (HAS_286=${HAS_286})."
+done
+if [ -n "$FW_LOCAL_SRC" ]; then
+    echo "Installiere WLAN-Firmware aus $FW_LOCAL_SRC nach ${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin..."
+    sudo mkdir -p "${SYS_ROOT}/lib/firmware/cypress"
+    sudo cp -f "$FW_LOCAL_SRC" "${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin"
+    sudo chmod 0644 "${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin"
 fi
 
 # 8. Spieldateien (inkl. eingebettetem paho-mqtt & qrcode) aktualisieren
