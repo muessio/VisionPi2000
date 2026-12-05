@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.1.12
+# Version: 1.1.13
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Keep-Alive & Dynamische Web-Remote-Priorität)
 
 import http.server
@@ -13,7 +13,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.12"
+VERSION = "1.1.13"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -288,17 +288,8 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         body.tv-mode .remote-panel {
             display: none;
         }
-        body.stream-paused .cyber-frame {
-            display: none;
-        }
-        .mode-bar {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 8px;
-            margin-top: 10px;
-        }
         .toggle-remote-btn {
+            margin-top: 10px;
             padding: 6px 16px;
             border-radius: 999px;
             border: 1px solid rgba(0, 216, 255, 0.65);
@@ -405,10 +396,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         </div>
     </main>
 
-    <div class="mode-bar">
-        <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung einblenden (Steuerung)</button>
-        <button id="toggle-stream-btn" class="toggle-remote-btn" onclick="toggleStream()">Stream pausieren (Nur Remote)</button>
-    </div>
+    <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung einblenden (Steuerung)</button>
 
     <section class="remote-panel">
         <div class="remote-title">AUTOMATEN-TASTEN (WEB-REMOTE)</div>
@@ -427,7 +415,6 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 
     <script>
         const img = document.getElementById('stream-img');
-        let streamPaused = false;
 
         function updateRemoteToggleUi() {
             const hidden = document.body.classList.contains('tv-mode');
@@ -443,18 +430,6 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             updateRemoteToggleUi();
             try { localStorage.setItem('vp2000_remote_open', hidden ? '0' : '1'); } catch (e) {}
         }
-        function toggleStream() {
-            streamPaused = !streamPaused;
-            document.body.classList.toggle('stream-paused', streamPaused);
-            const sbtn = document.getElementById('toggle-stream-btn');
-            if (streamPaused) {
-                img.src = '';
-                if (sbtn) sbtn.textContent = 'Stream wieder einschalten';
-            } else {
-                img.src = '/stream.mjpg?t=' + Date.now();
-                if (sbtn) sbtn.textContent = 'Stream pausieren (Nur Remote)';
-            }
-        }
 
         try {
             if (localStorage.getItem('vp2000_remote_open') === '1') {
@@ -464,11 +439,8 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         updateRemoteToggleUi();
 
         img.onerror = function() {
-            if (streamPaused) return;
             setTimeout(() => {
-                if (!streamPaused) {
-                    img.src = '/stream.mjpg?t=' + Date.now();
-                }
+                img.src = '/stream.mjpg?t=' + Date.now();
             }, 1500);
         };
 
