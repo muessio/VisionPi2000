@@ -5,16 +5,27 @@
 # Hauptnutzer: visionpi2000
 # =====================================================================
 
-# 1. Nur Paketlisten aktualisieren (KEIN volles apt upgrade, um WLAN nicht zu zerstören!)
+# 1. Paketlisten aktualisieren (KEIN volles apt upgrade, um WLAN nicht zu zerstören!)
 sudo apt update
 
-# 1.2 Sudo-Passwortabfrage für den Benutzer visionpi2000 direkt am Anfang deaktivieren,
+# Aktualisiere Broadcom-WLAN-Firmware (firmware-brcm80211) und pinne gegen status_code=16-Regression
+echo "Aktualisiere WLAN-Firmware (firmware-brcm80211)..."
+FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
+sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
+if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+else
+    sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+fi
+sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
+
+# 2. Sudo-Passwortabfrage für den Benutzer visionpi2000 direkt am Anfang deaktivieren,
 # damit alle nachfolgenden sudo-Befehle im Skript ohne Blockade durchlaufen!
 echo "Konfiguriere passwortlose Sudo-Rechte für visionpi2000..."
 echo "visionpi2000 ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/visionpi2000
 sudo chmod 0440 /etc/sudoers.d/visionpi2000
 
-# 1.5. USB-Stromlimit auf Maximum setzen, USB-Energiesparmodus deaktivieren & WLAN-Ländercode im Kernel verankern
+# 3. USB-Stromlimit auf Maximum setzen, USB-Energiesparmodus deaktivieren & WLAN-Ländercode im Kernel verankern
 CONFIG_FILE="/boot/firmware/config.txt"
 if [ ! -f "$CONFIG_FILE" ] && [ -f "/boot/config.txt" ]; then
     CONFIG_FILE="/boot/config.txt"
@@ -43,7 +54,7 @@ if [ -f "$CMDLINE_FILE" ]; then
     fi
 fi
 
-# 1.6 WLAN dauerhaft auf Dateisystem-Ebene entsperren (rfkill & NetworkManager State)
+# 4. WLAN dauerhaft auf Dateisystem-Ebene entsperren (rfkill & NetworkManager State)
 echo "Entsperre WLAN-Hardware dauerhaft für OverlayFS..."
 sudo raspi-config nonint do_wifi_country DE 2>/dev/null
 sudo rfkill unblock wifi 2>/dev/null
@@ -61,7 +72,7 @@ WirelessEnabled=true
 WWANEnabled=true
 EOF
 
-# 1.7 WPS-Dummy-Profil direkt als Datei anlegen, falls noch kein WLAN konfiguriert ist
+# 5. WPS-Dummy-Profil direkt als Datei anlegen, falls noch kein WLAN konfiguriert ist
 sudo mkdir -p /etc/NetworkManager/system-connections
 if [ -z "$(sudo ls -A /etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null)" ]; then
     echo "[INFO] Kein WLAN-Profil gefunden. Schreibe permanentes Dummy-Profil für WPS..."
@@ -95,11 +106,11 @@ fi
 sudo systemctl restart NetworkManager 2>/dev/null
 sudo nmcli radio wifi on 2>/dev/null
 
-# 2. Grafische Minimal-Oberfläche, MQTT und Abhängigkeiten installieren
+# 6. Grafische Minimal-Oberfläche, MQTT und Abhängigkeiten installieren
 sudo apt install --no-install-recommends xserver-xorg x11-xserver-utils xinit openbox lightdm -y
 sudo apt install git python3 python3-pygame python3-serial python3-paho-mqtt python3-qrcode pulseaudio alsa-utils unclutter curl -y
 
-# 2.2 Unnötige Systemdienste für 1GB RAM Stabilität deaktivieren
+# 7. Unnötige Systemdienste für 1GB RAM Stabilität deaktivieren
 echo "Deaktiviere nicht benötigte Hintergrunddienste (RAM-Optimierung)..."
 UNUSED_SERVICES=(
     "bluetooth.service"
@@ -120,14 +131,14 @@ for svc in "${UNUSED_SERVICES[@]}"; do
     sudo systemctl disable "$svc" 2>/dev/null
 done
 
-# 2.3 WLAN-Energiesparmodus deaktivieren (verhindert Verbindungsabbrüche im Online-Spiel)
+# 8. WLAN-Energiesparmodus deaktivieren (verhindert Verbindungsabbrüche im Online-Spiel)
 sudo mkdir -p /etc/NetworkManager/conf.d
 cat << 'EOF' | sudo tee /etc/NetworkManager/conf.d/default-wifi-powersave-off.conf > /dev/null
 [connection]
 wifi.powersave = 2
 EOF
 
-# 2.4 Systemd-Journal im RAM auf max. 16 MB begrenzen (verhindert OverlayFS-RAM-Crash!)
+# 9. Systemd-Journal im RAM auf max. 16 MB begrenzen (verhindert OverlayFS-RAM-Crash!)
 sudo mkdir -p /etc/systemd/journald.conf.d
 cat << 'EOF' | sudo tee /etc/systemd/journald.conf.d/size-limit.conf > /dev/null
 [Journal]
@@ -136,25 +147,25 @@ RuntimeMaxUse=16M
 RuntimeMaxFileSize=4M
 EOF
 
-# 2.5 Grafischen Startmodus und LightDM Dienst erzwingen
+# 10. Grafischen Startmodus und LightDM Dienst erzwingen
 sudo systemctl set-default graphical.target
 sudo systemctl enable lightdm
 
-# 3. Öffentliches GitHub-Repository klonen und Dateien ablegen
-echo "Lade Dateien von GitHub herunter..."
+# 11. Öffentliches GitHub-Repository klonen (Zweig: main) und Dateien ablegen
+echo "Lade Dateien von GitHub herunter (Zweig: main)..."
 mkdir -p /home/visionpi2000/VisionPi2000
 rm -rf /tmp/VisionPiRepo
 rm -rf /tmp/paho_temp
 rm -rf /tmp/qrcode_temp
 
-git clone --depth 1 https://github.com/muessio/VisionPi2000.git /tmp/VisionPiRepo
+git clone --branch main --depth 1 https://github.com/muessio/VisionPi2000.git /tmp/VisionPiRepo
 
 if [ ! -d "/tmp/VisionPiRepo/VisionPi2000" ]; then
     echo "FEHLER: Download fehlgeschlagen! Überprüfe die Internetverbindung."
     exit 1
 fi
 
-# 3.2 paho-mqtt direkt in das Spielverzeichnis einbetten (100% Trixie- & OverlayFS-sicher)
+# 12. paho-mqtt direkt in das Spielverzeichnis einbetten (100% Trixie- & OverlayFS-sicher)
 if [ ! -d "/tmp/VisionPiRepo/VisionPi2000/paho" ]; then
     echo "Bette paho-mqtt Bibliothek direkt in das Spielverzeichnis ein..."
     mkdir -p /tmp/paho_temp
@@ -166,7 +177,7 @@ if [ ! -d "/tmp/VisionPiRepo/VisionPi2000/paho" ]; then
     rm -rf /tmp/paho_temp
 fi
 
-# 3.3 qrcode direkt in das Spielverzeichnis einbetten
+# 13. qrcode direkt in das Spielverzeichnis einbetten
 if [ ! -d "/tmp/VisionPiRepo/VisionPi2000/qrcode" ]; then
     echo "Bette qrcode Bibliothek direkt in das Spielverzeichnis ein..."
     mkdir -p /tmp/qrcode_temp
@@ -181,13 +192,13 @@ fi
 cp -r /tmp/VisionPiRepo/VisionPi2000/* /home/visionpi2000/VisionPi2000/
 rm -rf /tmp/VisionPiRepo
 
-# 3.5 WICHTIG: settings.json dauerhaft auf die ungeschützte Boot-Partition legen & verlinken!
+# 14. WICHTIG: settings.json dauerhaft auf die ungeschützte Boot-Partition legen & verlinken!
 BOOT_DIR="/boot/firmware"
 if [ ! -d "$BOOT_DIR" ]; then BOOT_DIR="/boot"; fi
 
 if [ ! -f "$BOOT_DIR/settings.json" ]; then
     echo "Erstelle settings.json auf der Boot-Partition..."
-    echo '{"format": "4:3", "mapper": "display_mapper_Vision_Dart", "branch": "stable", "mqtt_broker": "broker.emqx.io"}' | sudo tee "$BOOT_DIR/settings.json" > /dev/null
+    echo '{"format": "4:3", "mapper": "display_mapper_Vision_Dart", "branch": "main", "mqtt_broker": "broker.emqx.io"}' | sudo tee "$BOOT_DIR/settings.json" > /dev/null
 fi
 sudo chmod 666 "$BOOT_DIR/settings.json"
 
@@ -195,10 +206,10 @@ sudo chmod 666 "$BOOT_DIR/settings.json"
 rm -f /home/visionpi2000/VisionPi2000/settings.json
 ln -s "$BOOT_DIR/settings.json" /home/visionpi2000/VisionPi2000/settings.json
 
-# 4. Berechtigungen für den Benutzer 'visionpi2000' setzen (Audio & Arduino/USB)
+# 15. Berechtigungen für den Benutzer 'visionpi2000' setzen (Audio & Arduino/USB)
 sudo usermod -a -G audio,dialout visionpi2000
 
-# 5. LightDM Autologin konfigurieren
+# 16. LightDM Autologin konfigurieren
 sudo mkdir -p /etc/lightdm/lightdm.conf.d
 sudo bash -c 'cat << '\''EOF'\'' > /etc/lightdm/lightdm.conf.d/99-autologin.conf
 [Seat:*]
@@ -206,7 +217,7 @@ autologin-user=visionpi2000
 user-session=openbox
 EOF'
 
-# 6. Autostart-Skript für Openbox erstellen (inkl. WLAN-Auto-Restore aus settings.json)
+# 17. Autostart-Skript für Openbox erstellen (inkl. WLAN-Auto-Restore aus settings.json)
 mkdir -p /home/visionpi2000/.config/openbox
 cat << 'EOF' > /home/visionpi2000/.config/openbox/autostart
 # Mauszeiger nach 0,1 Sekunden Inaktivität komplett ausblenden
@@ -227,7 +238,7 @@ for p in ["/boot/firmware/settings.json", "/boot/settings.json"]:
             ssid = d.get("wifi_ssid") or d.get("ssid") or d.get("wlan_ssid")
             psk = d.get("wifi_psk") or d.get("psk") or d.get("wifi_password") or d.get("password") or d.get("wlan_psk")
             if ssid and psk:
-                subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stderr=subprocess.DEVNULL)
+                subprocess.run(["sudo", "nmcli", " radio", "wifi", "on"], stderr=subprocess.DEVNULL)
                 r = subprocess.run(["sudo", "nmcli", "connection", "modify", "VisionPi-Setup", "802-11-wireless.ssid", str(ssid), "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk", str(psk), "connection.autoconnect", "yes"], stderr=subprocess.DEVNULL)
                 if r.returncode != 0:
                     subprocess.run(["sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", "VisionPi-Setup", "ssid", str(ssid), "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", str(psk), "autoconnect", "yes"], stderr=subprocess.DEVNULL)
@@ -242,7 +253,7 @@ cd /home/visionpi2000/VisionPi2000
 python3 visionpi.py &
 EOF
 
-# 7. Sounds generieren
+# 18. Sounds generieren
 echo "Generiere Sounds..."
 cd /home/visionpi2000/VisionPi2000
 mkdir -p sounds
@@ -250,14 +261,14 @@ if [ -f "generate_sounds.py" ]; then
     python3 generate_sounds.py
 fi
 
-# 8. Dateiberechtigungen für den Benutzer sicherstellen
+# 19. Dateiberechtigungen für den Benutzer sicherstellen
 sudo chown -R visionpi2000:visionpi2000 /home/visionpi2000/VisionPi2000
 sudo chown -R visionpi2000:visionpi2000 /home/visionpi2000/.config
 
-# 9. Sound einmalig auf 100% einstellen
+# 20. Sound einmalig auf 100% einstellen
 amixer sset Master 100% 2>/dev/null
 
-# 10. OverlayFS (Schreibschutz für Systempartition) aktivieren, Boot-Partition offen lassen
+# 21. OverlayFS (Schreibschutz für Systempartition) aktivieren, Boot-Partition offen lassen
 echo "Aktiviere System-Schreibschutz (OverlayFS)..."
 sudo raspi-config nonint enable_overlayfs
 sudo raspi-config nonint disable_bootro 2>/dev/null
