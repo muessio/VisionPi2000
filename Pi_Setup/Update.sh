@@ -112,7 +112,7 @@ fi
 
 # 7. PRÜFUNG: Ist das System im OverlayFS-Modus (/media/root-ro existiert) oder offen?
 if mountpoint -q /media/root-ro; then
-    echo "OverlayFS erkannt! Öffne /media/root-ro dauerhaft für das Update zum Schreiben..."
+    echo "OverlayFS erkannt! Öffne /media/root-ro für das Update zum Schreiben..."
     sudo mount -o remount,rw /media/root-ro
     if [ $? -ne 0 ]; then
         echo "FEHLER: Konnte /media/root-ro nicht entsperren!"
@@ -129,32 +129,32 @@ else
     OVERLAY_ACTIVE=0
 fi
 
-# 7b. Broadcom-WLAN-Firmware (BCM43455) direkt im Ziel-Dateisystem (${SYS_ROOT}) auf 7.45.265 setzen
-echo "Aktualisiere WLAN-Firmware auf stabile Version 7.45.265 (gegen status_code=16)..."
+# 7b. Broadcom-WLAN-Firmware (BCM43455) direkt auf ${SYS_ROOT} gegen status_code=16 absichern
+echo "Prüfe & aktualisiere BCM43455-WLAN-Firmware im Zielsystem (${SYS_ROOT:-/})..."
 FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
-if [ "$OVERLAY_ACTIVE" -eq 1 ]; then
-    sudo chroot /media/root-ro apt-mark unhold firmware-brcm80211 2>/dev/null || true
-    if sudo chroot /media/root-ro apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
-        sudo DEBIAN_FRONTEND=noninteractive chroot /media/root-ro apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || true
-    fi
-    sudo chroot /media/root-ro apt-mark hold firmware-brcm80211 2>/dev/null || true
-else
-    sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
-    if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
-        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || true
-    fi
-    sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
-fi
-
-# Direktes Einspielen der geprüften 7.45.265-Firmware auf die SD-Karte (${SYS_ROOT}/lib/firmware),
-# falls auf dem Zielsystem noch 7.45.286 vorhanden ist
 FW_BIN_CYPRESS="${SYS_ROOT}/lib/firmware/cypress/cyfmac43455-sdio-standard.bin"
 FW_BIN_BRCM="${SYS_ROOT}/lib/firmware/brcm/brcmfmac43455-sdio.bin"
 FW_URL_265="https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/741a2a234e44b6d8a64d1441b87cd4e577e28761/debian/config/brcm80211/cypress/cyfmac43455-sdio-standard.bin"
 
-if [ -f "$FW_BIN_CYPRESS" ] && strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286"; then
-    echo "7.45.286 im Zielsystem erkannt -> lade 7.45.265 nach ${FW_BIN_CYPRESS}..."
-    if curl -fsSL --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
+if [ "$OVERLAY_ACTIVE" -eq 1 ]; then
+    sudo chroot /media/root-ro apt-mark hold firmware-brcm80211 2>/dev/null || true
+else
+    sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
+fi
+
+# Prüfen, ob im Ziel-Firmware-Binary 7.45.286 steckt (mit strings oder grep -a als Fallback)
+HAS_286=0
+if [ -f "$FW_BIN_CYPRESS" ]; then
+    if command -v strings >/dev/null 2>&1; then
+        strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286" && HAS_286=1
+    else
+        grep -a -q "7\.45\.286" "$FW_BIN_CYPRESS" 2>/dev/null && HAS_286=1
+    fi
+fi
+
+if [ "$HAS_286" -eq 1 ]; then
+    echo "[FW-FIX] Fehlerhafte Firmware 7.45.286 erkannt -> lade stabile 7.45.265..."
+    if curl -fsSL --proto "=https" --connect-timeout 15 --max-time 45 "$FW_URL_265" -o /tmp/cyfmac43455-sdio-standard.bin && [ -s /tmp/cyfmac43455-sdio-standard.bin ]; then
         sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_CYPRESS"
         sudo chmod 0644 "$FW_BIN_CYPRESS"
         if [ -f "$FW_BIN_BRCM" ] || [ -L "$FW_BIN_BRCM" ]; then
@@ -162,13 +162,24 @@ if [ -f "$FW_BIN_CYPRESS" ] && strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "
             sudo cp -f /tmp/cyfmac43455-sdio-standard.bin "$FW_BIN_BRCM"
             sudo chmod 0644 "$FW_BIN_BRCM"
         fi
-        echo "Firmware 7.45.265 erfolgreich auf Zielsystem geschrieben!"
+        # Gegenprüfen, ob 7.45.286 jetzt aus der Zieldatei entfernt wurde
+        STILL_286=0
+        if command -v strings >/dev/null 2>&1; then
+            strings "$FW_BIN_CYPRESS" 2>/dev/null | grep -q "7\.45\.286" && STILL_286=1
+        else
+            grep -a -q "7\.45\.286" "$FW_BIN_CYPRESS" 2>/dev/null && STILL_286=1
+        fi
+        if [ "$STILL_286" -eq 0 ]; then
+            echo "[FW-FIX] ERFOLG: Firmware 7.45.265 dauerhaft in ${FW_BIN_CYPRESS} geschrieben!"
+        else
+            echo "[FW-FIX] WARNUNG: 7.45.286 noch in ${FW_BIN_CYPRESS} enthalten!"
+        fi
     else
-        echo "WARNUNG: Konnte 7.45.265-Firmware nicht herunterladen."
+        echo "[FW-FIX] FEHLER: Download von 7.45.265 fehlgeschlagen."
     fi
     rm -f /tmp/cyfmac43455-sdio-standard.bin
 else
-    echo "Firmware-Check: 7.45.286 nicht im Zielsystem gefunden (oder 'strings' nicht installiert)."
+    echo "[FW-FIX] Hinweis: 7.45.286 in ${FW_BIN_CYPRESS} nicht gefunden (HAS_286=${HAS_286})."
 fi
 
 # 8. Spieldateien (inkl. eingebettetem paho-mqtt & qrcode) aktualisieren
