@@ -8,16 +8,20 @@
 # 1. Paketlisten aktualisieren (KEIN volles apt upgrade, um WLAN nicht zu zerstören!)
 sudo apt update
 
-# Aktualisiere Broadcom-WLAN-Firmware (firmware-brcm80211) und pinne gegen status_code=16-Regression
-echo "Aktualisiere WLAN-Firmware (firmware-brcm80211)..."
-FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
-sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
-if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
-else
-    sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+# Kopiere lokale Firmware-Datei cyfmac43455-sdio-standard.bin (7.45.265) aus Repo-Ordner nach /lib/firmware/cypress/
+FW_LOCAL_SRC=""
+for cand in "/tmp/VisionPiRepo/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/Pi-Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/VisionPi2000/Pi_Setup/cyfmac43455-sdio-standard.bin" "/tmp/VisionPiRepo/VisionPi2000/Pi-Setup/cyfmac43455-sdio-standard.bin"; do
+    if [ -f "$cand" ] && [ -s "$cand" ]; then
+        FW_LOCAL_SRC="$cand"
+        break
+    fi
+done
+if [ -n "$FW_LOCAL_SRC" ]; then
+    echo "Installiere WLAN-Firmware aus $FW_LOCAL_SRC nach /lib/firmware/cypress/cyfmac43455-sdio-standard.bin..."
+    sudo mkdir -p /lib/firmware/cypress
+    sudo cp -f "$FW_LOCAL_SRC" /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
+    sudo chmod 0644 /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
 fi
-sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
 
 # 2. Sudo-Passwortabfrage für den Benutzer visionpi2000 direkt am Anfang deaktivieren,
 # damit alle nachfolgenden sudo-Befehle im Skript ohne Blockade durchlaufen!
