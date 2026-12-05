@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.14
+# Version: 1.2.15
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.14"
+VERSION = "1.2.15"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -645,6 +645,8 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
                 "country=DE\n"
                 "p2p_disabled=1\n"
                 "pmf=0\n"
+                "ignore_old_scan_res=1\n"
+                "freq_list=2412 2417 2422 2427 2432 2437 2442 2447 2452 2457 2462 2467 2472\n"
                 "ctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\n"
                 "update_config=1\n"
             )
@@ -676,6 +678,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _run_sudo_logged("iw reg get | head -n 5", log_lines, timeout=5)
     _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
     _run_sudo_logged("nmcli -t -f DEVICE,TYPE,STATE dev", log_lines, timeout=5)
+    _run_sudo_logged("grep . /sys/module/brcmfmac/parameters/roamoff /sys/module/brcmfmac/parameters/feature_disable 2>/dev/null || true", log_lines, timeout=5)
 
     def _stop_supplicant_clean():
         _run_sudo_logged("wpa_cli -i wlan0 terminate || true", log_lines, timeout=5)
@@ -689,7 +692,8 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             _draw_wps_screen("WLAN-Treiber wird frisch initialisiert...", "Behebe Treiber-Hänger (status_code=16) für 2,4-GHz-WPS...")
             _run_sudo_logged("modprobe -r brcmfmac_wcc brcmfmac_cyw brcmfmac 2>/dev/null || modprobe -r brcmfmac || true", log_lines, timeout=10)
             time.sleep(1.0)
-            _run_sudo_logged("modprobe brcmfmac", log_lines, timeout=10)
+            _run_sudo_logged("modprobe brcmfmac roamoff=1 feature_disable=0x82000 || modprobe brcmfmac roamoff=1 || modprobe brcmfmac", log_lines, timeout=10)
+            _run_sudo_logged("grep . /sys/module/brcmfmac/parameters/roamoff /sys/module/brcmfmac/parameters/feature_disable 2>/dev/null || true", log_lines, timeout=5)
             # Warten, bis wlan0 im Kernel wieder angelegt wurde (max. 6s)
             for _ in range(12):
                 if os.path.exists("/sys/class/net/wlan0"):
@@ -740,6 +744,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     failed_m2d_bssids = set()
     status16_count = 0
     driver_reloaded = False
+    pbc_any_fallback = False
     logged_5g_only_hint = False
     logged_scan_snapshot = False
 
@@ -861,9 +866,9 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             if saw_ignore:
                 _run_sudo_logged("wpa_cli -i wlan0 bssid_ignore clear || wpa_cli -i wlan0 blacklist clear || true", log_lines, timeout=5)
 
-            # Broadcom-Treiber-Hänger (status_code=16 auf 2,4 GHz): einmalig sauber Modul neu laden
+            # Broadcom-Treiber-Hänger (status_code=16 auf 2,4 GHz): einmalig sauber Modul mit Offload-Fix neu laden
             if status16_count >= 2 and not driver_reloaded and remaining >= 15:
-                log_lines.append(f"[{time.strftime('%H:%M:%S')}] brcmfmac status_code=16 ({status16_count}x) auf 2,4 GHz erkannt -> lade brcmfmac-Treiber neu")
+                log_lines.append(f"[{time.strftime('%H:%M:%S')}] brcmfmac status_code=16 ({status16_count}x) auf 2,4 GHz erkannt -> lade brcmfmac-Treiber mit roamoff=1 feature_disable=0x82000 neu")
                 driver_reloaded = True
                 status16_count = 0
                 _start_supplicant_clean(reload_driver=True)
@@ -871,6 +876,23 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
                 phase = "SEARCHING"
                 last_scan_at = 0.0
                 last_wpa_state = ""
+                continue
+
+            # Falls gezieltes wps_pbc <bssid> trotz Treiber-Reload weiter status_code=16 liefert:
+            # einmalig auf wps_pbc ohne BSSID-Lock umschalten (freq_list begrenzt weiterhin strikt auf 2,4 GHz)
+            if status16_count >= 2 and driver_reloaded and not pbc_any_fallback and remaining >= 10:
+                log_lines.append(f"[{time.strftime('%H:%M:%S')}] status_code=16 trotz Treiber-Reload auf {target_bssid} -> Fallback auf wps_pbc (ohne BSSID-Lock, 2,4-GHz freq_list aktiv)")
+                pbc_any_fallback = True
+                status16_count = 0
+                _run_sudo_logged("wpa_cli -i wlan0 wps_cancel || true", log_lines, timeout=5)
+                _run_sudo_logged("wpa_cli -i wlan0 bssid_ignore clear || wpa_cli -i wlan0 blacklist clear || true", log_lines, timeout=5)
+                _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines, timeout=5)
+                pbc_started_at = time.time()
+                try:
+                    dbg_cur = subprocess.run(["sudo", "cat", wpa_dbg], capture_output=True, text=True, timeout=3)
+                    dbg_offset = len(dbg_cur.stdout or "")
+                except Exception:
+                    pass
                 continue
 
             if saw_m2d:
@@ -1005,7 +1027,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
         _write_wps_log(log_lines, "wps_log.txt")
         return True
 
-    log_lines.append(f"WPS fehlgeschlagen (wps_ok={wps_ok}, ssid='{ssid_found}', driver_reloaded={driver_reloaded})")
+    log_lines.append(f"WPS fehlgeschlagen (wps_ok={wps_ok}, ssid='{ssid_found}', driver_reloaded={driver_reloaded}, pbc_any_fallback={pbc_any_fallback})")
     if wpa_log_tail:
         log_lines.append("--- wpa_supplicant tail ---")
         log_lines.extend(wpa_log_tail)
