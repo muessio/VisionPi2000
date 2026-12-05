@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.7
+# Version: 1.2.8
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.7"
+VERSION = "1.2.8"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -159,24 +159,52 @@ def get_available_mappers():
     return sorted(files) if files else ["display_mapper_Vision_Dart.py"]
 
 
+def _find_bin(name):
+    """Findet System-Binaries auch dann, wenn /usr/sbin oder /sbin nicht im Benutzer-PATH liegen."""
+    for folder in ("/usr/sbin", "/sbin", "/usr/bin", "/bin"):
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return name
+
+
 def _freq_to_band_channel(freq_mhz):
     """Wandelt eine Frequenz in MHz in Frequenzband und Kanalnummer um."""
     if 2412 <= freq_mhz <= 2472:
         return "2,4 GHz", (freq_mhz - 2407) // 5
     if freq_mhz == 2484:
         return "2,4 GHz", 14
+    if 2400 <= freq_mhz <= 2500:
+        return "2,4 GHz", None
     if 5180 <= freq_mhz <= 5885:
         return "5 GHz", (freq_mhz - 5000) // 5
+    if 5000 <= freq_mhz <= 5900:
+        return "5 GHz", None
     if 5955 <= freq_mhz <= 7115:
         return "6 GHz", (freq_mhz - 5950) // 5
+    if 5925 <= freq_mhz <= 7125:
+        return "6 GHz", None
     return f"{freq_mhz} MHz", None
+
+
+def _chan_to_band_str(chan_str):
+    """Leitet Band und Kanal aus einer Kanalnummer ab, falls keine Frequenz in MHz vorliegt."""
+    m = re.search(r'([0-9]+)', str(chan_str or ""))
+    if not m:
+        return ""
+    ch = int(m.group(1))
+    if 1 <= ch <= 14:
+        return f"2,4 GHz (K{ch})"
+    if ch >= 32:
+        return f"5 GHz (K{ch})"
+    return f"Kanal {ch}"
 
 
 def _get_iface_ip(iface):
     """Liest die IPv4-Adresse eines bestimmten Netzwerk-Interfaces schnell aus."""
     try:
         res = subprocess.run(
-            ["ip", "-4", "-o", "addr", "show", iface],
+            [_find_bin("ip"), "-4", "-o", "addr", "show", iface],
             capture_output=True, text=True, timeout=2
         )
         m = re.search(r'inet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)', res.stdout or "")
@@ -252,6 +280,60 @@ def _parse_iw_link(out_txt):
     return ssid, band_str, link_str, signal_str
 
 
+def _parse_nmcli_wifi_line(line):
+    """Parst eine aktive Zeile aus 'nmcli -t -f active,freq,chan,rate,signal,ssid dev wifi list --rescan no'."""
+    parts = line.split(":", 5)
+    if len(parts) < 6 or parts[0] != "yes":
+        return None
+
+    freq_raw, chan_raw, rate_raw, sig_raw, ssid_raw = parts[1:6]
+    ssid = ssid_raw.replace("\\:", ":").strip()
+
+    band_str = ""
+    m_freq = re.search(r'([0-9]+)', freq_raw)
+    if m_freq:
+        freq_mhz = int(m_freq.group(1))
+        band, ch = _freq_to_band_channel(freq_mhz)
+        if ch is None and chan_raw.strip().isdigit():
+            ch = int(chan_raw.strip())
+        band_str = f"{band} (K{ch})" if ch is not None else band
+    elif chan_raw.strip():
+        band_str = _chan_to_band_str(chan_raw)
+
+    link_str = ""
+    m_rate = re.search(r'([0-9]+(?:\.[0-9]+)?)\s*([kMG]?bit/s)', rate_raw, re.IGNORECASE)
+    if m_rate:
+        val = float(m_rate.group(1))
+        unit = m_rate.group(2)
+        if unit.lower().startswith("m"):
+            val_fmt = f"{int(round(val))}" if val >= 10 else f"{val:.1f}".replace(".", ",")
+            link_str = f"Link: {val_fmt} MBit/s"
+        else:
+            link_str = f"Link: {m_rate.group(1).replace('.', ',')} {unit}"
+
+    signal_str = ""
+    if sig_raw.strip().isdigit():
+        signal_str = f"Signal: {sig_raw.strip()} %"
+
+    return ssid, band_str, link_str, signal_str
+
+
+def _get_nmcli_wifi_info():
+    """Liest SSID, Frequenzband/Kanal, Link-Rate und Signal per nmcli (ohne Scan, ohne /usr/sbin)."""
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "active,freq,chan,rate,signal,ssid", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=3
+        )
+        for line in (res.stdout or "").splitlines():
+            parsed = _parse_nmcli_wifi_line(line)
+            if parsed:
+                return parsed
+    except Exception:
+        pass
+    return None
+
+
 def get_network_details(prev_stats=None):
     """Liefert kompakte Live-Netzwerkdaten (WLAN Band/Kanal/Link/Signal, LAN-Fallback & Live-Traffic)."""
     now = time.time()
@@ -264,51 +346,46 @@ def get_network_details(prev_stats=None):
         "stats": None
     }
 
-    # 1. WLAN per 'iw dev wlan0 link' prüfen (ohne Scan, < 10 ms)
+    ssid = ""
+    band_str = ""
+    link_str = ""
+    signal_str = ""
+
+    # 1. WLAN per '/usr/sbin/iw dev wlan0 link' prüfen (ohne Scan, < 10 ms)
     try:
         iw_res = subprocess.run(
-            ["iw", "dev", "wlan0", "link"],
+            [_find_bin("iw"), "dev", "wlan0", "link"],
             capture_output=True, text=True, timeout=2
         )
         out_txt = iw_res.stdout or ""
         if "Connected to " in out_txt:
             ssid, band_str, link_str, signal_str = _parse_iw_link(out_txt)
-            if not ssid:
-                nm_res = subprocess.run(
-                    ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
-                    capture_output=True, text=True, timeout=3
-                )
-                for line in (nm_res.stdout or "").splitlines():
-                    if line.startswith("yes:"):
-                        ssid = line.split(":", 1)[1].strip()
-                        break
-            ip = _get_iface_ip("wlan0")
             info["connected"] = True
             info["iface"] = "wlan0"
-            info["headline"] = f"Verbunden ({ssid or 'WLAN'})  •  IP: {ip}"
-            parts = [p for p in (band_str, link_str, signal_str) if p]
-            info["details"] = "  •  ".join(parts) if parts else "WLAN aktiv"
     except Exception:
         pass
 
-    # 2. Fallback: nmcli-Check falls iw nicht verfügbar ist
-    if not info["connected"]:
-        try:
-            res = subprocess.run(
-                ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
-                capture_output=True, text=True, timeout=3
-            )
-            for line in (res.stdout or "").splitlines():
-                if line.startswith("yes:"):
-                    ssid = line.split(":", 1)[1].strip()
-                    ip = _get_iface_ip("wlan0")
-                    info["connected"] = True
-                    info["iface"] = "wlan0"
-                    info["headline"] = f"Verbunden ({ssid})  •  IP: {ip}"
-                    info["details"] = "WLAN aktiv"
-                    break
-        except Exception:
-            pass
+    # 2. nmcli-Fallback & Ergänzung (liefert ebenfalls Band/Kanal/Link/Signal, falls iw fehlt oder Felder auslässt)
+    if (not info["connected"]) or (not ssid) or (not band_str) or (not link_str):
+        nm_info = _get_nmcli_wifi_info()
+        if nm_info:
+            nm_ssid, nm_band, nm_link, nm_sig = nm_info
+            info["connected"] = True
+            info["iface"] = "wlan0"
+            if not ssid:
+                ssid = nm_ssid
+            if not band_str:
+                band_str = nm_band
+            if not link_str:
+                link_str = nm_link
+            if not signal_str:
+                signal_str = nm_sig
+
+    if info["connected"] and info["iface"] == "wlan0":
+        ip = _get_iface_ip("wlan0")
+        info["headline"] = f"Verbunden ({ssid or 'WLAN'})  •  IP: {ip}"
+        parts = [p for p in (band_str, link_str, signal_str) if p]
+        info["details"] = "  •  ".join(parts) if parts else "WLAN aktiv"
 
     # 3. LAN-Fallback (eth0), falls Kabel eingesteckt ist
     if not info["connected"]:
@@ -352,7 +429,6 @@ def get_network_details(prev_stats=None):
                 info["traffic"] = "Live-Traffic: ↓ 0,0 MBit/s  ↑ 0,0 MBit/s"
 
     return info
-
 
 def get_wifi_status():
     return get_network_details()["headline"]
