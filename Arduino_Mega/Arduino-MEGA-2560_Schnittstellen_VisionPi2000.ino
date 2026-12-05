@@ -1,7 +1,7 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.6.5 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Boot-Schutz)
+// Version 1.6.6 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot)
 // =================================================================================
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
@@ -36,7 +36,7 @@ const String dartBoard[4][16] = {
   {"d12", "12", "d9", "9", "d14", "14", "d11", "11", "d8", "8", "-",  "t12", "t9", "t14", "t11", "t8"},
   {"d16", "16", "d7", "7", "d19", "19", "d3", "3", "d17", "17", "db", "t16", "t7", "t19", "t3", "t17"},
   {"d2",  "2",  "d15", "15", "d10", "10", "d6", "6", "d13", "13", "b",  "t2",  "t15", "t10", "t6", "t13"},
-  {"d4",  "4",  "d18", "18", "d1",  "1",  "d20", "20", "d5",  "5", "-",  "t4",  "t18", "t1",  "t20", "t5"}
+  {"d4",  "4",  "d18", "18", "d1",  "1",  "d20", "20", "d5", "5", "-",  "t4",  "t18", "t1",  "t20", "t5"}
 };
 
 // --- Matrix-Flankenerkennung & Stuck-Dart-Status ---
@@ -159,8 +159,14 @@ void updateDigitForAllStrands(int digitIndex) {
   delayMicroseconds(5);
 }
 
-void clearAllDisplays() {
-  refreshDisplayRegisters();
+// Flackerfreier Start: Erst im Shutdown komplett leeren, danach erst einschalten
+void initDisplaysClean() {
+  sendCommandToAll(0x0C, 0x00); // Shutdown AN (alle LEDs dunkel)
+  sendCommandToAll(0x0F, 0x00); // Display-Test AUS
+  sendCommandToAll(0x09, 0x00); // Kein BCD-Decode
+  sendCommandToAll(0x0B, 0x07); // Scan-Limit: alle 8 Digits
+  sendCommandToAll(0x0A, 0x0F); // Maximale Helligkeit
+
   for (int i = 0; i < 8; i++) {
     for (int c = 0; c < 5; c++) {
       displayMem[c][0][i] = 0;
@@ -168,6 +174,19 @@ void clearAllDisplays() {
     }
     updateDigitForAllStrands(i);
   }
+
+  sendCommandToAll(0x0C, 0x01); // Erst jetzt Normalbetrieb aktivieren
+}
+
+void clearAllDisplays() {
+  for (int i = 0; i < 8; i++) {
+    for (int c = 0; c < 5; c++) {
+      displayMem[c][0][i] = 0;
+      displayMem[c][1][i] = 0;
+    }
+    updateDigitForAllStrands(i);
+  }
+  refreshDisplayRegisters();
 }
 
 void fillAllDisplays() {
@@ -281,6 +300,18 @@ void processSerialCommand(String command) {
 }
 
 void setup() {
+  // 1. Display-Leitungen sofort stabilisieren und alle MAX7219 direkt dunkel schalten
+  digitalWrite(loadPin, HIGH);
+  pinMode(loadPin, OUTPUT);
+  digitalWrite(clkPin, LOW);
+  pinMode(clkPin, OUTPUT);
+  for (int i = 0; i < 5; i++) {
+    digitalWrite(dPins[i], LOW);
+    pinMode(dPins[i], OUTPUT);
+  }
+  sendCommandToAll(0x0C, 0x00); // Sofort Shutdown AN
+  sendCommandToAll(0x0F, 0x00); // Display-Test AUS
+
   Serial.begin(115200); 
   for (int r = 0; r < 4; r++) { pinMode(rowPins[r], OUTPUT); digitalWrite(rowPins[r], HIGH); }
   for (int c = 0; c < 16; c++) { pinMode(colPins[c], INPUT_PULLUP); }
@@ -296,15 +327,12 @@ void setup() {
   pinMode(lampPlayerPin, OUTPUT);
   digitalWrite(lampStartPin, LOW);
   digitalWrite(lampPlayerPin, LOW);
-  
-  pinMode(clkPin, OUTPUT); pinMode(loadPin, OUTPUT);
-  for(int i=0; i<5; i++) { pinMode(dPins[i], OUTPUT); digitalWrite(dPins[i], LOW); }
-  digitalWrite(clkPin, LOW); 
-  digitalWrite(loadPin, HIGH);
-  delay(500);
 
-  refreshDisplayRegisters();
-  clearAllDisplays();
+  // Kurz warten, bis Display-Spannungsversorgung beim Kaltstart stabil ist,
+  // dann im Shutdown komplett leeren und erst danach aktivieren
+  delay(300);
+  initDisplaysClean();
+
   scanInitialMatrixState();
   Serial.println("SYSTEM:READY"); 
 }
