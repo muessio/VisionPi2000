@@ -186,7 +186,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 * **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.20):**
   * **Zentraler `StuckSerialProxy`:** Fängt `STUCK:`- und `STUCK:CLEAR`-Meldungen zentral für das Hauptmenü und alle Spielmodule ab – 100 % abwärtskompatibel zu nicht aktualisierten Arduinos (`v1.6.4` oder älter) sowie anderen Display-Mappern.
   * **Rollierende Listen für alle 3 Spalten (`SPIEL`, `OPTION`, `MODUS`):** Der aktuell ausgewählte Eintrag steht immer ganz oben, die restlichen Einträge rollen darunter durch. Die sichtbare Zeilenanzahl wird dynamisch aus der Spaltenhöhe berechnet (inkl. dezentem `▼`-Hinweis bei Überlänge) – kein Überlauf mehr im 4:3-Layout, ohne die Schriftgröße verkleinern zu müssen.
-- **Service-Menü (`game_service.py` v1.2.8):**
+* **Service-Menü (`game_service.py` v1.2.8):**
   - **Ausfallsicheres Online-Update:** Strikte Branch-Whitelist (`stable` / `main`), HTTPS-`curl` mit festen Verbindungs-/Gesamt-Timeouts sowie automatischer Neustart zurück ins Hauptmenü (`os.execv`) bei Netzwerk- oder Download-Fehlern statt Hängenbleiben im schwarzen Bildschirm.
   - **Zuverlässige Protokollierung:** Die Boot-Partition wird für den Update-Vorgang gezielt schreibbar eingehängt, sodass `update_log.txt` vollständig auf `bootfs` geschrieben und im Fehlerfall wieder schreibgeschützt verriegelt wird.
   - **Stabile WPS-Schnellkopplung ab dem Erststart:** Harter `wlan0`-Reset (`p2p-dev-wlan0` entfernen, `down`/`up`, `rfkill unblock wifi`, `iw reg set DE`), gezielte 2,4-GHz-Kopplung (`freq_list=2412–2472`, `p2p_disabled=1`, `pmf=0`), Warm-Up-Scan, aktives `wpa_supplicant`-/`NetworkManager`-Polling, automatischer `wps_pbc`-Retry sowie automatisches Diagnose-Log (`/boot/firmware/wps_log.txt`).
