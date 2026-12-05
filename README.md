@@ -191,7 +191,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
   - **Zuverlässige Protokollierung:** Die Boot-Partition wird für den Update-Vorgang gezielt schreibbar eingehängt, sodass `update_log.txt` vollständig auf `bootfs` geschrieben und im Fehlerfall wieder schreibgeschützt verriegelt wird.
   - **Stabile WPS-Schnellkopplung ab dem Erststart:** Harter `wlan0`-Reset (`p2p-dev-wlan0` entfernen, `down`/`up`, `rfkill unblock wifi`, `iw reg set DE`), gezielte 2,4-GHz-Kopplung (`freq_list=2412–2472`, `p2p_disabled=1`, `pmf=0`), Warm-Up-Scan, aktives `wpa_supplicant`-/`NetworkManager`-Polling, automatischer `wps_pbc`-Retry sowie automatisches Diagnose-Log (`/boot/firmware/wps_log.txt`).
   - **Erweitertes WLAN-Statusmenü & Speedtest:** Live-Anzeige von Frequenzband & Kanal (`2,4 GHz` / `5 GHz`), Link-Rate (`MBit/s`), Signalstärke (`dBm` / `%`), LAN-Fallback (`eth0`) sowie Live-Traffic (`↓ / ↑`) mit 2,5-Sekunden-Auto-Refresh (scan-frei per `/usr/sbin/iw` und `nmcli --rescan no`). Über die **graue Taste** lässt sich zudem ein SD-Karten-freier Netto-Download-Speedtest inkl. Ping (nach `/dev/null`) starten.
-- **Update-Skript (`Pi_Setup/Update.sh` – `stable` & `main`):**
+* **Update-Skript (`Pi_Setup/Update.sh` – `stable` & `main`):**
   - **Kaltstart-Netzwerkprüfung & Timeouts:** Wartet vor dem Download bis zu 20 Sekunden auf eine aktive GitHub-Verbindung und sichert alle `git clone`-Aufrufe (`VisionPi2000`, `paho-mqtt`, `python-qrcode`) mit 90-Sekunden-Timeout und bis zu 3 Wiederholungen ab.
   - **WLAN-Boot-Optimierung:** `openbox/autostart` prüft nun vor dem Neuverbinden, ob das gespeicherte WLAN bereits aktiv ist, und verhindert so Verbindungs-Kollisionen direkt nach dem Kaltstart.
 
