@@ -8,6 +8,17 @@
 # 1. Paketlisten aktualisieren (KEIN volles apt upgrade, um WLAN nicht zu zerstören!)
 sudo apt update
 
+# Aktualisiere Broadcom-WLAN-Firmware (firmware-brcm80211) und pinne gegen status_code=16-Regression
+echo "Aktualisiere WLAN-Firmware (firmware-brcm80211)..."
+FW_VER_TARGET="1:20260519-1~bpo13+1+rpt2"
+sudo apt-mark unhold firmware-brcm80211 2>/dev/null || true
+if apt-cache show "firmware-brcm80211=${FW_VER_TARGET}" >/dev/null 2>&1; then
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "firmware-brcm80211=${FW_VER_TARGET}" 2>/dev/null || sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+else
+    sudo apt-get install -y firmware-brcm80211 2>/dev/null || true
+fi
+sudo apt-mark hold firmware-brcm80211 2>/dev/null || true
+
 # 2. Sudo-Passwortabfrage für den Benutzer visionpi2000 direkt am Anfang deaktivieren,
 # damit alle nachfolgenden sudo-Befehle im Skript ohne Blockade durchlaufen!
 echo "Konfiguriere passwortlose Sudo-Rechte für visionpi2000..."
