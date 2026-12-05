@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.5
+# Version: 1.2.7
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -11,7 +11,7 @@ import subprocess
 import time
 import re
 
-VERSION = "1.2.5"
+VERSION = "1.2.7"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -159,21 +159,250 @@ def get_available_mappers():
     return sorted(files) if files else ["display_mapper_Vision_Dart.py"]
 
 
-def get_wifi_status():
+def _freq_to_band_channel(freq_mhz):
+    """Wandelt eine Frequenz in MHz in Frequenzband und Kanalnummer um."""
+    if 2412 <= freq_mhz <= 2472:
+        return "2,4 GHz", (freq_mhz - 2407) // 5
+    if freq_mhz == 2484:
+        return "2,4 GHz", 14
+    if 5180 <= freq_mhz <= 5885:
+        return "5 GHz", (freq_mhz - 5000) // 5
+    if 5955 <= freq_mhz <= 7115:
+        return "6 GHz", (freq_mhz - 5950) // 5
+    return f"{freq_mhz} MHz", None
+
+
+def _get_iface_ip(iface):
+    """Liest die IPv4-Adresse eines bestimmten Netzwerk-Interfaces schnell aus."""
     try:
         res = subprocess.run(
-            ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
-            capture_output=True, text=True, timeout=4
+            ["ip", "-4", "-o", "addr", "show", iface],
+            capture_output=True, text=True, timeout=2
         )
-        for line in res.stdout.splitlines():
-            if line.startswith("yes:"):
-                ssid = line.split(":", 1)[1].strip()
-                ip_res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3)
-                ip = ip_res.stdout.split()[0] if ip_res.stdout else "Keine IP"
-                return f"Verbunden ({ssid})  •  IP: {ip}"
+        m = re.search(r'inet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)', res.stdout or "")
+        if m:
+            return m.group(1)
     except Exception:
         pass
-    return "Nicht verbunden"
+    try:
+        ip_res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2)
+        if ip_res.stdout:
+            return ip_res.stdout.split()[0]
+    except Exception:
+        pass
+    return "Keine IP"
+
+
+def _read_iface_bytes(iface):
+    """Liest RX/TX-Bytezähler direkt aus /sys/class/net (0 ms, ohne Subprozess)."""
+    try:
+        with open(f"/sys/class/net/{iface}/statistics/rx_bytes", "r") as f:
+            rx = int(f.read().strip())
+        with open(f"/sys/class/net/{iface}/statistics/tx_bytes", "r") as f:
+            tx = int(f.read().strip())
+        return rx, tx
+    except Exception:
+        return None, None
+
+
+def _format_rate(mbps):
+    """Formatiert eine Datenrate in MBit/s oder kBit/s im deutschen Zahlenformat."""
+    if mbps < 0.01:
+        return "0,0 MBit/s"
+    if mbps < 0.1:
+        return f"{int(round(mbps * 1000))} kBit/s"
+    if mbps < 100:
+        return f"{mbps:.1f}".replace(".", ",") + " MBit/s"
+    return f"{int(round(mbps))} MBit/s"
+
+
+def _parse_iw_link(out_txt):
+    """Extrahiert SSID, Frequenzband/Kanal, Link-Rate und Signalstärke aus 'iw dev wlan0 link'."""
+    ssid = ""
+    band_str = ""
+    link_str = ""
+    signal_str = ""
+
+    m_ssid = re.search(r'^\s*SSID:\s*(.+)$', out_txt, re.MULTILINE)
+    if m_ssid:
+        ssid = m_ssid.group(1).strip()
+
+    m_freq = re.search(r'freq:\s*([0-9]+(?:\.[0-9]+)?)', out_txt)
+    if m_freq:
+        freq_mhz = int(round(float(m_freq.group(1))))
+        band, ch = _freq_to_band_channel(freq_mhz)
+        band_str = f"{band} (K{ch})" if ch is not None else band
+
+    m_tx = re.search(r'tx bitrate:\s*([0-9]+(?:\.[0-9]+)?)\s*([kMG]?Bit/s)', out_txt, re.IGNORECASE)
+    m_rx = re.search(r'rx bitrate:\s*([0-9]+(?:\.[0-9]+)?)\s*([kMG]?Bit/s)', out_txt, re.IGNORECASE)
+    m_rate = m_tx or m_rx
+    if m_rate:
+        val = float(m_rate.group(1))
+        unit = m_rate.group(2)
+        if unit.lower().startswith("m"):
+            val_fmt = f"{int(round(val))}" if val >= 10 else f"{val:.1f}".replace(".", ",")
+            link_str = f"Link: {val_fmt} MBit/s"
+        else:
+            link_str = f"Link: {m_rate.group(1).replace('.', ',')} {unit}"
+
+    m_sig = re.search(r'signal:\s*(-?[0-9]+)\s*dBm', out_txt)
+    if m_sig:
+        signal_str = f"Signal: {m_sig.group(1)} dBm"
+
+    return ssid, band_str, link_str, signal_str
+
+
+def get_network_details(prev_stats=None):
+    """Liefert kompakte Live-Netzwerkdaten (WLAN Band/Kanal/Link/Signal, LAN-Fallback & Live-Traffic)."""
+    now = time.time()
+    info = {
+        "connected": False,
+        "iface": "",
+        "headline": "Nicht verbunden",
+        "details": "Kein aktives WLAN- oder LAN-Netzwerk erkannt",
+        "traffic": "Live-Traffic: --",
+        "stats": None
+    }
+
+    # 1. WLAN per 'iw dev wlan0 link' prüfen (ohne Scan, < 10 ms)
+    try:
+        iw_res = subprocess.run(
+            ["iw", "dev", "wlan0", "link"],
+            capture_output=True, text=True, timeout=2
+        )
+        out_txt = iw_res.stdout or ""
+        if "Connected to " in out_txt:
+            ssid, band_str, link_str, signal_str = _parse_iw_link(out_txt)
+            if not ssid:
+                nm_res = subprocess.run(
+                    ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
+                    capture_output=True, text=True, timeout=3
+                )
+                for line in (nm_res.stdout or "").splitlines():
+                    if line.startswith("yes:"):
+                        ssid = line.split(":", 1)[1].strip()
+                        break
+            ip = _get_iface_ip("wlan0")
+            info["connected"] = True
+            info["iface"] = "wlan0"
+            info["headline"] = f"Verbunden ({ssid or 'WLAN'})  •  IP: {ip}"
+            parts = [p for p in (band_str, link_str, signal_str) if p]
+            info["details"] = "  •  ".join(parts) if parts else "WLAN aktiv"
+    except Exception:
+        pass
+
+    # 2. Fallback: nmcli-Check falls iw nicht verfügbar ist
+    if not info["connected"]:
+        try:
+            res = subprocess.run(
+                ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
+                capture_output=True, text=True, timeout=3
+            )
+            for line in (res.stdout or "").splitlines():
+                if line.startswith("yes:"):
+                    ssid = line.split(":", 1)[1].strip()
+                    ip = _get_iface_ip("wlan0")
+                    info["connected"] = True
+                    info["iface"] = "wlan0"
+                    info["headline"] = f"Verbunden ({ssid})  •  IP: {ip}"
+                    info["details"] = "WLAN aktiv"
+                    break
+        except Exception:
+            pass
+
+    # 3. LAN-Fallback (eth0), falls Kabel eingesteckt ist
+    if not info["connected"]:
+        try:
+            oper = ""
+            if os.path.exists("/sys/class/net/eth0/operstate"):
+                with open("/sys/class/net/eth0/operstate", "r") as f:
+                    oper = f.read().strip()
+            if oper == "up":
+                ip = _get_iface_ip("eth0")
+                speed_str = ""
+                if os.path.exists("/sys/class/net/eth0/speed"):
+                    try:
+                        with open("/sys/class/net/eth0/speed", "r") as f:
+                            spd = int(f.read().strip())
+                        if spd > 0:
+                            speed_str = f"Link: {spd} MBit/s"
+                    except Exception:
+                        pass
+                info["connected"] = True
+                info["iface"] = "eth0"
+                info["headline"] = f"Verbunden (LAN / eth0)  •  IP: {ip}"
+                info["details"] = f"Kabelverbindung (eth0)  •  {speed_str}" if speed_str else "Kabelverbindung (eth0)"
+        except Exception:
+            pass
+
+    # 4. Live-Traffic aus /sys/class/net/<iface>/statistics berechnen
+    if info["connected"] and info["iface"]:
+        rx, tx = _read_iface_bytes(info["iface"])
+        if rx is not None and tx is not None:
+            info["stats"] = (info["iface"], rx, tx, now)
+            if prev_stats and prev_stats[0] == info["iface"]:
+                dt = now - prev_stats[3]
+                if dt >= 0.2:
+                    rx_mbps = max(0.0, (rx - prev_stats[1]) * 8.0 / (dt * 1_000_000.0))
+                    tx_mbps = max(0.0, (tx - prev_stats[2]) * 8.0 / (dt * 1_000_000.0))
+                    info["traffic"] = f"Live-Traffic: ↓ {_format_rate(rx_mbps)}  ↑ {_format_rate(tx_mbps)}"
+                else:
+                    info["traffic"] = "Live-Traffic: ↓ 0,0 MBit/s  ↑ 0,0 MBit/s"
+            else:
+                info["traffic"] = "Live-Traffic: ↓ 0,0 MBit/s  ↑ 0,0 MBit/s"
+
+    return info
+
+
+def get_wifi_status():
+    return get_network_details()["headline"]
+
+
+def do_speedtest(screen, bg_img, header_img, role_font, font, sub_font, sw, sh):
+    """Führt einen kurzen, SD-Karten-freien Netto-Download-Speedtest (nach /dev/null) aus."""
+    GOLD = (255, 205, 45)
+    NEON_CYAN = (0, 216, 255)
+
+    box_x, box_y, box_w, box_h = render_cyber_shell(
+        screen, bg_img, header_img, role_font, "SERVICE-MODUS  •  NETZWERK-SPEEDTEST AKTIV"
+    )
+    msg1 = font.render("Messe reale Download-Geschwindigkeit & Ping...", True, GOLD)
+    msg2 = sub_font.render("Bitte kurz warten (ca. 3–6 Sekunden, kein Schreibzugriff auf SD-Karte)", True, NEON_CYAN)
+    screen.blit(msg1, ((sw - msg1.get_width()) // 2, box_y + int(box_h * 0.38)))
+    screen.blit(msg2, ((sw - msg2.get_width()) // 2, box_y + int(box_h * 0.50)))
+    pygame.display.flip()
+    pygame.event.pump()
+
+    test_urls = [
+        "https://speed.cloudflare.com/__down?bytes=15000000",
+        "https://fsn1-speed.hetzner.com/100MB.bin"
+    ]
+
+    for url in test_urls:
+        try:
+            res = subprocess.run(
+                [
+                    "curl", "-sS", "-L", "-o", "/dev/null",
+                    "--connect-timeout", "4",
+                    "--max-time", "6",
+                    "-w", "%{http_code} %{speed_download} %{time_connect}",
+                    url
+                ],
+                capture_output=True, text=True, timeout=9
+            )
+            parts = (res.stdout or "").strip().split()
+            if len(parts) >= 3:
+                http_code = parts[0]
+                speed_bps = float(parts[1].replace(",", "."))
+                ping_s = float(parts[2].replace(",", "."))
+                if http_code in ("200", "206") and speed_bps > 0:
+                    mbps = (speed_bps * 8.0) / 1_000_000.0
+                    ping_ms = int(round(ping_s * 1000.0))
+                    return f"Speedtest: {_format_rate(mbps)}  •  Ping: {ping_ms} ms"
+        except Exception:
+            continue
+
+    return "Speedtest fehlgeschlagen (keine Internetverbindung)"
 
 
 def render_cyber_shell(screen, bg_img, header_img, role_font, title_text):
@@ -295,10 +524,13 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _run_sudo_logged("systemctl stop wpa_supplicant", log_lines)
     _run_sudo_logged("pkill -9 wpa_supplicant || killall wpa_supplicant || true", log_lines)
     _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0", log_lines)
+    _run_sudo_logged("iw dev p2p-dev-wlan0 del || true", log_lines)
+    _run_sudo_logged("ip link set wlan0 down", log_lines)
+    time.sleep(0.5)
     _run_sudo_logged("rfkill unblock wifi", log_lines)
     _run_sudo_logged("iw reg set DE || true", log_lines)
     _run_sudo_logged("ip link set wlan0 up", log_lines)
-    time.sleep(1.0)
+    time.sleep(1.5)
     _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
 
     _run_sudo_logged("rm -f /tmp/wpa_wps_debug.log", log_lines)
@@ -314,6 +546,9 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
         time.sleep(0.5)
     log_lines.append(f"wpa_supplicant Socket bereit: {supplicant_ready}")
 
+    # Warm-Up-Scan für brcmfmac auf kaltem Interface (verhindert Fehlstart beim 1. Versuch)
+    _run_sudo_logged("wpa_cli -i wlan0 scan", log_lines, timeout=5)
+    time.sleep(2.0)
     _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines)
 
     wps_ok = False
@@ -322,6 +557,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     last_wpa_state = ""
 
     start_t = time.time()
+    last_pbc_t = start_t
     while time.time() - start_t < 60:
         pygame.event.pump()
         remaining = max(0, 60 - int(time.time() - start_t))
@@ -362,6 +598,15 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             except Exception as e:
                 log_lines.append(f"FEHLER beim Lesen von {tmp_wpa}: {e}")
             break
+
+        # Automatischer WPS-Neuanstoß nach 20s, falls der 1. Handshake ins Leere lief
+        if (time.time() - last_pbc_t >= 20) and (60 - (time.time() - start_t) >= 12) and cur_state in ("DISCONNECTED", "INACTIVE", "SCANNING"):
+            log_lines.append(f"[{time.strftime('%H:%M:%S')}] Auto-Retry: starte wps_pbc neu (state={cur_state})")
+            _run_sudo_logged("wpa_cli -i wlan0 wps_cancel || true", log_lines, timeout=5)
+            time.sleep(0.5)
+            _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines, timeout=5)
+            last_pbc_t = time.time()
+
         time.sleep(1)
 
     box_x, box_y, box_w, box_h = render_cyber_shell(
@@ -684,7 +929,11 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             os.execv(sys.executable, ['python3'] + sys.argv)
 
     elif option_name == "WLAN & WPS":
-        wifi_msg = get_wifi_status()
+        net_info = get_network_details()
+        prev_net_stats = net_info["stats"]
+        last_net_refresh = time.time()
+        wps_error_msg = ""
+        speedtest_msg = "GRAUE TASTE: Netto-Speedtest starten"
         saved_ssid = load_settings().get("wifi_ssid", "") or "Keine SSID in settings.json hinterlegt"
         if display:
             try: display.clear_all()
@@ -710,59 +959,90 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 elif ev.type == pygame.KEYDOWN:
                     if ev.key == pygame.K_b: raw_data = "BTN:BLUE"
                     elif ev.key == pygame.K_r: raw_data = "BTN:RED"
+                    elif ev.key == pygame.K_g: raw_data = "BTN:GREY"
                     elif ev.key == pygame.K_p: raw_data = "BTN:PLAYER"
 
             if raw_data:
                 if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
                     running = False
                 elif raw_data == "BTN:RED":
-                    wifi_msg = get_wifi_status()
+                    wps_error_msg = ""
+                    net_info = get_network_details(prev_net_stats)
+                    prev_net_stats = net_info["stats"]
+                    last_net_refresh = time.time()
                     saved_ssid = load_settings().get("wifi_ssid", "") or "Keine SSID in settings.json hinterlegt"
+                elif raw_data == "BTN:GREY":
+                    if net_info["connected"]:
+                        speedtest_msg = do_speedtest(screen, bg_img, header_img, role_font, font, sub_font, sw, sh)
+                    else:
+                        speedtest_msg = "Speedtest nicht möglich (nicht verbunden)"
+                    net_info = get_network_details(prev_net_stats)
+                    prev_net_stats = net_info["stats"]
+                    last_net_refresh = time.time()
                 elif raw_data == "BTN:BLUE":
                     success = do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh)
-                    wifi_msg = get_wifi_status() if success else "WPS-Zeitüberschreitung / Kopplung fehlgeschlagen"
+                    net_info = get_network_details()
+                    prev_net_stats = net_info["stats"]
+                    last_net_refresh = time.time()
+                    wps_error_msg = "" if success else "WPS-Zeitüberschreitung / Kopplung fehlgeschlagen"
+                    speedtest_msg = "GRAUE TASTE: Netto-Speedtest starten"
                     saved_ssid = load_settings().get("wifi_ssid", "") or "Keine SSID in settings.json hinterlegt"
 
+            # Automatisches Live-Update alle 2,5 Sekunden (ohne blockierenden Scan)
+            if time.time() - last_net_refresh >= 2.5:
+                net_info = get_network_details(prev_net_stats)
+                prev_net_stats = net_info["stats"]
+                last_net_refresh = time.time()
+                if net_info["connected"]:
+                    wps_error_msg = ""
+
             box_x, box_y, box_w, box_h = render_cyber_shell(
-                screen, bg_img, header_img, role_font, "SERVICE-MENÜ  •  WLAN-STATUS & WPS-SCHNELLKOPPLUNG"
+                screen, bg_img, header_img, role_font, "SERVICE-MENÜ  •  WLAN-STATUS, SPEED & WPS-KOPPLUNG"
             )
 
-            card_w = int(box_w * 0.84)
+            card_w = int(box_w * 0.86)
             card_x = box_x + (box_w - card_w) // 2
-            is_connected = "Verbunden" in wifi_msg
+            is_connected = net_info["connected"] and not wps_error_msg
+            headline_txt = wps_error_msg if wps_error_msg else net_info["headline"]
 
-            # Karte 1: Aktueller Verbindungsstatus
-            c1_y = box_y + int(box_h * 0.18)
-            c1_h = int(box_h * 0.20)
+            # Karte 1: Aktueller Verbindungsstatus, Frequenzband, Link-Rate, Signal & Live-Traffic/Speedtest
+            c1_y = box_y + int(box_h * 0.145)
+            c1_h = int(box_h * 0.305)
             pygame.draw.rect(screen, (12, 46, 38) if is_connected else (42, 16, 22), (card_x, c1_y, card_w, c1_h), border_radius=10)
             pygame.draw.rect(screen, NEON_GREEN if is_connected else NEON_RED, (card_x, c1_y, card_w, c1_h), width=2, border_radius=10)
             s_lbl = sub_font.render("AKTUELLER NETZWERK- & STREAM-STATUS (PORT 8080):", True, GOLD)
-            s_val = font.render(wifi_msg, True, NEON_GREEN if is_connected else NEON_RED)
-            screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, c1_y + int(c1_h * 0.20)))
-            screen.blit(s_val, ((sw - s_val.get_width()) // 2, c1_y + int(c1_h * 0.55)))
+            s_val = font.render(headline_txt, True, NEON_GREEN if is_connected else NEON_RED)
+            s_det = sub_font.render(net_info["details"], True, NEON_CYAN if is_connected else (200, 150, 155))
+            s_spd_txt = f"{net_info['traffic']}   |   {speedtest_msg}" if is_connected else speedtest_msg
+            s_spd_col = GOLD if "Speedtest:" in speedtest_msg else WHITE
+            s_spd = small_font.render(s_spd_txt, True, s_spd_col)
+            screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, c1_y + int(c1_h * 0.08)))
+            screen.blit(s_val, ((sw - s_val.get_width()) // 2, c1_y + int(c1_h * 0.31)))
+            screen.blit(s_det, ((sw - s_det.get_width()) // 2, c1_y + int(c1_h * 0.56)))
+            screen.blit(s_spd, ((sw - s_spd.get_width()) // 2, c1_y + int(c1_h * 0.78)))
 
             # Karte 2: Gespeicherte Konfiguration auf Boot-Partition
-            c2_y = box_y + int(box_h * 0.42)
-            c2_h = int(box_h * 0.18)
+            c2_y = box_y + int(box_h * 0.475)
+            c2_h = int(box_h * 0.175)
             pygame.draw.rect(screen, (10, 24, 38), (card_x, c2_y, card_w, c2_h), border_radius=10)
             pygame.draw.rect(screen, NEON_CYAN, (card_x, c2_y, card_w, c2_h), width=2, border_radius=10)
             c_lbl = sub_font.render("DAUERHAFT GESPEICHERTES WLAN (BOOT/SETTINGS.JSON):", True, (180, 200, 215))
             c_val = font.render(f"SSID:  {saved_ssid}", True, WHITE)
-            screen.blit(c_lbl, ((sw - c_lbl.get_width()) // 2, c2_y + int(c2_h * 0.20)))
-            screen.blit(c_val, ((sw - c_val.get_width()) // 2, c2_y + int(c2_h * 0.55)))
+            screen.blit(c_lbl, ((sw - c_lbl.get_width()) // 2, c2_y + int(c2_h * 0.18)))
+            screen.blit(c_val, ((sw - c_val.get_width()) // 2, c2_y + int(c2_h * 0.54)))
 
             # Karte 3: WPS Button
-            c3_y = box_y + int(box_h * 0.64)
-            c3_h = int(box_h * 0.18)
+            c3_y = box_y + int(box_h * 0.675)
+            c3_h = int(box_h * 0.195)
             pygame.draw.rect(screen, (45, 36, 12), (card_x, c3_y, card_w, c3_h), border_radius=10)
             pygame.draw.rect(screen, GOLD, (card_x, c3_y, card_w, c3_h), width=3, border_radius=10)
             btn_surf = font.render("▶  [ BLAUE TASTE DRÜCKEN: WPS-KOPPLUNG MIT ROUTER STARTEN ]  ◀", True, GOLD)
             sub_wps = small_font.render("Verbindet den Automaten automatisch per Knopfdruck und speichert das Passwort.", True, WHITE)
-            screen.blit(btn_surf, ((sw - btn_surf.get_width()) // 2, c3_y + int(c3_h * 0.22)))
-            screen.blit(sub_wps, ((sw - sub_wps.get_width()) // 2, c3_y + int(c3_h * 0.62)))
+            screen.blit(btn_surf, ((sw - btn_surf.get_width()) // 2, c3_y + int(c3_h * 0.20)))
+            screen.blit(sub_wps, ((sw - sub_wps.get_width()) // 2, c3_y + int(c3_h * 0.60)))
 
-            h_surf = sub_font.render("BLAU: WPS-Kopplung starten   |   ROT: Status aktualisieren   |   SPIELERWECHSEL: Zurück", True, GOLD)
-            draw_centered(h_surf, box_y + box_h - int(box_h * 0.075))
+            h_surf = small_font.render("BLAU: WPS-Kopplung   |   GRAU: Speedtest   |   ROT: Aktualisieren   |   SPIELERWECHSEL: Zurück", True, GOLD)
+            draw_centered(h_surf, box_y + box_h - int(box_h * 0.07))
 
             pygame.display.flip()
             clock.tick(30)
