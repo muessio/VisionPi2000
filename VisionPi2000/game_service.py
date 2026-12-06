@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.20
+# Version: 1.2.21
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -27,7 +27,7 @@ try:
 except ImportError:
     _web_streamer_mod = None
 
-VERSION = "1.2.20"
+VERSION = "1.2.21"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1631,7 +1631,11 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
                 pygame.draw.rect(screen, NEON_CYAN, (qx - 3, qy - 3, qw + 6, qh + 6), 2, border_radius=5)
                 screen.blit(qr_url_surf, (qx, qy))
             r_url = small_font.render(setup_url, True, NEON_GREEN)
-            r_info = small_font.render(f"{len(scanned_networks)} WLANs – bei Mobile-Daten-Sperre: WLAN-Assistent nutzen", True, WHITE)
+            r_info = small_font.render("Nach der WLAN-Verbindung diesen Code scannen. Bei Problemen die mobile Daten zeitweise deaktivieren.", True, WHITE)
+            max_r_w = col_w - 20
+            if r_info.get_width() > max_r_w:
+                new_h = max(10, int(r_info.get_height() * (max_r_w / float(r_info.get_width()))))
+                r_info = pygame.transform.smoothscale(r_info, (max_r_w, new_h))
             screen.blit(r_url, (right_x + (col_w - r_url.get_width()) // 2, col_y + int(col_h * 0.77)))
             screen.blit(r_info, (right_x + (col_w - r_info.get_width()) // 2, col_y + int(col_h * 0.87)))
 
