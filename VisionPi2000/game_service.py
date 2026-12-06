@@ -1631,13 +1631,16 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
                 pygame.draw.rect(screen, NEON_CYAN, (qx - 3, qy - 3, qw + 6, qh + 6), 2, border_radius=5)
                 screen.blit(qr_url_surf, (qx, qy))
             r_url = small_font.render(setup_url, True, NEON_GREEN)
-            r_info = small_font.render("Nach der WLAN-Verbindung diesen Code scannen. Bei Problemen die mobile Daten zeitweise deaktivieren.", True, WHITE)
+            r_info1 = small_font.render("Nach der WLAN-Verbindung diesen Code scannen.", True, WHITE)
+            r_info2 = small_font.render("Bei Problemen die mobilen Daten zeitweise deaktivieren.", True, WHITE)
             max_r_w = col_w - 20
-            if r_info.get_width() > max_r_w:
-                new_h = max(10, int(r_info.get_height() * (max_r_w / float(r_info.get_width()))))
-                r_info = pygame.transform.smoothscale(r_info, (max_r_w, new_h))
-            screen.blit(r_url, (right_x + (col_w - r_url.get_width()) // 2, col_y + int(col_h * 0.77)))
-            screen.blit(r_info, (right_x + (col_w - r_info.get_width()) // 2, col_y + int(col_h * 0.87)))
+            if r_info1.get_width() > max_r_w:
+                r_info1 = pygame.transform.smoothscale(r_info1, (max_r_w, max(10, int(r_info1.get_height() * (max_r_w / float(r_info1.get_width()))))))
+            if r_info2.get_width() > max_r_w:
+                r_info2 = pygame.transform.smoothscale(r_info2, (max_r_w, max(10, int(r_info2.get_height() * (max_r_w / float(r_info2.get_width()))))))
+            screen.blit(r_url, (right_x + (col_w - r_url.get_width()) // 2, col_y + int(col_h * 0.74)))
+            screen.blit(r_info1, (right_x + (col_w - r_info1.get_width()) // 2, col_y + int(col_h * 0.83)))
+            screen.blit(r_info2, (right_x + (col_w - r_info2.get_width()) // 2, col_y + int(col_h * 0.90)))
 
             mins, secs = divmod(remaining, 60)
             h_surf = small_font.render(
