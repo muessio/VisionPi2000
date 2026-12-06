@@ -4,13 +4,27 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release-Tag (leer = automatisch z. B. image-YYYYMMDD)"
+        description: "Release-Tag (leer = automatisch z. B. image-YYYYMMDD-main)"
         required: false
         default: ""
       branch:
-        description: "Git-Branch für Software_u_Setup.sh"
+        description: "Git-Branch (stable oder main)"
+        type: choice
+        options:
+          - stable
+          - main
         required: false
         default: "stable"
+      prerelease:
+        description: "Als Pre-Release markieren?"
+        type: boolean
+        required: false
+        default: false
+      changelog:
+        description: "Was ist neu? (Änderungen / Release-Grund)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -18,6 +32,11 @@ permissions:
 jobs:
   build-image:
     runs-on: ubuntu-24.04-arm
+    env:
+      SETUP_BRANCH: ${{ inputs.branch || 'stable' }}
+      IS_PRERELEASE: ${{ inputs.prerelease }}
+      CHANGELOG_INPUT: ${{ inputs.changelog }}
+
     steps:
       - name: Abhängigkeiten installieren
         run: |
@@ -42,8 +61,6 @@ jobs:
           sudo losetup -d "$LOOP"
 
       - name: Image einhängen & VisionPi2000 im chroot installieren
-        env:
-          SETUP_BRANCH: ${{ inputs.branch || 'stable' }}
         run: |
           set -e
           IMG="work/VisionPi2000.img"
@@ -61,19 +78,20 @@ jobs:
             sudo mount --bind "/$fs" "$MNT/$fs"
           done
 
-          # DNS für chroot sauber bereitstellen (Original ggf. sichern)
           if [ -L "$MNT/etc/resolv.conf" ] || [ -f "$MNT/etc/resolv.conf" ]; then
             sudo mv "$MNT/etc/resolv.conf" "$MNT/etc/resolv.conf.bak"
           fi
           printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee "$MNT/etc/resolv.conf" > /dev/null
 
-          # Dienst-Starts während apt im chroot blockieren
           printf '#!/bin/sh\nexit 101\n' | sudo tee "$MNT/usr/sbin/policy-rc.d" > /dev/null
           sudo chmod +x "$MNT/usr/sbin/policy-rc.d"
 
-          # Aktuelles Master-Setup-Skript & geprüfte WLAN-Firmware direkt aus eigenem GitHub-Branch laden
+          echo "Baue Image aus Branch: ${SETUP_BRANCH}"
           curl -fL "https://raw.githubusercontent.com/muessio/VisionPi2000/${SETUP_BRANCH}/Pi_Setup/Software_u_Setup.sh" -o work/Software_u_Setup.sh
           curl -fL "https://raw.githubusercontent.com/muessio/VisionPi2000/${SETUP_BRANCH}/Pi_Setup/cyfmac43455-sdio-standard.bin" -o work/cyfmac43455-sdio-standard.bin
+
+          # Falls Software_u_Setup.sh intern BRANCH="stable" setzt, auf gewählten Branch umbiegen
+          sed -i -E "s/^(BRANCH=).*/\1\"${SETUP_BRANCH}\"/" work/Software_u_Setup.sh
 
           # OverlayFS-Aktivierung & Reboot aus der Build-Kopie entfernen (übernimmt First-Boot-Dienst)
           sed -i \
@@ -88,10 +106,11 @@ jobs:
           sudo cp work/cyfmac43455-sdio-standard.bin "$MNT/tmp/cyfmac43455-sdio-standard.bin"
           sudo chmod +x "$MNT/tmp/Software_u_Setup.sh"
 
-          # Benutzer anlegen, Setup ausführen, Firmware absichern & Appliance-Hardening anwenden
-          sudo chroot "$MNT" /bin/bash -e << 'CHROOT_EOF'
+          sudo chroot "$MNT" /bin/bash -e << CHROOT_EOF
           export DEBIAN_FRONTEND=noninteractive
           export HOME=/root
+          export BRANCH="${SETUP_BRANCH}"
+          export VISIONPI_BRANCH="${SETUP_BRANCH}"
 
           if ! id -u visionpi2000 >/dev/null 2>&1; then
             useradd -m -s /bin/bash -G sudo,adm,audio,dialout,video,plugdev,input,netdev visionpi2000
@@ -101,7 +120,6 @@ jobs:
           bash /tmp/Software_u_Setup.sh
           rm -f /tmp/Software_u_Setup.sh
 
-          # Geprüfte BCM43455-WLAN-Firmware (7.45.265) aus eigenem Repo ins Image schreiben & verifizieren
           mkdir -p /lib/firmware/cypress
           cp -f /tmp/cyfmac43455-sdio-standard.bin /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
           chmod 0644 /lib/firmware/cypress/cyfmac43455-sdio-standard.bin
@@ -113,14 +131,11 @@ jobs:
           fi
           echo "OK: BCM43455-Firmware 7.45.265 im Image verifiziert."
 
-          # overlayroot & initramfs-tools vorab im chroot installieren (solange apt-Listen & Internet aktiv sind)
           apt-get install -y initramfs-tools
           if apt-cache show overlayroot >/dev/null 2>&1; then
             apt-get install -y overlayroot
           fi
 
-          # First-Boot-Skript: Entsperrt WLAN/rfkill dauerhaft auf der echten Pi-Hardware
-          # und aktiviert OverlayFS erst NACH dem SD-Karten-Auto-Expand (Boot 2)
           cat << 'FIRSTBOOT_EOF' > /usr/local/sbin/visionpi-firstboot-overlay.sh
           #!/bin/bash
           set -x
@@ -129,12 +144,10 @@ jobs:
             exit 0
           fi
 
-          # 1. WLAN-Ländercode (DE) fest in cmdline.txt verankern
           if [ -f /boot/firmware/cmdline.txt ] && ! grep -q "cfg80211.ieee80211_regdom=" /boot/firmware/cmdline.txt; then
             sed -i 's/$/ cfg80211.ieee80211_regdom=DE/' /boot/firmware/cmdline.txt
           fi
 
-          # 2. rfkill auf der echten Pi-Hardware entsperren & persistent auf 0 setzen (bevor OverlayFS einfriert)
           rfkill unblock all || true
           if [ -d /var/lib/systemd/rfkill ]; then
             for rf in /var/lib/systemd/rfkill/*; do
@@ -142,7 +155,6 @@ jobs:
             done
           fi
 
-          # 3. NetworkManager WLAN-Status dauerhaft auf aktiv setzen
           mkdir -p /var/lib/NetworkManager
           cat << 'NMSTATE_EOF' > /var/lib/NetworkManager/NetworkManager.state
           [main]
@@ -151,7 +163,6 @@ jobs:
           WWANEnabled=true
           NMSTATE_EOF
 
-          # 4. OverlayFS aktivieren (Boot-Partition bleibt für settings.json beschreibbar)
           raspi-config nonint enable_overlayfs && raspi-config nonint disable_bootro
 
           if grep -q "overlayroot=" /boot/firmware/cmdline.txt; then
@@ -167,7 +178,6 @@ jobs:
           FIRSTBOOT_EOF
           chmod +x /usr/local/sbin/visionpi-firstboot-overlay.sh
 
-          # One-Shot-Dienst: Blockiert Auto-Login/GUI (getty@tty1), bis WLAN-Init & OverlayFS durch sind
           cat << 'SERVICE_EOF' > /etc/systemd/system/visionpi-enable-overlay.service
           [Unit]
           Description=VisionPi2000 First-Boot WLAN-Init & OverlayFS Aktivierung
@@ -186,7 +196,6 @@ jobs:
           SERVICE_EOF
           systemctl enable visionpi-enable-overlay.service
 
-          # Appliance-Hardening: Passwörter sperren, SSH aus, Caches & Spuren entfernen
           passwd -l visionpi2000
           passwd -l root
           systemctl disable ssh.service 2>/dev/null || true
@@ -196,7 +205,6 @@ jobs:
           rm -f /root/.bash_history /home/visionpi2000/.bash_history
           CHROOT_EOF
 
-          # Temporäre Build-Dateien im Image wiederherstellen/entfernen
           sudo rm -f "$MNT/usr/sbin/policy-rc.d" "$MNT/etc/resolv.conf"
           if [ -L "$MNT/etc/resolv.conf.bak" ] || [ -f "$MNT/etc/resolv.conf.bak" ]; then
             sudo mv "$MNT/etc/resolv.conf.bak" "$MNT/etc/resolv.conf"
@@ -227,13 +235,11 @@ jobs:
           BLOCK_SIZE=$(sudo dumpe2fs -h "${LOOP}p2" 2>/dev/null | awk -F: '/Block size:/ {gsub(/ /,"",$2); print $2}')
           BLOCK_COUNT=$(sudo dumpe2fs -h "${LOOP}p2" 2>/dev/null | awk -F: '/Block count:/ {gsub(/ /,"",$2); print $2}')
 
-          # +64 MiB Puffer, damit firstboot vor dem Expand sicher arbeiten kann
           EXTRA_BLOCKS=$(( (64 * 1024 * 1024) / BLOCK_SIZE ))
           NEW_BLOCKS=$(( BLOCK_COUNT + EXTRA_BLOCKS ))
           sudo resize2fs "${LOOP}p2" "${NEW_BLOCKS}"
           sudo losetup -d "$LOOP"
 
-          # Partition 2 sauber per sfdisk kürzen (PARTUUID bleibt erhalten)
           START_SECTOR=$(parted -ms "$IMG" unit s print | awk -F: '$1=="2" {gsub(/s/,"",$2); print $2}')
           NEW_SECTORS=$(( (NEW_BLOCKS * BLOCK_SIZE + 4194304) / 512 ))
           echo ",${NEW_SECTORS}" | sfdisk --no-reread -N 2 "$IMG"
@@ -245,31 +251,54 @@ jobs:
       - name: Komprimieren & Prüfsumme erzeugen
         run: |
           DATE_STR=$(date +%Y%m%d)
-          OUT_NAME="${DATE_STR}_VisionPi2000.img"
+          SAFE_BRANCH=$(echo "${SETUP_BRANCH}" | tr -cs 'A-Za-z0-9._-' '_')
+          OUT_NAME="${DATE_STR}_VisionPi2000_${SAFE_BRANCH}.img"
           mv work/VisionPi2000.img "work/${OUT_NAME}"
           xz -T0 -9 "work/${OUT_NAME}"
           (cd work && sha256sum "${OUT_NAME}.xz" > "${OUT_NAME}.xz.sha256")
           echo "ASSET_IMG=work/${OUT_NAME}.xz" >> "$GITHUB_ENV"
           echo "ASSET_SHA=work/${OUT_NAME}.xz.sha256" >> "$GITHUB_ENV"
-          echo "DEFAULT_TAG=image-${DATE_STR}" >> "$GITHUB_ENV"
+          echo "DEFAULT_TAG=image-${DATE_STR}-${SAFE_BRANCH}" >> "$GITHUB_ENV"
           ls -lh work/
 
       - name: GitHub Release erstellen & Image hochladen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_BRANCH: ${{ inputs.branch || 'stable' }}
         run: |
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then
             TAG="$DEFAULT_TAG"
           fi
 
+          NOTES_FILE="work/release_notes.md"
+          {
+            echo "Automatisch gebautes Raspberry Pi OS Lite (64-Bit) Image aus dem Branch \`${SETUP_BRANCH}\` im Appliance-Modus (ohne SSH, ohne Standard-Passwort, automatisches Partition-Expand + OverlayFS beim Erststart)."
+            echo ""
+            if [ -n "$CHANGELOG_INPUT" ]; then
+              echo "### Was ist neu / Änderungen"
+              echo "$CHANGELOG_INPUT"
+            else
+              echo "### Was ist neu / Änderungen"
+              echo "- Keine separaten Änderungsnotizen angegeben."
+            fi
+          } > "$NOTES_FILE"
+
+          PRERELEASE_FLAG=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET_IMG" "$ASSET_SHA" --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" \
+              --title "VisionPi2000 Raspberry Pi Image (${TAG})" \
+              --notes-file "$NOTES_FILE" \
+              "${PRERELEASE_FLAG[@]}"
           else
             gh release create "$TAG" "$ASSET_IMG" "$ASSET_SHA" \
               -R "$GITHUB_REPOSITORY" \
-              --target "$TARGET_BRANCH" \
+              --target "$SETUP_BRANCH" \
               --title "VisionPi2000 Raspberry Pi Image (${TAG})" \
-              --notes "Automatisch gebautes Raspberry Pi OS Lite (64-Bit) Image aus dem Branch \`${TARGET_BRANCH}\` im Appliance-Modus (ohne SSH, ohne Standard-Passwort, automatisches Partition-Expand + OverlayFS beim Erststart)."
+              --notes-file "$NOTES_FILE" \
+              "${PRERELEASE_FLAG[@]}"
           fi
