@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.18
+# Version: 1.2.19
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -27,7 +27,7 @@ try:
 except ImportError:
     _web_streamer_mod = None
 
-VERSION = "1.2.18"
+VERSION = "1.2.19"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1452,10 +1452,34 @@ def do_hotspot_setup(screen, bg_img, header_img, role_font, font, sub_font, smal
 
         def do_GET(self):
             try:
+                low_path = (self.path or "/").split("?", 1)[0].lower()
+                captive_paths = (
+                    "/generate_204", "/gen_204", "/hotspot-detect.html",
+                    "/library/test/success.html", "/connecttest.txt", "/ncsi.txt", "/success.txt"
+                )
+                if any(low_path.startswith(cp) for cp in captive_paths):
+                    portal_html = (
+                        f'<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">'
+                        f'<meta http-equiv="refresh" content="0;url={html_lib.escape(setup_url, quote=True)}">'
+                        f'<title>VisionPi2000 WLAN-Setup</title></head>'
+                        f'<body style="background:#06111c;color:#00ff9d;font-family:Arial,sans-serif;text-align:center;padding:30px;">'
+                        f'<p>Weiter zu <a style="color:#00d8ff;" href="{html_lib.escape(setup_url, quote=True)}">{html_lib.escape(setup_url)}</a></p>'
+                        f'</body></html>'
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                    self.send_header("Connection", "close")
+                    self.send_header("Content-Length", str(len(portal_html)))
+                    self.end_headers()
+                    self.wfile.write(portal_html)
+                    return
+
                 body = _build_hotspot_html(scanned_networks).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -1572,7 +1596,7 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
                 pygame.draw.rect(screen, NEON_CYAN, (qx - 3, qy - 3, qw + 6, qh + 6), 2, border_radius=5)
                 screen.blit(qr_url_surf, (qx, qy))
             r_url = small_font.render(setup_url, True, NEON_GREEN)
-            r_info = small_font.render(f"{len(scanned_networks)} WLANs gefunden – im Browser wählen", True, WHITE)
+            r_info = small_font.render(f"{len(scanned_networks)} WLANs – bei Mobile-Daten-Sperre: WLAN-Assistent nutzen", True, WHITE)
             screen.blit(r_url, (right_x + (col_w - r_url.get_width()) // 2, col_y + int(col_h * 0.77)))
             screen.blit(r_info, (right_x + (col_w - r_info.get_width()) // 2, col_y + int(col_h * 0.87)))
 
