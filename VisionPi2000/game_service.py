@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.3
+# Version: 1.3.4
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -716,39 +716,30 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _run_sudo_logged("iw reg get | head -n 5", log_lines, timeout=5)
     _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
     _run_sudo_logged("nmcli -t -f DEVICE,TYPE,STATE dev", log_lines, timeout=5)
-    _run_sudo_logged("grep . /sys/module/brcmfmac/parameters/roamoff /sys/module/brcmfmac/parameters/feature_disable 2>/dev/null || true", log_lines, timeout=5)
 
     def _stop_supplicant_clean():
         _run_sudo_logged("wpa_cli -i wlan0 terminate || true", log_lines, timeout=5)
-        time.sleep(0.4)
+        time.sleep(0.3)
         _run_sudo_logged("if pgrep -x wpa_supplicant >/dev/null; then pkill -9 -x wpa_supplicant; fi", log_lines, timeout=5)
-        _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0", log_lines, timeout=5)
+        _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0 /var/run/wpa_supplicant/* 2>/dev/null || true", log_lines, timeout=5)
 
-    def _start_supplicant_clean(reload_driver=False):
+    def _prepare_fresh_boot_like_state():
+        """Stellt beim WPS-Start gezielt einen sauberen Startzustand (ohne alte wpa/NM-Sessions) her."""
         _stop_supplicant_clean()
-        if reload_driver:
-            _draw_wps_screen("WLAN-Treiber wird frisch initialisiert...", "Behebe Treiber-Hänger (status_code=16) für 2,4-GHz-WPS...")
-            _run_sudo_logged("modprobe -r brcmfmac_wcc brcmfmac_cyw brcmfmac 2>/dev/null || modprobe -r brcmfmac || true", log_lines, timeout=10)
-            time.sleep(1.0)
-            _run_sudo_logged("modprobe brcmfmac roamoff=1 || modprobe brcmfmac", log_lines, timeout=10)
-            _run_sudo_logged("grep . /sys/module/brcmfmac/parameters/roamoff 2>/dev/null || true", log_lines, timeout=5)
-            # Warten, bis wlan0 im Kernel wieder angelegt wurde (max. 6s)
-            for _ in range(12):
-                if os.path.exists("/sys/class/net/wlan0"):
-                    break
-                time.sleep(0.5)
-
+        _run_sudo_logged("systemctl stop NetworkManager || true", log_lines, timeout=10)
+        _run_sudo_logged("systemctl stop wpa_supplicant || true", log_lines, timeout=10)
+        _run_sudo_logged("rm -f /tmp/wps_temp.conf /tmp/wpa_wps_debug.log", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 down || true", log_lines, timeout=5)
-        time.sleep(0.4)
-        _run_sudo_logged("rfkill unblock wifi", log_lines, timeout=5)
+        time.sleep(0.3)
+        _run_sudo_logged("rfkill unblock wifi || true", log_lines, timeout=5)
+        _run_sudo_logged("iw reg set DE || true", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 mode default || true", log_lines, timeout=5)
-        _run_sudo_logged("ip link set wlan0 up", log_lines, timeout=5)
+        _run_sudo_logged("ip link set wlan0 up || true", log_lines, timeout=5)
         _run_sudo_logged("iw dev wlan0 set power_save off || true", log_lines, timeout=5)
-        time.sleep(1.2)
+        time.sleep(1.0)
         _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
 
         _write_temp_wpa_conf()
-        _run_sudo_logged(f"rm -f {wpa_dbg}", log_lines, timeout=5)
         _run_sudo_logged(f"wpa_supplicant -B -D nl80211 -i wlan0 -c {tmp_wpa} -d -t -f {wpa_dbg}", log_lines, timeout=10)
 
         ready = False
@@ -758,13 +749,10 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
                 ready = True
                 break
             time.sleep(0.5)
-        log_lines.append(f"wpa_supplicant Socket bereit: {ready} (reload_driver={reload_driver})")
+        log_lines.append(f"wpa_supplicant Socket bereit (frischer Startzustand): {ready}")
         return ready
 
-    # NetworkManager & System-wpa_supplicant sauber stoppen
-    _run_sudo_logged("systemctl stop NetworkManager", log_lines)
-    _run_sudo_logged("systemctl stop wpa_supplicant", log_lines)
-    _start_supplicant_clean(reload_driver=False)
+    _prepare_fresh_boot_like_state()
 
     wps_ok = False
     ssid_found = ""
