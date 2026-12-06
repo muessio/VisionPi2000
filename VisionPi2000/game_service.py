@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.21
+# Version: 1.3.0
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -27,7 +27,7 @@ try:
 except ImportError:
     _web_streamer_mod = None
 
-VERSION = "1.2.21"
+VERSION = "1.3.0"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
