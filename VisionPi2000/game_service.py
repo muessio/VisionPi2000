@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.1
+# Version: 1.3.2
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -7,7 +7,6 @@ import json
 import os
 import sys
 import glob
-import socket
 import subprocess
 import time
 import re
@@ -22,12 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-try:
-    import web_streamer as _web_streamer_mod
-except ImportError:
-    _web_streamer_mod = None
-
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -42,27 +36,6 @@ DEFAULT_SETTINGS = {
 }
 
 _frame_cache = {}
-
-
-def _get_local_ip_for_qr():
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.settimeout(0.3)
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-        s.close()
-        if ip and not ip.startswith("127."):
-            return ip
-    except Exception:
-        pass
-    try:
-        res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=1)
-        for part in (res.stdout or "").split():
-            if "." in part and not part.startswith("127."):
-                return part
-    except Exception:
-        pass
-    return ""
 
 
 def _build_qr_surface(url, target_size):
@@ -93,71 +66,6 @@ def _build_qr_surface(url, target_size):
         return surf
     except Exception:
         return None
-
-
-def show_web_remote_qr(screen, bg_img, header_img, role_font, font, sub_font, small_font, sw, sh, ser, clock):
-    """Zeigt den Web-Remote-QR-Code im Cyber-Rahmen des Service-Menüs an (4:3 & 16:9)."""
-    GOLD = (255, 205, 45)
-    NEON_GREEN = (0, 255, 157)
-    NEON_CYAN = (0, 216, 255)
-    WHITE = (255, 255, 255)
-
-    port = getattr(_web_streamer_mod, "PORT", 8080) if _web_streamer_mod else 8080
-    ip = _get_local_ip_for_qr()
-    url = f"http://{ip}:{port}" if ip else ""
-    qr_size = int(min(sw, sh) * 0.25)
-    qr_surf = _build_qr_surface(url, qr_size) if url else None
-
-    url_surf = font.render(url if url else "Keine aktive Netzwerk-IP gefunden", True, NEON_CYAN)
-    if qr_surf is None and qrcode is None:
-        sub_surf = sub_font.render("Python-Modul 'qrcode' nicht installiert – Adresse direkt im Browser öffnen", True, WHITE)
-    else:
-        sub_surf = sub_font.render("Mit Smartphone scannen – Fernbedienung im Browser einblendbar (TV-Modus aus)", True, WHITE)
-    hint_surf = small_font.render("SPIELERWECHSEL / BLAU / GRAU / ESC: Zurück zu WLAN & WPS", True, GOLD)
-
-    if ser:
-        try:
-            ser.reset_input_buffer()
-        except Exception:
-            pass
-
-    while True:
-        box_x, box_y, box_w, box_h = render_cyber_shell(
-            screen, bg_img, header_img, role_font, "SERVICE-MENÜ  •  WEB-REMOTE QR-CODE"
-        )
-        cur_y = box_y + int(box_h * 0.16)
-        if qr_surf is not None:
-            qw, qh = qr_surf.get_size()
-            qx = (sw - qw) // 2
-            pygame.draw.rect(screen, NEON_GREEN, (qx - 4, cur_y - 4, qw + 8, qh + 8), 3, border_radius=6)
-            screen.blit(qr_surf, (qx, cur_y))
-            cur_y += qh + int(box_h * 0.045)
-        else:
-            cur_y += int(box_h * 0.18)
-
-        screen.blit(url_surf, ((sw - url_surf.get_width()) // 2, cur_y))
-        cur_y += int(box_h * 0.085)
-        screen.blit(sub_surf, ((sw - sub_surf.get_width()) // 2, cur_y))
-        screen.blit(hint_surf, ((sw - hint_surf.get_width()) // 2, box_y + box_h - int(box_h * 0.075)))
-
-        pygame.display.flip()
-        clock.tick(20)
-
-        for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
-                return
-            if ev.type == pygame.KEYDOWN and ev.key in (
-                pygame.K_ESCAPE, pygame.K_p, pygame.K_b, pygame.K_g, pygame.K_r
-            ):
-                return
-
-        if ser and getattr(ser, "in_waiting", 0) > 0:
-            try:
-                line = ser.readline().decode("utf-8", "ignore").strip()
-                if line in ("BTN:PLAYER", "BTN:BLUE", "BTN:GREY", "BTN:RED", "BTN:COMBO"):
-                    return
-            except Exception:
-                pass
 
 
 def find_image_file(preferred_names):
@@ -853,10 +761,6 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
         log_lines.append(f"wpa_supplicant Socket bereit: {ready} (reload_driver={reload_driver})")
         return ready
 
-    # Eventuelle Hotspot-Reste entfernen, bevor NetworkManager gestoppt wird
-    _clear_captive_portal_rules(HOTSPOT_PORT)
-    _run_sudo_logged(f"nmcli connection delete {HOTSPOT_CON} || true", log_lines, timeout=5)
-
     # NetworkManager & System-wpa_supplicant sauber stoppen
     _run_sudo_logged("systemctl stop NetworkManager", log_lines)
     _run_sudo_logged("systemctl stop wpa_supplicant", log_lines)
@@ -1178,7 +1082,6 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     return False
 
 
-
 HOTSPOT_SSID = "VisionPi2000-Setup"
 HOTSPOT_PASS = "dart2000"
 HOTSPOT_CON = "VisionPi-Hotspot"
@@ -1366,41 +1269,8 @@ class _ThreadedHotspotServer(socketserver.ThreadingMixIn, http.server.HTTPServer
     daemon_threads = True
 
 
-def _apply_captive_portal_rules(ap_ip, port):
-    """Aktiviert DNS-Wildcard (-> ap_ip) & Port-80-Redirect (-> port) für automatisches Captive-Portal-Popup."""
-    target_ip = ap_ip or "10.42.0.1"
-    dns_dir = "/etc/NetworkManager/dnsmasq-shared.d"
-    dns_conf = f"{dns_dir}/visionpi-portal.conf"
-    tmp_conf = "/tmp/visionpi-portal.conf"
-    try:
-        with open(tmp_conf, "w", encoding="utf-8") as f:
-            f.write(f"address=/#/{target_ip}\n")
-        run_sudo(
-            f"mkdir -p {dns_dir} && cp -f {tmp_conf} {dns_conf} && "
-            f"(pkill -HUP -f 'dnsmasq.*10\.42\.0' || true)"
-        )
-    except Exception:
-        pass
-
-    # Doppelte Regeln vermeiden, dann Port 80 auf Setup-Port umleiten
-    run_sudo(
-        f"iptables -t nat -D PREROUTING -i wlan0 -p tcp --dport 80 -j REDIRECT --to-port {port} 2>/dev/null || true; "
-        f"iptables -t nat -A PREROUTING -i wlan0 -p tcp --dport 80 -j REDIRECT --to-port {port}"
-    )
-
-
-def _clear_captive_portal_rules(port=HOTSPOT_PORT):
-    """Entfernt DNS-Wildcard und Port-80-Redirect nach dem Hotspot-Betrieb wieder sauber."""
-    run_sudo(
-        f"iptables -t nat -D PREROUTING -i wlan0 -p tcp --dport 80 -j REDIRECT --to-port {port} 2>/dev/null || true; "
-        f"rm -f /etc/NetworkManager/dnsmasq-shared.d/visionpi-portal.conf /tmp/visionpi-portal.conf; "
-        f"(pkill -HUP -f 'dnsmasq.*10\.42\.0' || true)"
-    )
-
-
 def _start_hotspot_ap():
     """Startet den temporären 2,4-GHz-Hotspot per NetworkManager und liefert (ok, ap_ip, err_txt)."""
-    _clear_captive_portal_rules(HOTSPOT_PORT)
     subprocess.run(["sudo", "rfkill", "unblock", "wifi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
@@ -1434,17 +1304,13 @@ def _start_hotspot_ap():
             break
         time.sleep(0.5)
 
-    _apply_captive_portal_rules(ap_ip, HOTSPOT_PORT)
     return True, ap_ip, ""
 
 
 def _stop_hotspot_ap(reconnect_saved=False):
-    """Beendet und löscht den temporären Hotspot sowie Captive-Portal-Regeln und setzt wlan0 sauber in den Station-Modus."""
-    _clear_captive_portal_rules(HOTSPOT_PORT)
+    """Beendet und löscht den temporären Hotspot sauber (ohne Eingriff in brcmfmac/modprobe)."""
     subprocess.run(["sudo", "nmcli", "connection", "down", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
-    run_sudo("ip link set wlan0 down || true; ip link set wlan0 mode default || true; ip link set wlan0 up || true")
-    time.sleep(0.6)
     if reconnect_saved:
         saved = load_settings().get("wifi_ssid", "").strip()
         if saved:
@@ -1493,29 +1359,6 @@ def do_hotspot_setup(screen, bg_img, header_img, role_font, font, sub_font, smal
 
         def do_GET(self):
             try:
-                low_path = (self.path or "/").split("?", 1)[0].lower()
-                captive_paths = (
-                    "/generate_204", "/gen_204", "/hotspot-detect.html",
-                    "/library/test/success.html", "/connecttest.txt", "/ncsi.txt", "/success.txt"
-                )
-                if any(low_path.startswith(cp) for cp in captive_paths):
-                    portal_html = (
-                        f'<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">'
-                        f'<meta http-equiv="refresh" content="0;url={html_lib.escape(setup_url, quote=True)}">'
-                        f'<title>VisionPi2000 WLAN-Setup</title></head>'
-                        f'<body style="background:#06111c;color:#00ff9d;font-family:Arial,sans-serif;text-align:center;padding:30px;">'
-                        f'<p>Weiter zu <a style="color:#00d8ff;" href="{html_lib.escape(setup_url, quote=True)}">{html_lib.escape(setup_url)}</a></p>'
-                        f'</body></html>'
-                    ).encode("utf-8")
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
-                    self.send_header("Connection", "close")
-                    self.send_header("Content-Length", str(len(portal_html)))
-                    self.end_headers()
-                    self.wfile.write(portal_html)
-                    return
-
                 body = _build_hotspot_html(scanned_networks).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1576,7 +1419,6 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
         _stop_hotspot_ap(reconnect_saved=True)
         return False, "Setup-Webserver Fehler"
 
-    # Zwei QR-Codes nebeneinander: 1. WLAN verbinden, 2. Setup-Seite öffnen
     wifi_qr_payload = f"WIFI:T:WPA;S:{_escape_wifi_qr(HOTSPOT_SSID)};P:{_escape_wifi_qr(HOTSPOT_PASS)};;"
     qr_size = int(min(sw * 0.21, sh * 0.27))
     qr_wifi_surf = _build_qr_surface(wifi_qr_payload, qr_size)
@@ -1685,7 +1527,6 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
                 pass
 
     if creds_event.is_set() and creds["ssid"]:
-        # Kurz warten, damit die Bestätigungsseite sicher am Handy angekommen ist
         time.sleep(0.8)
         _draw_status(
             f"Verbinde mit '{creds['ssid']}'...",
@@ -1967,10 +1808,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
                     running = False
                 elif raw_data == "BTN:RED":
-                    show_web_remote_qr(
-                        screen, bg_img, header_img, role_font,
-                        font, sub_font, small_font, sw, sh, ser, clock
-                    )
+                    wps_error_msg = ""
                     net_info = get_network_details(prev_net_stats)
                     prev_net_stats = net_info["stats"]
                     last_net_refresh = time.time()
@@ -1991,7 +1829,6 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     wps_error_msg = "" if success else "WPS-Zeitüberschreitung / Kopplung fehlgeschlagen"
                     speedtest_msg = "GRAUE TASTE: Netto-Speedtest starten"
                     saved_ssid = load_settings().get("wifi_ssid", "") or "Keine SSID in settings.json hinterlegt"
-
 
             # Automatisches Live-Update alle 2,5 Sekunden (ohne blockierenden Scan)
             if time.time() - last_net_refresh >= 2.5:
@@ -2042,11 +1879,11 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             pygame.draw.rect(screen, (45, 36, 12), (card_x, c3_y, card_w, c3_h), border_radius=10)
             pygame.draw.rect(screen, GOLD, (card_x, c3_y, card_w, c3_h), width=3, border_radius=10)
             btn_surf = font.render("▶  [ BLAUE TASTE DRÜCKEN: WPS-KOPPLUNG MIT ROUTER STARTEN ]  ◀", True, GOLD)
-            sub_wps = small_font.render("BLAU: WPS-Kopplung   |   ROT: Web-Remote QR-Code   |   GRAU: Speedtest", True, WHITE)
+            sub_wps = small_font.render("Verbindet den Automaten automatisch per Knopfdruck und speichert das Passwort.", True, WHITE)
             screen.blit(btn_surf, ((sw - btn_surf.get_width()) // 2, c3_y + int(c3_h * 0.20)))
             screen.blit(sub_wps, ((sw - sub_wps.get_width()) // 2, c3_y + int(c3_h * 0.60)))
 
-            h_surf = small_font.render("BLAU: WPS   |   ROT: QR-Code   |   GRAU: Speedtest   |   SPIELERWECHSEL: Zurück", True, GOLD)
+            h_surf = small_font.render("BLAU: WPS-Kopplung   |   GRAU: Speedtest   |   ROT: Aktualisieren   |   SPIELERWECHSEL: Zurück", True, GOLD)
             draw_centered(h_surf, box_y + box_h - int(box_h * 0.07))
 
             pygame.display.flip()
