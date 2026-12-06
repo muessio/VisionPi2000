@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.4
+# Version: 1.3.5
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.3.4"
+VERSION = "1.3.5"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -724,16 +724,17 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
         _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0 /var/run/wpa_supplicant/* 2>/dev/null || true", log_lines, timeout=5)
 
     def _prepare_fresh_boot_like_state():
-        """Stellt beim WPS-Start gezielt einen sauberen Startzustand (ohne alte wpa/NM-Sessions) her."""
+        """Stellt beim WPS-Start gezielt einen sauberen Startzustand (ohne alte wpa/NM/AP-Reste) her."""
         _stop_supplicant_clean()
+        _run_sudo_logged(f"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
         _run_sudo_logged("systemctl stop NetworkManager || true", log_lines, timeout=10)
         _run_sudo_logged("systemctl stop wpa_supplicant || true", log_lines, timeout=10)
         _run_sudo_logged("rm -f /tmp/wps_temp.conf /tmp/wpa_wps_debug.log", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 down || true", log_lines, timeout=5)
-        time.sleep(0.3)
+        time.sleep(0.4)
         _run_sudo_logged("rfkill unblock wifi || true", log_lines, timeout=5)
         _run_sudo_logged("iw reg set DE || true", log_lines, timeout=5)
-        _run_sudo_logged("ip link set wlan0 mode default || true", log_lines, timeout=5)
+        _run_sudo_logged("iw dev wlan0 set type managed || ip link set wlan0 mode default || true", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 up || true", log_lines, timeout=5)
         _run_sudo_logged("iw dev wlan0 set power_save off || true", log_lines, timeout=5)
         time.sleep(1.0)
@@ -1290,9 +1291,12 @@ def _start_hotspot_ap():
 
 
 def _stop_hotspot_ap(reconnect_saved=False):
-    """Beendet und löscht den temporären Hotspot sauber (ohne Eingriff in brcmfmac/modprobe)."""
+    """Beendet den temporären Hotspot sauber, räumt AP-Prozesse/Regeln weg und setzt wlan0 in den Station-Modus zurück."""
     subprocess.run(["sudo", "nmcli", "connection", "down", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+    run_sudo("pkill -f 'dnsmasq.*10\.42\.0' || true")
+    run_sudo("ip link set wlan0 down || true; iw dev wlan0 set type managed || ip link set wlan0 mode default || true; ip link set wlan0 up || true")
+    time.sleep(0.8)
     if reconnect_saved:
         saved = load_settings().get("wifi_ssid", "").strip()
         if saved:
