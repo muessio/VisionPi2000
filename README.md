@@ -35,11 +35,11 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 - **Umfangreicher Spielekatalog:**
   - **X01 (301 / 501 / 701):** Mit Open In/Out, Double In, Double Out, Master Out sowie echtem **Team-Modus** (2er-Teams für 4, 6 oder 8 Spieler).
   - **Cricket:** Standard, Cut Throat, *You Pick It* (mit Vorab-Zahlenauswahl vor Runde 1) und *Crazy (Zufall)* – inklusive dynamisch skalierender Spielerbalken.
-  - **Fruit Splasher:** Exklusives Action-Game mit den Modi *Juice Press* (Standard, Party, Battle-Modus mit Punkte-Klau über Bullseye) sowie *Berry Hunt* (10 oder 15 Runden mit direktem Hardware-Mapping auf die 6 Cricket-Anzeigen und das Bullseye-Symbol).
+  - **Fruit Splasher:** Exklusives Action-Game mit den Modi *Juice Press* (Standard, Party, Battle-Modus mit Punkte-Klau über Bullseye) sowie *Berry Hunt* (10 oder 15 Runden mit direktem Hardware-Mapping auf die 6 Cricket-Anzeigen und das Bullseye-Symbol) – inklusive flüssiger Delta-Time-Animationen mit Icon-Caching und synchroner 7-Segment-Anzeige nach dem Sieg.
   - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9 Runden Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
   - **Solo- / Bot-Modus (*Bullseye-Berry*):** Animierter Computergegner in 3 Schwierigkeitsstufen (Stufe 1: Original, Stufe 2: Cyber, Stufe 3: Ninja) für bis zu 7 menschliche Mitspieler (bei 8 menschlichen Spielern wird der Bot automatisch ausgeblendet).
 - **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* (inklusive QR-Code-Raumanzeige für parallelen Videostream) bei.
-- **Integrierter Web-Streamer (Live-View):** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat einen extrem ressourcenschonenden, asynchronen MJPEG-Livestream im Cyber-Circuit-Design bereit (`1280x720` bei 16:9 bzw. `1024x768` bei 4:3). Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
+- **Integrierter Web-Streamer (Live-View & Remote):** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat einen reaktionsschnellen, asynchronen MJPEG-Livestream mit integrierter Web-Fernbedienung (`onpointerdown`, `TCP_NODELAY`, dynamische 5-Sekunden-Framerate-Priorisierung und ausblendbarem TV-Modus) im Cyber-Circuit-Design bereit (`1280x720` bei 16:9 bzw. `1024x768` bei 4:3). Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
 - **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen die SD-Karte.
 - **Native 4:3- & 16:9-Unterstützung:** Volle Unterstützung für klassische 4:3-Monitore (`1024x768`) sowie moderne 16:9-Widescreen-Displays (`1920x1080`), umschaltbar direkt über das Service-Menü oder die `settings.json`.
 
@@ -49,11 +49,12 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 - **Ausfallsicheres Betriebssystem (Read-Only OverlayFS):** Das System läuft im geschützten Read-Only-Modus (`OverlayFS`). Dadurch sind Dateisystem-Schäden an der SD-Karte ausgeschlossen, wenn der Automat nach dem Spielen direkt über den Hauptschalter stromlos geschaltet wird.
 - **Abgehärtetes Sicherheitskonzept (Fertig-Image / Appliance-Modus):** Im bereitgestellten SD-Karten-Image ist **SSH standardmäßig gesperrt** und es ist **kein Benutzerpasswort hinterlegt**. Es existieren weder Standard-Passwörter noch offene Fernzugriffsports im Heimnetzwerk – Bedienung, Konfiguration und System-Updates erfolgen ausschließlich direkt über den Automaten selbst.
-- **Intelligente Konfiguration auf der Boot-Partition:** Obwohl das Hauptsystem schreibgeschützt ist, liegt die zentrale Konfigurationsdatei `settings.json` (für Bildformat, Display-Mapper, MQTT-Broker und WLAN-Daten) per Symlink verknüpft direkt auf der ungeschützten FAT32-Boot-Partition (`/boot/firmware/settings.json`):
-  1. **Über das Automaten-Service-Menü (WPS):** Im Service-Menü unter „WLAN & WPS“ auf Knopfdruck mit dem Router koppeln.
-  2. **Manuell am PC (Offline):** SD-Karte in einen beliebigen PC stecken und die Datei `settings.json` direkt auf dem Laufwerk `bootfs` mit einem Texteditor anpassen (`"wifi_ssid"`, `"wifi_password"`, `"format": "16:9"` oder `"4:3"`).
-- **Integriertes Service-Menü, Spieleanleitung & Projekt-Info:** Direkt über das Hauptmenü aufrufbare Module im Cyber-Circuit-Design für Hardware-Diagnose (Matrix-, Sensor-, Lampen- und MAX7219-Tests), detailliertes Regelwerk aller Spiele (mit Blätterfunktion) und System-Informationen.
-- **Online-Update (OTA) über den `stable`-Branch:** Über das Service-Menü entsperrt das System kurzzeitig die Partition (`/media/root-ro`), lädt den aktuellen Stand aus dem **`stable`**-Zweig von GitHub in den RAM, bettet benötigte Python-Module (`paho-mqtt`, `qrcode`) direkt Trixie-sicher ein, rüstet die RAM-/System-Optimierungen nach und verriegelt die SD-Karte anschließend sofort wieder.
+- **Flexible WLAN-Einrichtung & Konfiguration auf der Boot-Partition:** Obwohl das Hauptsystem schreibgeschützt ist, liegt die zentrale Konfigurationsdatei `settings.json` (für Bildformat, Display-Mapper, MQTT-Broker und WLAN-Daten) per Symlink verknüpft direkt auf der FAT32-Boot-Partition (`/boot/firmware/settings.json`):
+  1. **Über das Service-Menü (WPS):** Im Service-Menü unter „WLAN & WPS“ auf Knopfdruck mit dem Router koppeln.
+  2. **Über das Service-Menü (WLAN-Hotspot Setup):** Eigenständiger Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (1. WLAN verbinden, 2. Setup-Webseite auf Port `8081` öffnen), Netzwerkliste und automatischem Zurücksetzen in den Station-Modus nach dem Abschluss.
+  3. **Manuell am PC (Offline):** SD-Karte in einen beliebigen PC stecken und die Datei `settings.json` direkt auf dem Laufwerk `bootfs` mit einem Texteditor anpassen (`"wifi_ssid"`, `"wifi_password"`, `"format": "16:9"` oder `"4:3"`).
+- **Integriertes Service-Menü, Spieleanleitung & Projekt-Info:** Direkt über das Hauptmenü aufrufbare Module im Cyber-Circuit-Design für Hardware-Diagnose (Matrix-, Sensor-, Lampen- und MAX7219-Tests), WLAN-Setup (WPS & Hotspot), detailliertes Regelwerk aller Spiele (mit Blätterfunktion) und System-Informationen.
+- **Online-Update (OTA) über `stable` oder `main`:** Über das Service-Menü entsperrt das System kurzzeitig die Partition (`/media/root-ro`), lädt den aktuellen Stand aus dem gewählten Branch (`stable` oder `main`) von GitHub in den RAM, bettet benötigte Python-Module (`paho-mqtt`, `qrcode`) direkt Trixie-sicher ein, rüstet die RAM-/System-Optimierungen nach und verriegelt die SD-Karte anschließend sofort wieder.
 
 ---
 
@@ -123,7 +124,7 @@ Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`
   - **Mit balenaEtcher:** *Flash from file* → `.img.xz` auswählen → SD-Karte wählen → *Flash!*
   - **Mit Raspberry Pi Imager:** *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
 3. **Erster Start im Automaten:** Stecke die SD-Karte in den Raspberry Pi 4B und schalte den Automaten ein. Beim allerersten Start erweitert das System automatisch die Partition auf die volle Kapazität deiner SD-Karte, erzeugt eindeutige System-IDs, aktiviert den **OverlayFS-Schreibschutz** und führt **einmalig einen automatischen Neustart** durch. *(Den Automaten während dieser ersten ca. 1–2 Minuten bitte nicht ausschalten.)*
-4. **WLAN verbinden:** Nach dem Neustart kannst du den Automaten direkt im **Service-Menü per WPS-Knopfdruck** mit deinem Router koppeln – alternativ hinterlegst du SSID und Passwort offline am PC in der Datei `settings.json` auf der Partition `bootfs`.
+4. **WLAN verbinden:** Nach dem Neustart kannst du den Automaten direkt im **Service-Menü per WPS-Knopfdruck oder über das WLAN-Hotspot-Setup (QR-Code)** mit deinem Router koppeln – alternativ hinterlegst du SSID und Passwort offline am PC in der Datei `settings.json` auf der Partition `bootfs`.
 
 > **🔒 Sicherheitskonzept des fertigen Images (Appliance-Modus):**  
 > Aus Sicherheitsgründen ist **SSH im fertigen Image dauerhaft gesperrt** und für den Systembenutzer **`visionpi2000` ist kein Login-Passwort hinterlegt**. Es gibt somit keine bekannten Standard-Passwörter und keine offenen Fernzugriffsports im Heimnetzwerk. Der Zugriff auf Einstellungen, WLAN-Kopplung, Hardware-Tests und **System-Updates erfolgt ausschließlich direkt am Automaten über das integrierte Service-Menü**.
@@ -174,6 +175,19 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 ---
 
 ## 📝 Changelog
+
+### 12/2026 – Web-Remote-Tuning, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
+
+- **Web-Streamer (`web_streamer.py` v1.1.14):**
+  - Schnellere Touch-/Tastenreaktion über `onpointerdown`, `TCP_NODELAY` sowie dynamische 5-Sekunden-Framerate-Priorisierung bei Nutzerinteraktion.
+- **Fruit Splasher (`game_fruit_splasher.py` v1.3.4):**
+  - Behebt desynchronisierte 7-Segment-Anzeigen nach dem Spielsieg (Entfernung blockierender Sleeps) und optimiert Animationen durch Icon-Caching sowie Delta-Time-Steuerung.
+- **Service-Menü (`game_service.py` v1.3.5):**
+  - **Neuer Menüpunkt „WLAN-Hotspot (Setup)“:** Startet temporär den Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (WLAN-Verbindung und Setup-Webseite auf Port `8081`), zweizeiligem Hinweistext und sauberem Zurücksetzen von `wlan0` in den Station-Modus (`managed` / `default`) sowie Bereinigung von `dnsmasq`- und AP-Resten beim Beenden, sodass anschließendes WPS ohne Neustart zuverlässig funktioniert.
+  - **Saubere Trennung von „WLAN & WPS“:** Entfernt den Web-Remote-QR-Code wieder aus dem „WLAN & WPS“-Screen, da das Hotspot-Setup einen eigenen Menüpunkt besitzt.
+  - **Frischer Startzustand für WPS:** Räumt vor `wpa_supplicant` alte Sessions, AP-Reste und temporäre Dateien auf und setzt `wlan0` sauber zurück.
+- **GitHub-Actions Image-Workflow (`.github/workflows/build-pi-image.yml`):**
+  - Saubere Branch-Übergabe (`stable` / `main`) an `Software_u_Setup.sh`, Branch-Kennzeichnung in Image-Dateiname und Release-Tag sowie neue Start-Eingaben für Release-Notizen (`changelog`) und Pre-Release-Status (`prerelease`).
 
 ### 12/2026 – Stuck-Dart-Erkennung, rollierendes Hauptmenü, WPS- & Firmware-Fix
 
