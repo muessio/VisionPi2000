@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.0
+# Version: 1.3.1
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -27,7 +27,7 @@ try:
 except ImportError:
     _web_streamer_mod = None
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -853,6 +853,10 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
         log_lines.append(f"wpa_supplicant Socket bereit: {ready} (reload_driver={reload_driver})")
         return ready
 
+    # Eventuelle Hotspot-Reste entfernen, bevor NetworkManager gestoppt wird
+    _clear_captive_portal_rules(HOTSPOT_PORT)
+    _run_sudo_logged(f"nmcli connection delete {HOTSPOT_CON} || true", log_lines, timeout=5)
+
     # NetworkManager & System-wpa_supplicant sauber stoppen
     _run_sudo_logged("systemctl stop NetworkManager", log_lines)
     _run_sudo_logged("systemctl stop wpa_supplicant", log_lines)
@@ -1435,10 +1439,12 @@ def _start_hotspot_ap():
 
 
 def _stop_hotspot_ap(reconnect_saved=False):
-    """Beendet und löscht den temporären Hotspot sowie Captive-Portal-Regeln sauber."""
+    """Beendet und löscht den temporären Hotspot sowie Captive-Portal-Regeln und setzt wlan0 sauber in den Station-Modus."""
     _clear_captive_portal_rules(HOTSPOT_PORT)
     subprocess.run(["sudo", "nmcli", "connection", "down", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+    run_sudo("ip link set wlan0 down || true; ip link set wlan0 mode default || true; ip link set wlan0 up || true")
+    time.sleep(0.6)
     if reconnect_saved:
         saved = load_settings().get("wifi_ssid", "").strip()
         if saved:
@@ -1956,7 +1962,6 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     elif ev.key == pygame.K_r: raw_data = "BTN:RED"
                     elif ev.key == pygame.K_g: raw_data = "BTN:GREY"
                     elif ev.key == pygame.K_p: raw_data = "BTN:PLAYER"
-                    elif ev.key == pygame.K_SPACE: raw_data = "BTN:START"
 
             if raw_data:
                 if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
@@ -1986,17 +1991,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     wps_error_msg = "" if success else "WPS-Zeitüberschreitung / Kopplung fehlgeschlagen"
                     speedtest_msg = "GRAUE TASTE: Netto-Speedtest starten"
                     saved_ssid = load_settings().get("wifi_ssid", "") or "Keine SSID in settings.json hinterlegt"
-                elif raw_data == "BTN:START":
-                    hs_ok, hs_msg = do_hotspot_setup(
-                        screen, bg_img, header_img, role_font,
-                        font, sub_font, small_font, sw, sh, ser, clock
-                    )
-                    net_info = get_network_details()
-                    prev_net_stats = net_info["stats"]
-                    last_net_refresh = time.time()
-                    wps_error_msg = "" if hs_ok else hs_msg
-                    speedtest_msg = "GRAUE TASTE: Netto-Speedtest starten"
-                    saved_ssid = load_settings().get("wifi_ssid", "") or "Keine SSID in settings.json hinterlegt"
+
 
             # Automatisches Live-Update alle 2,5 Sekunden (ohne blockierenden Scan)
             if time.time() - last_net_refresh >= 2.5:
@@ -2047,11 +2042,11 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             pygame.draw.rect(screen, (45, 36, 12), (card_x, c3_y, card_w, c3_h), border_radius=10)
             pygame.draw.rect(screen, GOLD, (card_x, c3_y, card_w, c3_h), width=3, border_radius=10)
             btn_surf = font.render("▶  [ BLAUE TASTE DRÜCKEN: WPS-KOPPLUNG MIT ROUTER STARTEN ]  ◀", True, GOLD)
-            sub_wps = small_font.render("BLAU: WPS-Kopplung   |   START: WLAN-Hotspot (QR)   |   ROT: Web-Remote QR", True, WHITE)
+            sub_wps = small_font.render("BLAU: WPS-Kopplung   |   ROT: Web-Remote QR-Code   |   GRAU: Speedtest", True, WHITE)
             screen.blit(btn_surf, ((sw - btn_surf.get_width()) // 2, c3_y + int(c3_h * 0.20)))
             screen.blit(sub_wps, ((sw - sub_wps.get_width()) // 2, c3_y + int(c3_h * 0.60)))
 
-            h_surf = small_font.render("BLAU: WPS   |   START: Hotspot   |   ROT: Remote-QR   |   GRAU: Speedtest   |   SPIELER: Zurück", True, GOLD)
+            h_surf = small_font.render("BLAU: WPS   |   ROT: QR-Code   |   GRAU: Speedtest   |   SPIELERWECHSEL: Zurück", True, GOLD)
             draw_centered(h_surf, box_y + box_h - int(box_h * 0.07))
 
             pygame.display.flip()
