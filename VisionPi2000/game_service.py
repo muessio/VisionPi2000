@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.2
+# Version: 1.3.3
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -904,27 +904,21 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             if saw_ignore:
                 _run_sudo_logged("wpa_cli -i wlan0 bssid_ignore clear || wpa_cli -i wlan0 blacklist clear || true", log_lines, timeout=5)
 
-            # Broadcom-Treiber-Hänger (status_code=16 auf 2,4 GHz): einmalig sauber Modul mit Offload-Fix neu laden
-            if status16_count >= 2 and not driver_reloaded and remaining >= 15:
-                log_lines.append(f"[{time.strftime('%H:%M:%S')}] brcmfmac status_code=16 ({status16_count}x) auf 2,4 GHz erkannt -> lade brcmfmac-Treiber mit roamoff=1 feature_disable=0x82000 neu")
+            # Fix für status_code=16 bei WPA2/SAE-[WPS-PBC]-APs ohne Modul-Neuladen:
+            # Disconnect + Blacklist/Ignore-Clear + frisches wps_pbc ohne BSSID-Korsett, damit der AP
+            # die WPS-Assoziation sauber annehmen kann.
+            if status16_count >= 2 and not driver_reloaded and remaining >= 8:
+                log_lines.append(
+                    f"[{time.strftime('%H:%M:%S')}] status_code=16 ({status16_count}x) auf {target_bssid} ({target_freq} MHz) -> Reset WPS-PBC ohne Modul-Reload"
+                )
                 driver_reloaded = True
                 status16_count = 0
-                _start_supplicant_clean(reload_driver=True)
-                dbg_offset = 0
-                phase = "SEARCHING"
-                last_scan_at = 0.0
-                last_wpa_state = ""
-                continue
-
-            # Falls Standard-wps_pbc trotz Treiber-Reload weiter status_code=16 liefert:
-            # einmalig gezielt auf die 2,4-GHz-BSSID umschalten
-            if status16_count >= 2 and driver_reloaded and not pbc_any_fallback and target_bssid and remaining >= 10:
-                log_lines.append(f"[{time.strftime('%H:%M:%S')}] status_code=16 trotz Treiber-Reload -> Fallback auf gezieltes wps_pbc {target_bssid}")
-                pbc_any_fallback = True
-                status16_count = 0
                 _run_sudo_logged("wpa_cli -i wlan0 wps_cancel || true", log_lines, timeout=5)
+                _run_sudo_logged("wpa_cli -i wlan0 disconnect || true", log_lines, timeout=5)
                 _run_sudo_logged("wpa_cli -i wlan0 bssid_ignore clear || wpa_cli -i wlan0 blacklist clear || true", log_lines, timeout=5)
-                _run_sudo_logged(f"wpa_cli -i wlan0 wps_pbc {target_bssid}", log_lines, timeout=5)
+                _trigger_24g_scan(log_lines)
+                time.sleep(0.8)
+                _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines, timeout=5)
                 pbc_started_at = time.time()
                 try:
                     dbg_cur = subprocess.run(["sudo", "cat", wpa_dbg], capture_output=True, text=True, timeout=3)
