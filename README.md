@@ -20,7 +20,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 - Das originale Gehäuse und die 4×16 Treffer-Matrix,
 - Die originalen kaskadierten MAX7219-basierten LED-/Segmentanzeigen, Cricket-Markierungen, das Bullseye-Icon und die Spieler-Statuslampen,
-- Die originale **5-Tasten-Bedienung** (Rot, Blau, Grau, Start, Spielerwechsel) für die komplette Navigation und Steuerung im Gehäuse – inklusive **autonomer Leuchtmelder-Ansteuerung** (Aus, Dauerlicht, 2-Hz-Blinken) für die Tasten *Start* und *Spielerwechsel*.
+- Die originale **5-Tasten-Bedienung** (Rot, Blau, Grau, Start, Spielerwechsel) für die komplette Navigation und Steuerung im Gehäuse – inklusive **autonomer Leuchtmelder-Ansteuerung** (Aus, Dauerlicht, 2-Hz-Blinken) für die Tasten *Start* und *Spielerwechsel* (optional auch vollständig per neuer Smartphone-Web-Fernbedienung steuerbar).
 
 *(Hinweis zur Sensorik & Tastenbeleuchtung: Die Wurferkennung für Fehlwürfe und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Für die Beleuchtung der Start- und Spielerwechsel-Taste werden passende Arcade-LED-Birnchen verwendet, die über [dartdoktor.de](https://www.dartdoktor.de) bezogen werden können. Um das Projekt kostengünstig zu halten, wurde bewusst auf separate Transistortreiberstufen verzichtet – die stromsparenden LED-Birnchen werden direkt über die Optokoppler angesteuert).*
 
@@ -29,9 +29,9 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 ## ⚙️ Technische Besonderheiten & Neue Features
 
 - **Clevere Weiternutzung von Original-Platinenabschnitten:** Um aufwendiges Neulöten oder Adapter-Basteleien an den empfindlichen Flachbandkabeln zu vermeiden, werden gezielt **herausgetrennte Segmente aus dem Original-Platinenboard** (insbesondere die Sektionen mit dem Matrixstecker, der Spannungsversorgung, der Displayspannungsversorgung und dem Tasterstecker) weiterverwendet. Detaillierte Fotos und Anleitungen dazu befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
-- **Speziell für den Raspberry Pi 4B (1 GB RAM) optimiert:** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des Systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer und Live-Streaming absolut stabil auf dem günstigen **Raspberry Pi 4B mit nur 1 GB RAM**. Das senkt die Hardware-Anschaffungskosten spürbar, ohne Kompromisse bei der Performance einzugehen.
+- **Speziell für den Raspberry Pi 4B (1 GB RAM) optimiert:** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des Systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer, Live-Streaming und Web-Fernsteuerung absolut stabil auf dem günstigen **Raspberry Pi 4B mit nur 1 GB RAM**. Das senkt die Hardware-Anschaffungskosten spürbar, ohne Kompromisse bei der Performance einzugehen.
 - **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilen-Zuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
-- **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten optimiert. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
+- **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die neue Smartphone-Web-Fernbedienung) optimiert. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
 - **Umfangreicher Spielekatalog:**
   - **X01 (301 / 501 / 701):** Mit Open In/Out, Double In, Double Out, Master Out sowie echtem **Team-Modus** (2er-Teams für 4, 6 oder 8 Spieler).
   - **Cricket:** Standard, Cut Throat, *You Pick It* (mit Vorab-Zahlenauswahl vor Runde 1) und *Crazy (Zufall)* – inklusive dynamisch skalierender Spielerbalken.
@@ -39,7 +39,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
   - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9 Runden Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
   - **Solo- / Bot-Modus (*Bullseye-Berry*):** Animierter Computergegner in 3 Schwierigkeitsstufen (Stufe 1: Original, Stufe 2: Cyber, Stufe 3: Ninja) für bis zu 7 menschliche Mitspieler (bei 8 menschlichen Spielern wird der Bot automatisch ausgeblendet).
 - **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* (inklusive QR-Code-Raumanzeige für parallelen Videostream) bei.
-- **Integrierter Web-Streamer (Live-View & Remote):** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat einen reaktionsschnellen, asynchronen MJPEG-Livestream mit integrierter Web-Fernbedienung (`onpointerdown`, `TCP_NODELAY`, dynamische 5-Sekunden-Framerate-Priorisierung und ausblendbarem TV-Modus) im Cyber-Circuit-Design bereit (`1280x720` bei 16:9 bzw. `1024x768` bei 4:3). Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
+- **Integrierter Web-Streamer & neue Smartphone-Web-Fernsteuerung:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (`1280x720` bei 16:9 bzw. `1024x768` bei 4:3) eine **neu entwickelte, reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung für minimale Latenz) steuern – inklusive ein-/ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
 - **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen die SD-Karte.
 - **Native 4:3- & 16:9-Unterstützung:** Volle Unterstützung für klassische 4:3-Monitore (`1024x768`) sowie moderne 16:9-Widescreen-Displays (`1920x1080`), umschaltbar direkt über das Service-Menü oder die `settings.json`.
 
@@ -127,7 +127,7 @@ Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`
 4. **WLAN verbinden:** Nach dem Neustart kannst du den Automaten direkt im **Service-Menü per WPS-Knopfdruck oder über das WLAN-Hotspot-Setup (QR-Code)** mit deinem Router koppeln – alternativ hinterlegst du SSID und Passwort offline am PC in der Datei `settings.json` auf der Partition `bootfs`.
 
 > **🔒 Sicherheitskonzept des fertigen Images (Appliance-Modus):**  
-> Aus Sicherheitsgründen ist **SSH im fertigen Image dauerhaft gesperrt** und für den Systembenutzer **`visionpi2000` ist kein Login-Passwort hinterlegt**. Es gibt somit keine bekannten Standard-Passwörter und keine offenen Fernzugriffsports im Heimnetzwerk. Der Zugriff auf Einstellungen, WLAN-Kopplung, Hardware-Tests und **System-Updates erfolgt ausschließlich direkt am Automaten über das integrierte Service-Menü**.
+> Aus Sicherheitsgründen ist **SSH im fertigen Image dauerhaft gesperrt** und für den Systembenutzer **`visionpi2000` ist kein Login-Passwort hinterlegt**. Es existieren somit keine bekannten Standard-Passwörter und keine offenen Fernzugriffsports im Heimnetzwerk. Der Zugriff auf Einstellungen, WLAN-Kopplung, Hardware-Tests und **System-Updates erfolgt ausschließlich direkt am Automaten über das integrierte Service-Menü**.
 
 ---
 
@@ -176,15 +176,15 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 12/2026 – Web-Remote-Tuning, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
+### 12/2026 – Neue Smartphone-Web-Fernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
 
-- **Web-Streamer (`web_streamer.py` v1.1.14):**
-  - Schnellere Touch-/Tastenreaktion über `onpointerdown`, `TCP_NODELAY` sowie dynamische 5-Sekunden-Framerate-Priorisierung bei Nutzerinteraktion.
+- **Web-Streamer & neue Smartphone-Web-Fernsteuerung (`web_streamer.py` v1.1.14):**
+  - **Neu eingeführte Web-Fernbedienung:** Über die Weboberfläche (`http://<IP-des-Pi>:8080`) lässt sich der Automat jetzt direkt per Smartphone oder Tablet fernsteuern (alle 5 Gehäusetasten: Rot, Blau, Grau, Start, Spielerwechsel – inkl. ein-/ausblendbarem TV-Modus).
+  - **Minimale Reaktionszeit:** Direkte Touch-Auslösung über `onpointerdown`, `TCP_NODELAY` sowie dynamische 5-Sekunden-Framerate-Priorisierung bei Tastenbetätigung.
 - **Fruit Splasher (`game_fruit_splasher.py` v1.3.4):**
   - Behebt desynchronisierte 7-Segment-Anzeigen nach dem Spielsieg (Entfernung blockierender Sleeps) und optimiert Animationen durch Icon-Caching sowie Delta-Time-Steuerung.
 - **Service-Menü (`game_service.py` v1.3.5):**
   - **Neuer Menüpunkt „WLAN-Hotspot (Setup)“:** Startet temporär den Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (WLAN-Verbindung und Setup-Webseite auf Port `8081`), zweizeiligem Hinweistext und sauberem Zurücksetzen von `wlan0` in den Station-Modus (`managed` / `default`) sowie Bereinigung von `dnsmasq`- und AP-Resten beim Beenden, sodass anschließendes WPS ohne Neustart zuverlässig funktioniert.
-  - **Saubere Trennung von „WLAN & WPS“:** Entfernt den Web-Remote-QR-Code wieder aus dem „WLAN & WPS“-Screen, da das Hotspot-Setup einen eigenen Menüpunkt besitzt.
   - **Frischer Startzustand für WPS:** Räumt vor `wpa_supplicant` alte Sessions, AP-Reste und temporäre Dateien auf und setzt `wlan0` sauber zurück.
 - **GitHub-Actions Image-Workflow (`.github/workflows/build-pi-image.yml`):**
   - Saubere Branch-Übergabe (`stable` / `main`) an `Software_u_Setup.sh`, Branch-Kennzeichnung in Image-Dateiname und Release-Tag sowie neue Start-Eingaben für Release-Notizen (`changelog`) und Pre-Release-Status (`prerelease`).
