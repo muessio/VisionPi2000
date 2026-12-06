@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.16
+# Version: 1.3.5
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -10,10 +10,20 @@ import glob
 import subprocess
 import time
 import re
+import threading
+import http.server
+import socketserver
+import html as html_lib
+from urllib.parse import parse_qs
 
-VERSION = "1.2.16"
+try:
+    import qrcode
+except ImportError:
+    qrcode = None
+
+VERSION = "1.3.5"
 GAMES = ["Service-Menü"]
-OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
+OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
 DEFAULT_SETTINGS = {
     "format": "4:3", 
@@ -26,6 +36,36 @@ DEFAULT_SETTINGS = {
 }
 
 _frame_cache = {}
+
+
+def _build_qr_surface(url, target_size):
+    if qrcode is None or not url:
+        return None
+    try:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=1,
+            border=2
+        )
+        qr.add_data(url)
+        qr.make(fit=True)
+        matrix = qr.get_matrix()
+        n = len(matrix)
+        if n <= 0:
+            return None
+        cell = max(3, target_size // n)
+        real_size = cell * n
+        surf = pygame.Surface((real_size, real_size))
+        surf.fill((255, 255, 255))
+        for r_idx, row in enumerate(matrix):
+            y = r_idx * cell
+            for c_idx, val in enumerate(row):
+                if val:
+                    pygame.draw.rect(surf, (8, 16, 24), (c_idx * cell, y, cell, cell))
+        return surf
+    except Exception:
+        return None
 
 
 def find_image_file(preferred_names):
@@ -676,39 +716,31 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _run_sudo_logged("iw reg get | head -n 5", log_lines, timeout=5)
     _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
     _run_sudo_logged("nmcli -t -f DEVICE,TYPE,STATE dev", log_lines, timeout=5)
-    _run_sudo_logged("grep . /sys/module/brcmfmac/parameters/roamoff /sys/module/brcmfmac/parameters/feature_disable 2>/dev/null || true", log_lines, timeout=5)
 
     def _stop_supplicant_clean():
         _run_sudo_logged("wpa_cli -i wlan0 terminate || true", log_lines, timeout=5)
-        time.sleep(0.4)
+        time.sleep(0.3)
         _run_sudo_logged("if pgrep -x wpa_supplicant >/dev/null; then pkill -9 -x wpa_supplicant; fi", log_lines, timeout=5)
-        _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0", log_lines, timeout=5)
+        _run_sudo_logged("rm -rf /var/run/wpa_supplicant/wlan0 /var/run/wpa_supplicant/* 2>/dev/null || true", log_lines, timeout=5)
 
-    def _start_supplicant_clean(reload_driver=False):
+    def _prepare_fresh_boot_like_state():
+        """Stellt beim WPS-Start gezielt einen sauberen Startzustand (ohne alte wpa/NM/AP-Reste) her."""
         _stop_supplicant_clean()
-        if reload_driver:
-            _draw_wps_screen("WLAN-Treiber wird frisch initialisiert...", "Behebe Treiber-Hänger (status_code=16) für 2,4-GHz-WPS...")
-            _run_sudo_logged("modprobe -r brcmfmac_wcc brcmfmac_cyw brcmfmac 2>/dev/null || modprobe -r brcmfmac || true", log_lines, timeout=10)
-            time.sleep(1.0)
-            _run_sudo_logged("modprobe brcmfmac roamoff=1 || modprobe brcmfmac", log_lines, timeout=10)
-            _run_sudo_logged("grep . /sys/module/brcmfmac/parameters/roamoff 2>/dev/null || true", log_lines, timeout=5)
-            # Warten, bis wlan0 im Kernel wieder angelegt wurde (max. 6s)
-            for _ in range(12):
-                if os.path.exists("/sys/class/net/wlan0"):
-                    break
-                time.sleep(0.5)
-
+        _run_sudo_logged(f"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
+        _run_sudo_logged("systemctl stop NetworkManager || true", log_lines, timeout=10)
+        _run_sudo_logged("systemctl stop wpa_supplicant || true", log_lines, timeout=10)
+        _run_sudo_logged("rm -f /tmp/wps_temp.conf /tmp/wpa_wps_debug.log", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 down || true", log_lines, timeout=5)
         time.sleep(0.4)
-        _run_sudo_logged("rfkill unblock wifi", log_lines, timeout=5)
-        _run_sudo_logged("ip link set wlan0 mode default || true", log_lines, timeout=5)
-        _run_sudo_logged("ip link set wlan0 up", log_lines, timeout=5)
+        _run_sudo_logged("rfkill unblock wifi || true", log_lines, timeout=5)
+        _run_sudo_logged("iw reg set DE || true", log_lines, timeout=5)
+        _run_sudo_logged("iw dev wlan0 set type managed || ip link set wlan0 mode default || true", log_lines, timeout=5)
+        _run_sudo_logged("ip link set wlan0 up || true", log_lines, timeout=5)
         _run_sudo_logged("iw dev wlan0 set power_save off || true", log_lines, timeout=5)
-        time.sleep(1.2)
+        time.sleep(1.0)
         _run_sudo_logged("ip link show wlan0", log_lines, timeout=5)
 
         _write_temp_wpa_conf()
-        _run_sudo_logged(f"rm -f {wpa_dbg}", log_lines, timeout=5)
         _run_sudo_logged(f"wpa_supplicant -B -D nl80211 -i wlan0 -c {tmp_wpa} -d -t -f {wpa_dbg}", log_lines, timeout=10)
 
         ready = False
@@ -718,13 +750,10 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
                 ready = True
                 break
             time.sleep(0.5)
-        log_lines.append(f"wpa_supplicant Socket bereit: {ready} (reload_driver={reload_driver})")
+        log_lines.append(f"wpa_supplicant Socket bereit (frischer Startzustand): {ready}")
         return ready
 
-    # NetworkManager & System-wpa_supplicant sauber stoppen
-    _run_sudo_logged("systemctl stop NetworkManager", log_lines)
-    _run_sudo_logged("systemctl stop wpa_supplicant", log_lines)
-    _start_supplicant_clean(reload_driver=False)
+    _prepare_fresh_boot_like_state()
 
     wps_ok = False
     ssid_found = ""
@@ -864,27 +893,21 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             if saw_ignore:
                 _run_sudo_logged("wpa_cli -i wlan0 bssid_ignore clear || wpa_cli -i wlan0 blacklist clear || true", log_lines, timeout=5)
 
-            # Broadcom-Treiber-Hänger (status_code=16 auf 2,4 GHz): einmalig sauber Modul mit Offload-Fix neu laden
-            if status16_count >= 2 and not driver_reloaded and remaining >= 15:
-                log_lines.append(f"[{time.strftime('%H:%M:%S')}] brcmfmac status_code=16 ({status16_count}x) auf 2,4 GHz erkannt -> lade brcmfmac-Treiber mit roamoff=1 feature_disable=0x82000 neu")
+            # Fix für status_code=16 bei WPA2/SAE-[WPS-PBC]-APs ohne Modul-Neuladen:
+            # Disconnect + Blacklist/Ignore-Clear + frisches wps_pbc ohne BSSID-Korsett, damit der AP
+            # die WPS-Assoziation sauber annehmen kann.
+            if status16_count >= 2 and not driver_reloaded and remaining >= 8:
+                log_lines.append(
+                    f"[{time.strftime('%H:%M:%S')}] status_code=16 ({status16_count}x) auf {target_bssid} ({target_freq} MHz) -> Reset WPS-PBC ohne Modul-Reload"
+                )
                 driver_reloaded = True
                 status16_count = 0
-                _start_supplicant_clean(reload_driver=True)
-                dbg_offset = 0
-                phase = "SEARCHING"
-                last_scan_at = 0.0
-                last_wpa_state = ""
-                continue
-
-            # Falls Standard-wps_pbc trotz Treiber-Reload weiter status_code=16 liefert:
-            # einmalig gezielt auf die 2,4-GHz-BSSID umschalten
-            if status16_count >= 2 and driver_reloaded and not pbc_any_fallback and target_bssid and remaining >= 10:
-                log_lines.append(f"[{time.strftime('%H:%M:%S')}] status_code=16 trotz Treiber-Reload -> Fallback auf gezieltes wps_pbc {target_bssid}")
-                pbc_any_fallback = True
-                status16_count = 0
                 _run_sudo_logged("wpa_cli -i wlan0 wps_cancel || true", log_lines, timeout=5)
+                _run_sudo_logged("wpa_cli -i wlan0 disconnect || true", log_lines, timeout=5)
                 _run_sudo_logged("wpa_cli -i wlan0 bssid_ignore clear || wpa_cli -i wlan0 blacklist clear || true", log_lines, timeout=5)
-                _run_sudo_logged(f"wpa_cli -i wlan0 wps_pbc {target_bssid}", log_lines, timeout=5)
+                _trigger_24g_scan(log_lines)
+                time.sleep(0.8)
+                _run_sudo_logged("wpa_cli -i wlan0 wps_pbc", log_lines, timeout=5)
                 pbc_started_at = time.time()
                 try:
                     dbg_cur = subprocess.run(["sudo", "cat", wpa_dbg], capture_output=True, text=True, timeout=3)
@@ -1040,6 +1063,472 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _write_wps_log(log_lines, "wps_log.txt")
     _write_wps_log(log_lines, "wps_fail_log.txt")
     return False
+
+
+HOTSPOT_SSID = "VisionPi2000-Setup"
+HOTSPOT_PASS = "dart2000"
+HOTSPOT_CON = "VisionPi-Hotspot"
+HOTSPOT_PORT = 8081
+HOTSPOT_TIMEOUT = 300
+
+
+def _escape_wifi_qr(val):
+    """Maskiert Sonderzeichen für Standard-WLAN-QR-Codes (WIFI:T:WPA;S:...;P:...;;)."""
+    s = str(val or "")
+    for ch in ("\\", ";", ",", ":", '"'):
+        s = s.replace(ch, "\\" + ch)
+    return s
+
+
+def _scan_wifi_networks():
+    """Scannt sichtbare WLANs vor dem Start des AP-Modus (brcmfmac scannt im AP-Modus unzuverlässig)."""
+    networks = {}
+    try:
+        subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes"],
+            capture_output=True, text=True, timeout=12
+        )
+        for line in (res.stdout or "").splitlines():
+            if not line.strip():
+                continue
+            parts = line.rsplit(":", 2)
+            if len(parts) != 3:
+                continue
+            ssid = parts[0].replace("\\:", ":").strip()
+            if not ssid or ssid == HOTSPOT_SSID:
+                continue
+            try:
+                sig = int(parts[1].strip())
+            except ValueError:
+                sig = 0
+            sec = parts[2].strip()
+            if ssid not in networks or sig > networks[ssid]["signal"]:
+                networks[ssid] = {"ssid": ssid, "signal": sig, "security": sec}
+    except Exception:
+        pass
+    return sorted(networks.values(), key=lambda x: x["signal"], reverse=True)
+
+
+def _connect_wifi_credentials(ssid, password):
+    """Speichert SSID & Passwort in settings.json und verbindet NetworkManager (frei für 2,4 & 5 GHz)."""
+    ssid = str(ssid or "").strip()
+    password = str(password or "").strip()
+    if not ssid:
+        return False
+
+    settings = load_settings()
+    settings["wifi_ssid"] = ssid
+    settings["wifi_password"] = password
+    save_settings(settings)
+
+    subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    subprocess.run(["sudo", "nmcli", "connection", "delete", "VisionPi-Setup"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    add_cmd = [
+        "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
+        "con-name", "VisionPi-Setup", "ssid", ssid,
+        "autoconnect", "yes"
+    ]
+    if password:
+        add_cmd += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password]
+
+    subprocess.run(add_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    up_res = subprocess.run(["sudo", "nmcli", "connection", "up", "VisionPi-Setup"], capture_output=True, text=True, timeout=20)
+
+    if up_res.returncode != 0:
+        subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+        time.sleep(2)
+        conn_cmd = ["sudo", "nmcli", "device", "wifi", "connect", ssid]
+        if password:
+            conn_cmd += ["password", password]
+        subprocess.run(conn_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+
+    for _ in range(10):
+        if "Verbunden" in get_wifi_status():
+            return True
+        time.sleep(1)
+    return "Verbunden" in get_wifi_status()
+
+
+def _build_hotspot_html(networks, error_msg=""):
+    options_html = ['<option value="">-- WLAN aus Liste wählen --</option>']
+    for net in networks:
+        s_esc = html_lib.escape(net["ssid"], quote=True)
+        lock = "🔒 " if (net["security"] and net["security"] != "--") else "🔓 "
+        options_html.append(f'<option value="{s_esc}">{lock}{s_esc} ({net["signal"]} %)</option>')
+
+    err_block = f'<div class="err">{html_lib.escape(error_msg)}</div>' if error_msg else ""
+
+    return f"""<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>VisionPi2000 • WLAN-Setup</title>
+<style>
+* {{ box-sizing: border-box; }}
+body {{
+    margin: 0; padding: 18px 14px 28px 14px;
+    background: #06111c; color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+}}
+.card {{
+    width: 100%; max-width: 460px;
+    background: #0a1b2c; border: 2px solid #00ff9d; border-radius: 14px;
+    padding: 20px 18px; box-shadow: 0 0 24px rgba(0, 255, 157, 0.22);
+}}
+h1 {{
+    margin: 0 0 6px 0; text-align: center; font-size: 1.35rem; color: #ffe066; letter-spacing: 0.8px;
+}}
+.sub {{
+    text-align: center; font-size: 0.85rem; color: #00d8ff; margin-bottom: 18px;
+}}
+label {{
+    display: block; font-size: 0.82rem; font-weight: 700; color: #c7e4f2;
+    margin: 12px 0 6px 0;
+}}
+select, input {{
+    width: 100%; padding: 12px 12px; border-radius: 9px;
+    border: 1px solid #2b647d; background: #050d16; color: #ffffff;
+    font-size: 1rem; outline: none;
+}}
+select:focus, input:focus {{ border-color: #00ff9d; }}
+.pw-row {{ display: flex; gap: 8px; }}
+.pw-btn {{
+    padding: 0 14px; border-radius: 9px; border: 1px solid #2b647d;
+    background: #0e2840; color: #00d8ff; font-weight: 700; cursor: pointer;
+    white-space: nowrap;
+}}
+.submit-btn {{
+    width: 100%; margin-top: 20px; padding: 14px; border: none; border-radius: 10px;
+    background: linear-gradient(180deg, #00d884 0%, #008a52 100%);
+    color: #04121c; font-size: 1.02rem; font-weight: 900; letter-spacing: 0.5px;
+    cursor: pointer;
+}}
+.submit-btn:active {{ transform: scale(0.98); }}
+.err {{
+    background: rgba(255, 56, 76, 0.18); border: 1px solid #ff384c; color: #ff9aa4;
+    padding: 10px; border-radius: 8px; font-size: 0.85rem; margin-bottom: 12px;
+}}
+.hint {{
+    margin-top: 14px; font-size: 0.76rem; color: #8fb1c4; text-align: center; line-height: 1.4;
+}}
+</style>
+</head>
+<body>
+<div class="card">
+    <h1>VisionPi2000 WLAN-Setup</h1>
+    <div class="sub">Heim-WLAN auswählen und Zugangsdaten speichern</div>
+    {err_block}
+    <form method="POST" action="/save">
+        <label for="net_select">Gefundene WLAN-Netzwerke ({len(networks)})</label>
+        <select id="net_select" onchange="if(this.value) document.getElementById('ssid').value = this.value;">
+            {''.join(options_html)}
+        </select>
+
+        <label for="ssid">WLAN-Name (SSID)</label>
+        <input id="ssid" name="ssid" type="text" required autocomplete="off" placeholder="WLAN-Name eingeben oder oben wählen">
+
+        <label for="password">WLAN-Passwort (leer lassen bei offenem WLAN)</label>
+        <div class="pw-row">
+            <input id="password" name="password" type="password" autocomplete="off" placeholder="WLAN-Passwort">
+            <button type="button" class="pw-btn" onclick="var p=document.getElementById('password'); p.type=p.type==='password'?'text':'password'; this.textContent=p.type==='password'?'Zeigen':'Verbergen';">Zeigen</button>
+        </div>
+
+        <button type="submit" class="submit-btn">WLAN speichern &amp; verbinden</button>
+    </form>
+    <div class="hint">
+        Nach dem Speichern wird der Setup-Hotspot automatisch beendet und der Automat verbindet sich mit deinem Router (2,4 &amp; 5 GHz).
+    </div>
+</div>
+</body>
+</html>"""
+
+
+class _ThreadedHotspotServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def _start_hotspot_ap():
+    """Startet den temporären 2,4-GHz-Hotspot per NetworkManager und liefert (ok, ap_ip, err_txt)."""
+    subprocess.run(["sudo", "rfkill", "unblock", "wifi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    r_add = subprocess.run([
+        "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
+        "con-name", HOTSPOT_CON, "autoconnect", "no", "ssid", HOTSPOT_SSID,
+        "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
+        "ipv4.method", "shared", "ipv4.addresses", "10.42.0.1/24",
+        "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", HOTSPOT_PASS
+    ], capture_output=True, text=True, timeout=10)
+
+    r_up = subprocess.run(["sudo", "nmcli", "connection", "up", HOTSPOT_CON], capture_output=True, text=True, timeout=15)
+
+    if r_add.returncode != 0 or r_up.returncode != 0:
+        subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        r_fb = subprocess.run([
+            "sudo", "nmcli", "device", "wifi", "hotspot",
+            "ifname", "wlan0", "con-name", HOTSPOT_CON,
+            "ssid", HOTSPOT_SSID, "password", HOTSPOT_PASS
+        ], capture_output=True, text=True, timeout=15)
+        if r_fb.returncode != 0:
+            err = (r_fb.stderr or r_up.stderr or r_add.stderr or "Unbekannter NetworkManager-Fehler").strip()
+            return False, "", err[:120]
+
+    ap_ip = "10.42.0.1"
+    for _ in range(8):
+        ip_cur = _get_iface_ip("wlan0")
+        if ip_cur and ip_cur != "Keine IP":
+            ap_ip = ip_cur
+            break
+        time.sleep(0.5)
+
+    return True, ap_ip, ""
+
+
+def _stop_hotspot_ap(reconnect_saved=False):
+    """Beendet den temporären Hotspot sauber, räumt AP-Prozesse/Regeln weg und setzt wlan0 in den Station-Modus zurück."""
+    subprocess.run(["sudo", "nmcli", "connection", "down", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+    subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+    run_sudo("pkill -f 'dnsmasq.*10\.42\.0' || true")
+    run_sudo("ip link set wlan0 down || true; iw dev wlan0 set type managed || ip link set wlan0 mode default || true; ip link set wlan0 up || true")
+    time.sleep(0.8)
+    if reconnect_saved:
+        saved = load_settings().get("wifi_ssid", "").strip()
+        if saved:
+            subprocess.run(["sudo", "nmcli", "connection", "up", "VisionPi-Setup"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
+
+
+def do_hotspot_setup(screen, bg_img, header_img, role_font, font, sub_font, small_font, sw, sh, ser, clock):
+    """Temporärer WLAN-Hotspot-Modus mit QR-Codes & lokaler Setup-Webseite auf Port 8081."""
+    GOLD = (255, 205, 45)
+    NEON_GREEN = (0, 255, 157)
+    NEON_CYAN = (0, 216, 255)
+    NEON_RED = (255, 56, 76)
+    WHITE = (255, 255, 255)
+
+    def _draw_status(line1, line2, color1=GOLD):
+        box_x, box_y, box_w, box_h = render_cyber_shell(
+            screen, bg_img, header_img, role_font, "SERVICE-MODUS  •  WLAN-HOTSPOT SETUP"
+        )
+        m1 = font.render(line1, True, color1)
+        m2 = sub_font.render(line2, True, NEON_CYAN)
+        screen.blit(m1, ((sw - m1.get_width()) // 2, box_y + int(box_h * 0.38)))
+        screen.blit(m2, ((sw - m2.get_width()) // 2, box_y + int(box_h * 0.50)))
+        pygame.display.flip()
+        pygame.event.pump()
+
+    _draw_status("Scanne verfügbare WLAN-Netzwerke...", "Bitte kurz warten (ca. 3–5 Sekunden)...")
+    scanned_networks = _scan_wifi_networks()
+
+    _draw_status("Starte temporären WLAN-Hotspot...", f"Netzwerk: {HOTSPOT_SSID} (2,4 GHz)")
+    ap_ok, ap_ip, ap_err = _start_hotspot_ap()
+    if not ap_ok:
+        _draw_status("Hotspot konnte nicht gestartet werden!", ap_err or "Prüfe dnsmasq-base / NetworkManager", color1=NEON_RED)
+        time.sleep(3.5)
+        _stop_hotspot_ap(reconnect_saved=True)
+        return False, "Hotspot-Start fehlgeschlagen"
+
+    creds = {"ssid": None, "password": ""}
+    creds_event = threading.Event()
+    setup_url = f"http://{ap_ip}:{HOTSPOT_PORT}"
+
+    class _HotspotHandler(http.server.BaseHTTPRequestHandler):
+        timeout = 5.0
+
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            try:
+                body = _build_hotspot_html(scanned_networks).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception:
+                pass
+
+        def do_POST(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                raw = self.rfile.read(min(length, 4096)).decode("utf-8", "ignore")
+                form = parse_qs(raw, keep_blank_values=True)
+                ssid_in = (form.get("ssid", [""])[0]).strip()
+                pw_in = (form.get("password", [""])[0]).strip()
+
+                if not ssid_in:
+                    body = _build_hotspot_html(scanned_networks, "Bitte einen WLAN-Namen (SSID) angeben.").encode("utf-8")
+                    self.send_response(400)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
+                creds["ssid"] = ssid_in
+                creds["password"] = pw_in
+                creds_event.set()
+
+                ok_html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gespeichert</title>
+<style>body{{background:#06111c;color:#fff;font-family:Arial,sans-serif;text-align:center;padding:40px 16px;}}
+.box{{max-width:420px;margin:0 auto;background:#0a1b2c;border:2px solid #00ff9d;border-radius:14px;padding:24px;}}
+h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></head>
+<body><div class="box"><h2>Daten empfangen!</h2>
+<p>Der Automat beendet jetzt den Hotspot und verbindet sich mit:<br><strong>{html_lib.escape(ssid_in)}</strong></p>
+<p>Du kannst dieses Fenster schließen.</p></div></body></html>""".encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(ok_html)))
+                self.end_headers()
+                self.wfile.write(ok_html)
+            except Exception:
+                pass
+
+    httpd = None
+    try:
+        httpd = _ThreadedHotspotServer(("0.0.0.0", HOTSPOT_PORT), _HotspotHandler)
+        srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        srv_thread.start()
+    except Exception as e:
+        _draw_status("Setup-Webserver konnte nicht starten!", str(e)[:90], color1=NEON_RED)
+        time.sleep(3.0)
+        _stop_hotspot_ap(reconnect_saved=True)
+        return False, "Setup-Webserver Fehler"
+
+    wifi_qr_payload = f"WIFI:T:WPA;S:{_escape_wifi_qr(HOTSPOT_SSID)};P:{_escape_wifi_qr(HOTSPOT_PASS)};;"
+    qr_size = int(min(sw * 0.21, sh * 0.27))
+    qr_wifi_surf = _build_qr_surface(wifi_qr_payload, qr_size)
+    qr_url_surf = _build_qr_surface(setup_url, qr_size)
+
+    if ser:
+        try:
+            ser.reset_input_buffer()
+        except Exception:
+            pass
+
+    start_t = time.time()
+    cancelled = False
+    try:
+        while not creds_event.is_set():
+            elapsed = time.time() - start_t
+            remaining = max(0, HOTSPOT_TIMEOUT - int(elapsed))
+            if remaining <= 0:
+                cancelled = True
+                break
+
+            box_x, box_y, box_w, box_h = render_cyber_shell(
+                screen, bg_img, header_img, role_font, "SERVICE-MODUS  •  WLAN-HOTSPOT SETUP"
+            )
+
+            col_gap = int(box_w * 0.04)
+            col_w = int((box_w * 0.88 - col_gap) // 2)
+            col_h = int(box_h * 0.68)
+            col_y = box_y + int(box_h * 0.155)
+            left_x = box_x + (box_w - (2 * col_w + col_gap)) // 2
+            right_x = left_x + col_w + col_gap
+
+            # Karte Links: Schritt 1 - Mit Hotspot verbinden
+            pygame.draw.rect(screen, (10, 26, 40), (left_x, col_y, col_w, col_h), border_radius=10)
+            pygame.draw.rect(screen, NEON_GREEN, (left_x, col_y, col_w, col_h), width=2, border_radius=10)
+            l_title = sub_font.render("1. MIT HOTSPOT VERBINDEN", True, GOLD)
+            screen.blit(l_title, (left_x + (col_w - l_title.get_width()) // 2, col_y + int(col_h * 0.05)))
+            if qr_wifi_surf is not None:
+                qw, qh = qr_wifi_surf.get_size()
+                qx = left_x + (col_w - qw) // 2
+                qy = col_y + int(col_h * 0.17)
+                pygame.draw.rect(screen, NEON_GREEN, (qx - 3, qy - 3, qw + 6, qh + 6), 2, border_radius=5)
+                screen.blit(qr_wifi_surf, (qx, qy))
+            l_ssid = small_font.render(f"WLAN: {HOTSPOT_SSID}", True, WHITE)
+            l_pass = small_font.render(f"Passwort: {HOTSPOT_PASS}", True, NEON_CYAN)
+            screen.blit(l_ssid, (left_x + (col_w - l_ssid.get_width()) // 2, col_y + int(col_h * 0.77)))
+            screen.blit(l_pass, (left_x + (col_w - l_pass.get_width()) // 2, col_y + int(col_h * 0.87)))
+
+            # Karte Rechts: Schritt 2 - Browser öffnen & WLAN eingeben
+            pygame.draw.rect(screen, (10, 26, 40), (right_x, col_y, col_w, col_h), border_radius=10)
+            pygame.draw.rect(screen, NEON_CYAN, (right_x, col_y, col_w, col_h), width=2, border_radius=10)
+            r_title = sub_font.render("2. SETUP-SEITE ÖFFNEN", True, GOLD)
+            screen.blit(r_title, (right_x + (col_w - r_title.get_width()) // 2, col_y + int(col_h * 0.05)))
+            if qr_url_surf is not None:
+                qw, qh = qr_url_surf.get_size()
+                qx = right_x + (col_w - qw) // 2
+                qy = col_y + int(col_h * 0.17)
+                pygame.draw.rect(screen, NEON_CYAN, (qx - 3, qy - 3, qw + 6, qh + 6), 2, border_radius=5)
+                screen.blit(qr_url_surf, (qx, qy))
+            r_url = small_font.render(setup_url, True, NEON_GREEN)
+            r_info1 = small_font.render("Nach der WLAN-Verbindung diesen Code scannen.", True, WHITE)
+            r_info2 = small_font.render("Bei Problemen die mobilen Daten zeitweise deaktivieren.", True, WHITE)
+            max_r_w = col_w - 20
+            if r_info1.get_width() > max_r_w:
+                r_info1 = pygame.transform.smoothscale(r_info1, (max_r_w, max(10, int(r_info1.get_height() * (max_r_w / float(r_info1.get_width()))))))
+            if r_info2.get_width() > max_r_w:
+                r_info2 = pygame.transform.smoothscale(r_info2, (max_r_w, max(10, int(r_info2.get_height() * (max_r_w / float(r_info2.get_width()))))))
+            screen.blit(r_url, (right_x + (col_w - r_url.get_width()) // 2, col_y + int(col_h * 0.74)))
+            screen.blit(r_info1, (right_x + (col_w - r_info1.get_width()) // 2, col_y + int(col_h * 0.83)))
+            screen.blit(r_info2, (right_x + (col_w - r_info2.get_width()) // 2, col_y + int(col_h * 0.90)))
+
+            mins, secs = divmod(remaining, 60)
+            h_surf = small_font.render(
+                f"Hotspot aktiv ({mins:02d}:{secs:02d})   |   SPIELERWECHSEL / ESC: Abbrechen & zurück",
+                True, GOLD
+            )
+            screen.blit(h_surf, ((sw - h_surf.get_width()) // 2, box_y + box_h - int(box_h * 0.075)))
+
+            pygame.display.flip()
+            clock.tick(20)
+
+            for ev in pygame.event.get():
+                if ev.type == pygame.QUIT:
+                    cancelled = True
+                    break
+                if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_ESCAPE, pygame.K_p):
+                    cancelled = True
+                    break
+            if cancelled:
+                break
+
+            if ser and getattr(ser, "in_waiting", 0) > 0:
+                try:
+                    line = ser.readline().decode("utf-8", "ignore").strip()
+                    if line in ("BTN:PLAYER", "BTN:COMBO"):
+                        cancelled = True
+                        break
+                except Exception:
+                    pass
+    finally:
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+                httpd.server_close()
+            except Exception:
+                pass
+
+    if creds_event.is_set() and creds["ssid"]:
+        time.sleep(0.8)
+        _draw_status(
+            f"Verbinde mit '{creds['ssid']}'...",
+            "Beende Hotspot, speichere Zugangsdaten und aktiviere 2,4 & 5 GHz...",
+            color1=NEON_GREEN
+        )
+        _stop_hotspot_ap(reconnect_saved=False)
+        ok = _connect_wifi_credentials(creds["ssid"], creds["password"])
+        if ok:
+            return True, f"Verbunden mit {creds['ssid']}"
+        return False, f"Gespeichert, aber Verbindung zu '{creds['ssid']}' fehlgeschlagen"
+
+    _draw_status("Hotspot wird beendet...", "Stelle vorherige Netzwerkverbindung wieder her...")
+    _stop_hotspot_ap(reconnect_saved=True)
+    return False, "Hotspot-Setup abgebrochen"
+
 
 def do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, branch):
     GOLD = (255, 205, 45)
@@ -1385,6 +1874,34 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
 
             pygame.display.flip()
             clock.tick(30)
+
+    elif option_name == "WLAN-Hotspot (Setup)":
+        if display:
+            try: display.clear_all()
+            except Exception: pass
+        if ser:
+            try:
+                ser.write(b"LAMP:START:0\n")
+                ser.write(b"LAMP:PLAYER:1\n")
+                ser.flush()
+            except Exception:
+                pass
+
+        hs_ok, hs_msg = do_hotspot_setup(
+            screen, bg_img, header_img, role_font,
+            font, sub_font, small_font, sw, sh, ser, clock
+        )
+        net_after = get_network_details()
+        box_x, box_y, box_w, box_h = render_cyber_shell(
+            screen, bg_img, header_img, role_font, "SERVICE-MENÜ  •  WLAN-HOTSPOT ERGEBNIS"
+        )
+        res_col = NEON_GREEN if hs_ok else GOLD
+        m1 = font.render(hs_msg, True, res_col)
+        m2 = sub_font.render(net_after["headline"], True, NEON_CYAN if net_after["connected"] else WHITE)
+        screen.blit(m1, ((sw - m1.get_width()) // 2, box_y + int(box_h * 0.38)))
+        screen.blit(m2, ((sw - m2.get_width()) // 2, box_y + int(box_h * 0.50)))
+        pygame.display.flip()
+        time.sleep(2.5)
 
     else:
         last_hit = "Warte auf Eingabe..."

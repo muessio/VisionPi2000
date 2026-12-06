@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.20-stable
+# Version: 1.1.23-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.20-stable"
+VERSION = "1.1.23-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -76,7 +76,6 @@ def draw_cyber_frame_colored(surface, x, y, w, h, bg_color, cut=18):
             (r - cut, b), (cut, b), (1, b - cut), (1, cut)
         ]
         
-        # Hintergrundfarbe mit leichter Transparenz (210 von 255) einfüllen, damit das Design erhalten bleibt
         col_with_alpha = (bg_color[0], bg_color[1], bg_color[2], 210)
         pygame.draw.polygon(panel_surf, col_with_alpha, pts_local)
 
@@ -233,7 +232,6 @@ def ensure_wifi_connection(settings):
         if _get_active_wifi_ssid() == ssid:
             return
 
-        # Kurz warten, falls openbox/autostart beim Booten gerade schon VisionPi-Setup verbindet
         time.sleep(4)
         current_ssid = _get_active_wifi_ssid()
         if current_ssid == ssid:
@@ -508,12 +506,31 @@ def init_serial():
     return None
 
 class StuckSerialProxy:
-    """Fängt STUCK:-Meldungen zentral für Hauptmenü und alle Spielmodule ab."""
+    """Fängt STUCK:-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten in Hauptmenü & alle Spielmodule ein."""
     def __init__(self, ser, display):
         self._ser = ser
         self._display = display
 
+    @property
+    def in_waiting(self):
+        if web_streamer and hasattr(web_streamer, "has_remote_buttons") and web_streamer.has_remote_buttons():
+            return 1
+        if self._ser is not None:
+            try:
+                return self._ser.in_waiting
+            except Exception:
+                return 0
+        return 0
+
     def readline(self, *args, **kwargs):
+        if web_streamer and hasattr(web_streamer, "pop_remote_button"):
+            btn = web_streamer.pop_remote_button()
+            if btn:
+                return (btn + "\n").encode("utf-8")
+
+        if self._ser is None:
+            return b""
+
         raw = self._ser.readline(*args, **kwargs)
         if raw:
             try:
@@ -530,14 +547,30 @@ class StuckSerialProxy:
                 pass
         return raw
 
+    def write(self, data):
+        if self._ser is not None:
+            return self._ser.write(data)
+        return 0
+
+    def flush(self):
+        if self._ser is not None:
+            self._ser.flush()
+
+    def reset_input_buffer(self):
+        if web_streamer and hasattr(web_streamer, "clear_remote_buttons"):
+            web_streamer.clear_remote_buttons()
+        if self._ser is not None:
+            self._ser.reset_input_buffer()
+
     def __getattr__(self, name):
-        return getattr(self._ser, name)
+        if self._ser is not None:
+            return getattr(self._ser, name)
+        raise AttributeError(name)
 
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
     GOLD_ACCENT = (255, 205, 45)
     
-    # Hier wird nun die übergebene Farbe (Rot, Blau, Grau) als dezenter Hintergrund-Ton eingesetzt
     draw_cyber_frame_colored(screen, x, y, w, h, color, cut=18)
     
     t_surf = title_font.render(title, True, GOLD_ACCENT)
@@ -560,7 +593,6 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     visible_count = min(total_items, max_visible)
     safe_sel = sel_idx % total_items
 
-    # Rollierende Darstellung: Der gewählte Eintrag steht immer ganz oben (Position 0)
     y_off = y + top_padding
     for i in range(visible_count):
         item = items[(safe_sel + i) % total_items]
@@ -570,7 +602,6 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
 
-    # Dezenter Hinweis-Pfeil unten, wenn mehr Einträge existieren als in die Box passen
     if total_items > max_visible:
         cx = x + w // 2
         dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
@@ -581,7 +612,6 @@ def main():
     pygame.init(); pygame.mixer.init()
     pygame.mouse.set_visible(False)
 
-    # Globale Cache-Hooks für Schriften und Sounds aktivieren
     _orig_sound = pygame.mixer.Sound
     pygame.font.SysFont = _cached_sysfont
     pygame.mixer.Sound = _cached_sound
@@ -615,7 +645,6 @@ def main():
             orig_flip()
         pygame.display.flip = hooked_flip
 
-    # Startbild SOFORT auf den Bildschirm bringen, damit das Laden dahinter unsichtbar passiert
     splash_start = pygame.time.get_ticks()
     start_candidates = ["Start_16_9.jpg", "start_16_9.jpg", "Start_16_9.JPG", "Start16_9.jpg"] if is_16_9 else ["Start.jpg", "start.jpg", "Start.JPG"]
     start_file = find_image_file(start_candidates)
@@ -628,10 +657,9 @@ def main():
         except Exception:
             pass
     
-    ser = init_serial()
-    display = LoewenDisplay(ser)
-    if ser:
-        ser = StuckSerialProxy(ser, display)
+    raw_ser = init_serial()
+    display = LoewenDisplay(raw_ser)
+    ser = StuckSerialProxy(raw_ser, display)
     display.set_light(True)      
     display.clear_all()
 
@@ -650,7 +678,6 @@ def main():
         except Exception:
             pass
 
-    # Alle Spiel-Assets (Hintergrund, Sounds, Avatare, Fonts) während des Startbilds vorladen
     preload_all_game_assets(TARGET_WIDTH, TARGET_HEIGHT, is_16_9, raw_scaled_bg)
 
     sound_click = pygame.mixer.Sound("sounds/click.wav") if os.path.exists("sounds/click.wav") else None
@@ -704,7 +731,6 @@ def main():
         elif m:
             print(f"Warnung: Modul {m.__name__} übersprungen (GAMES oder OPTIONS fehlt)")
 
-    # Standard-Modi ohne Team für alle Nicht-X01 Spiele (wie Cricket etc.)
     standard_modes_no_team = [
         "Normales Spiel",
         "Bullseye-Berry (Stufe 1)",
@@ -714,7 +740,6 @@ def main():
         "Online: Gast (Beitreten)"
     ]
 
-    # Modi mit Team exklusiv für X01 Spiele (301, 501, 701)
     standard_modes_with_team = [
         "Normales Spiel",
         "Bullseye-Berry (Stufe 1)",
@@ -765,7 +790,6 @@ def main():
         g_list = [g["name"] for g in game_registry]
         current_game_name = g_list[sel_game] if g_list else ""
         
-        # Exakte Zuweisung der Modi je nach Spieltyp
         if current_game_name == "Service-Menü":
             c_opts = game_service.OPTIONS if game_service else ["Einstellungen"]
             modes = ["Konfiguration & Tests"]
@@ -969,7 +993,6 @@ def main():
         
         sy = int(TARGET_HEIGHT * 0.38)  
         
-        # Hier werden die klassischen Farben (Rot, Blau, Grau) als dezent getönter Hintergrund in die Spalten übergeben
         draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
         draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
         draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)

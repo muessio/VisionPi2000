@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.1.7
-# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect & Keep-Alive für Online-Lobbies)
+# Version: 1.1.14
+# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Keep-Alive & Dynamische Web-Remote-Priorität)
 
 import http.server
 import socketserver
@@ -9,12 +9,16 @@ import threading
 import time
 import io
 import os
+from collections import deque
+from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.7"
+VERSION = "1.1.14"
 PORT = 8080
 
-FRAME_INTERVAL = 0.09
+FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
+FRAME_INTERVAL_REMOTE = 0.16   # ~6 FPS für 5 Sekunden nach einem Remote-Tastendruck
+REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
 
 latest_jpeg = None
@@ -29,8 +33,44 @@ _read_surface = None
 _raw_event = threading.Event()
 _raw_lock = threading.Lock()
 _last_capture_time = 0.0
+_last_remote_press_time = 0.0
+_force_next_frame = False
 
 _cached_header_bytes = None
+
+# Virtuelle Tasten-Queue für die Web-Fernbedienung (100% Thread-sicher)
+VALID_REMOTE_BUTTONS = {"RED", "BLUE", "GREY", "START", "PLAYER", "COMBO"}
+_remote_btn_queue = deque(maxlen=16)
+_remote_btn_lock = threading.Lock()
+
+
+def push_remote_button(key_name):
+    global _last_remote_press_time, _force_next_frame
+    k = str(key_name or "").strip().upper()
+    if k not in VALID_REMOTE_BUTTONS:
+        return False
+    with _remote_btn_lock:
+        _remote_btn_queue.append(f"BTN:{k}")
+    _last_remote_press_time = time.time()
+    _force_next_frame = True
+    return True
+
+
+def has_remote_buttons():
+    with _remote_btn_lock:
+        return len(_remote_btn_queue) > 0
+
+
+def pop_remote_button():
+    with _remote_btn_lock:
+        if _remote_btn_queue:
+            return _remote_btn_queue.popleft()
+    return None
+
+
+def clear_remote_buttons():
+    with _remote_btn_lock:
+        _remote_btn_queue.clear()
 
 
 def get_header_bytes():
@@ -57,14 +97,14 @@ def get_header_bytes():
 
 
 def _encoder_worker():
-    """Hintergrund-Thread mit Keep-Alive: Verhindert Einfrieren bei Netzwerk-Ladezeiten (Lobby-Host)."""
+    """Hintergrund-Thread mit Keep-Alive und optimierter Stream-Auflösung gegen WLAN-Bufferbloat."""
     global latest_jpeg, frame_id, _read_surface
-    scaled_720p_surface = None
+    scaled_surface = None
     jpeg_buffer = io.BytesIO()
 
     while True:
         # Timeout von 1 Sekunde: Falls die Lobby blockiert, schickt er das letzte Bild als Keep-Alive
-        has_new = _raw_event.wait(timeout=1.0)
+        _raw_event.wait(timeout=1.0)
         _raw_event.clear()
 
         if active_clients <= 0:
@@ -80,12 +120,19 @@ def _encoder_worker():
             sw, sh = src.get_width(), src.get_height()
             is_16_9 = (sw / float(sh)) > 1.5
 
-            if is_16_9 and (sw > 1280 or sh > 720):
-                target_size = (1280, 720)
-                if scaled_720p_surface is None or scaled_720p_surface.get_size() != target_size:
-                    scaled_720p_surface = pygame.Surface(target_size, 0, 24)
-                pygame.transform.scale(src, target_size, scaled_720p_surface)
-                encode_surf = scaled_720p_surface
+            # Kompakte Stream-Auflösung halbiert CPU- & WLAN-Last und verhindert träge Remote-Klicks
+            if is_16_9 and (sw > 960 or sh > 540):
+                target_size = (960, 540)
+            elif (not is_16_9) and (sw > 800 or sh > 600):
+                target_size = (800, 600)
+            else:
+                target_size = None
+
+            if target_size is not None:
+                if scaled_surface is None or scaled_surface.get_size() != target_size:
+                    scaled_surface = pygame.Surface(target_size, 0, 24)
+                pygame.transform.scale(src, target_size, scaled_surface)
+                encode_surf = scaled_surface
             else:
                 encode_surf = src
 
@@ -105,19 +152,29 @@ def _encoder_worker():
 class StreamHandler(http.server.BaseHTTPRequestHandler):
     timeout = 5.0
 
+    def setup(self):
+        super().setup()
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
+
     def log_message(self, format, *args):
         pass
 
     def do_GET(self):
         global active_clients
         try:
-            if self.path == "/" or self.path.startswith("/stream.html"):
+            parsed = urlparse(self.path)
+            path = parsed.path
+
+            if path == "/" or path.startswith("/stream.html"):
                 html = """<!DOCTYPE html>
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <title>VisionPi2000 • Open-Source-Dartsports Live</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionPi2000 • Live &amp; Web-Remote</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <style>
         :root {
             --bg-deep: #06111c;
@@ -126,7 +183,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             --neon-red: #ff384c;
             --gold-bright: #ffe066;
         }
-        * { box-sizing: border-box; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         body {
             background-color: var(--bg-deep);
             background-image:
@@ -136,11 +193,11 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             color: #ffffff;
             font-family: 'Segoe UI', Arial, sans-serif;
             margin: 0;
-            padding: 10px 20px;
+            padding: 10px 14px 20px 14px;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
-            justify-content: center;
+            justify-content: flex-start;
             align-items: center;
         }
         .header-wrap {
@@ -152,7 +209,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             margin-bottom: 8px;
         }
         .header-logo {
-            max-height: 110px;
+            max-height: 85px;
             max-width: 85vw;
             width: auto;
             height: auto;
@@ -160,7 +217,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
         .header-fallback {
             display: none;
-            font-size: 1.8rem;
+            font-size: 1.5rem;
             font-weight: 900;
             letter-spacing: 1.5px;
             color: #ffffff;
@@ -171,19 +228,19 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             align-items: center;
             gap: 8px;
             margin-top: 6px;
-            padding: 5px 15px;
+            padding: 4px 14px;
             border-radius: 999px;
             background: rgba(8, 28, 44, 0.85);
             border: 2px solid var(--neon-green);
             box-shadow: 0 0 14px rgba(0, 255, 157, 0.35);
             font-weight: 800;
-            font-size: 0.85rem;
+            font-size: 0.8rem;
             letter-spacing: 1px;
             color: var(--gold-bright);
         }
         .live-dot {
-            width: 10px;
-            height: 10px;
+            width: 9px;
+            height: 9px;
             border-radius: 50%;
             background: var(--neon-red);
             box-shadow: 0 0 10px var(--neon-red);
@@ -195,85 +252,270 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
         .cyber-frame {
             position: relative;
-            padding: 10px;
-            background: linear-gradient(135deg, var(--neon-red) 0%, var(--neon-green) 28%, var(--neon-cyan) 72%, var(--neon-red) 100%);
-            clip-path: polygon(
-                22px 0, calc(100% - 22px) 0,
-                100% 22px, 100% calc(100% - 22px),
-                calc(100% - 22px) 100%, 22px 100%,
-                0 calc(100% - 22px), 0 22px
-            );
-            box-shadow: 0 0 35px rgba(0, 255, 157, 0.35);
-            max-width: 95vw;
-        }
-        .cyber-inner {
-            background: #050c14;
             padding: 8px;
+            background: linear-gradient(135deg, var(--neon-red) 0%, var(--neon-green) 28%, var(--neon-cyan) 72%, var(--neon-red) 100%);
             clip-path: polygon(
                 18px 0, calc(100% - 18px) 0,
                 100% 18px, 100% calc(100% - 18px),
                 calc(100% - 18px) 100%, 18px 100%,
                 0 calc(100% - 18px), 0 18px
             );
+            box-shadow: 0 0 30px rgba(0, 255, 157, 0.30);
+            max-width: 96vw;
+        }
+        .cyber-inner {
+            background: #050c14;
+            padding: 6px;
+            clip-path: polygon(
+                14px 0, calc(100% - 14px) 0,
+                100% 14px, 100% calc(100% - 14px),
+                calc(100% - 14px) 100%, 14px 100%,
+                0 calc(100% - 14px), 0 14px
+            );
         }
         img.stream-view {
             display: block;
             max-width: 92vw;
-            max-height: 72vh;
+            max-height: 75vh;
             width: auto;
             height: auto;
             border-radius: 6px;
+            transition: max-height 0.2s ease;
+        }
+        body:not(.tv-mode) img.stream-view {
+            max-height: 54vh;
+        }
+        body.tv-mode .remote-panel {
+            display: none;
+        }
+        .toggle-remote-btn {
+            margin-top: 10px;
+            padding: 6px 16px;
+            border-radius: 999px;
+            border: 1px solid rgba(0, 216, 255, 0.65);
+            background: rgba(8, 28, 44, 0.88);
+            color: var(--neon-cyan);
+            font-size: 0.76rem;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            cursor: pointer;
+            touch-action: manipulation;
+            transition: background 0.12s ease, transform 0.08s ease;
+        }
+        .toggle-remote-btn:active {
+            transform: scale(0.96);
+        }
+        .remote-panel {
+            width: 100%;
+            max-width: 640px;
+            margin-top: 14px;
+            padding: 12px;
+            background: rgba(8, 22, 36, 0.90);
+            border: 2px solid rgba(0, 255, 157, 0.55);
+            border-radius: 14px;
+            box-shadow: 0 0 20px rgba(0, 216, 255, 0.18);
+        }
+        .remote-title {
+            text-align: center;
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 1.2px;
+            color: var(--gold-bright);
+            margin-bottom: 10px;
+        }
+        .btn-grid-top {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        .btn-grid-bottom {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+        .arc-btn {
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-radius: 10px;
+            padding: 13px 6px;
+            font-size: 0.92rem;
+            font-weight: 800;
+            color: #ffffff;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            transition: transform 0.06s ease, filter 0.06s ease;
+            user-select: none;
+            touch-action: manipulation;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            line-height: 1.15;
+        }
+        .arc-btn small {
+            font-size: 0.65rem;
+            font-weight: 600;
+            opacity: 0.88;
+            margin-top: 3px;
+            text-transform: none;
+        }
+        .arc-btn:active, .arc-btn.pressed {
+            transform: scale(0.95);
+            filter: brightness(1.3);
+        }
+        .btn-red    { background: linear-gradient(180deg, #d92638 0%, #8f1421 100%); border-color: #ff6b7a; }
+        .btn-blue   { background: linear-gradient(180deg, #1f6feb 0%, #11408a 100%); border-color: #6cb0ff; }
+        .btn-grey   { background: linear-gradient(180deg, #64707d 0%, #3a424a 100%); border-color: #aeb8c2; }
+        .btn-start  { background: linear-gradient(180deg, #00b86b 0%, #006e40 100%); border-color: var(--neon-green); }
+        .btn-player { background: linear-gradient(180deg, #d48806 0%, #875200 100%); border-color: var(--gold-bright); }
+        .btn-combo  { background: linear-gradient(180deg, #2d3e50 0%, #15202b 100%); border-color: var(--neon-cyan); }
+        .remote-status {
+            text-align: center;
+            margin-top: 8px;
+            font-size: 0.72rem;
+            color: var(--neon-cyan);
+            min-height: 16px;
         }
     </style>
 </head>
-<body>
+<body class="tv-mode">
     <header class="header-wrap">
         <img class="header-logo" src="/header.png" alt="VisionPi2000"
              onerror="this.style.display='none'; document.getElementById('fb-title').style.display='block';" />
-        <div id="fb-title" class="header-fallback">VisionPi2000 • Open-Source-Dartsports</div>
+        <div id="fb-title" class="header-fallback">VisionPi2000 • Live &amp; Remote</div>
         <div class="live-pill">
             <span class="live-dot"></span>
-            <span>VisionPi2000 LIVE-STREAM</span>
+            <span>LIVE-STREAM &amp; FERNBEDIENUNG</span>
         </div>
     </header>
 
     <main class="cyber-frame">
         <div class="cyber-inner">
-            <img class="stream-view" src="/stream.mjpg" alt="VisionPi2000 Live Stream" />
+            <img id="stream-img" class="stream-view" src="/stream.mjpg" alt="VisionPi2000 Live Stream" />
         </div>
     </main>
 
+    <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung einblenden (Steuerung)</button>
+
+    <section class="remote-panel">
+        <div class="remote-title">AUTOMATEN-TASTEN (WEB-REMOTE)</div>
+        <div class="btn-grid-top">
+            <button class="arc-btn btn-red" onpointerdown="sendBtn('RED', this, event)">Rot<small>Spiel</small></button>
+            <button class="arc-btn btn-blue" onpointerdown="sendBtn('BLUE', this, event)">Blau<small>Option</small></button>
+            <button class="arc-btn btn-grey" onpointerdown="sendBtn('GREY', this, event)">Grau<small>Modus</small></button>
+        </div>
+        <div class="btn-grid-bottom">
+            <button class="arc-btn btn-start" onpointerdown="sendBtn('START', this, event)">Start<small>Bestätigen</small></button>
+            <button class="arc-btn btn-player" onpointerdown="sendBtn('PLAYER', this, event)">Spieler<small>Wechsel / Zurück</small></button>
+            <button class="arc-btn btn-combo" onpointerdown="sendBtn('COMBO', this, event)">Menü<small>3er-Kombi</small></button>
+        </div>
+        <div id="remote-status" class="remote-status">Bereit</div>
+    </section>
+
     <script>
-        // Auto-Reconnect Script: Falls der Stream durch einen Moduswechsel kurz pausiert, verbindet sich der Browser automatisch neu
-        const img = document.querySelector('.stream-view');
+        const img = document.getElementById('stream-img');
+
+        function updateRemoteToggleUi() {
+            const hidden = document.body.classList.contains('tv-mode');
+            const btn = document.getElementById('toggle-remote-btn');
+            if (btn) {
+                btn.textContent = hidden
+                    ? 'Fernbedienung einblenden (Steuerung)'
+                    : 'Fernbedienung ausblenden (TV-Modus)';
+            }
+        }
+        function toggleRemote() {
+            const hidden = document.body.classList.toggle('tv-mode');
+            updateRemoteToggleUi();
+            try { localStorage.setItem('vp2000_remote_open', hidden ? '0' : '1'); } catch (e) {}
+        }
+
+        try {
+            if (localStorage.getItem('vp2000_remote_open') === '1') {
+                document.body.classList.remove('tv-mode');
+            }
+        } catch (e) {}
+        updateRemoteToggleUi();
+
         img.onerror = function() {
             setTimeout(() => {
-                img.src = '/stream.mjpg?t=' + new Date().getTime();
+                img.src = '/stream.mjpg?t=' + Date.now();
             }, 1500);
         };
+
+        let statusTimer = null;
+        let lastTapTime = 0;
+        function sendBtn(key, el, ev) {
+            if (ev) ev.preventDefault();
+            const now = Date.now();
+            if (now - lastTapTime < 120) return;
+            lastTapTime = now;
+
+            if (el) {
+                el.classList.add('pressed');
+                setTimeout(() => el.classList.remove('pressed'), 100);
+            }
+            const st = document.getElementById('remote-status');
+            fetch('/api/btn?key=' + encodeURIComponent(key) + '&t=' + now, {
+                cache: 'no-store',
+                keepalive: true
+            })
+                .then(r => {
+                    if (r.ok) {
+                        st.textContent = 'Taste gesendet: ' + key;
+                    } else {
+                        st.textContent = 'Fehler beim Senden';
+                    }
+                })
+                .catch(() => {
+                    st.textContent = 'Keine Verbindung zum Automaten';
+                });
+            if (statusTimer) clearTimeout(statusTimer);
+            statusTimer = setTimeout(() => { st.textContent = 'Bereit'; }, 1200);
+        }
     </script>
 </body>
 </html>"""
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+                self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(html.encode("utf-8"))
 
-            elif self.path == "/header.png":
+            elif path == "/api/btn":
+                qs = parse_qs(parsed.query)
+                key = qs.get("key", [""])[0]
+                if push_remote_button(key):
+                    body = f'{{"ok":true,"btn":"BTN:{key.upper()}"}}'.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                    self.send_header("Connection", "close")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(400)
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+
+            elif path == "/header.png":
                 data = get_header_bytes()
                 if data:
                     self.send_response(200)
                     self.send_header("Content-Type", "image/png")
                     self.send_header("Content-Length", str(len(data)))
                     self.send_header("Cache-Control", "public, max-age=3600")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(data)
                     return
                 self.send_response(404)
                 self.end_headers()
 
-            elif self.path == "/stream.mjpg":
+            elif path == "/stream.mjpg":
                 with clients_lock:
                     if active_clients >= MAX_CLIENTS:
                         self.send_response(503)
@@ -295,7 +537,6 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     my_last_id = -1
                     while True:
                         with frame_condition:
-                            # Verkürzter Wait-Timeout (0.5s), damit der Streamer bei Pausen sofort reagiert
                             if frame_id == my_last_id:
                                 frame_condition.wait(timeout=0.5)
                             if latest_jpeg is None:
@@ -343,15 +584,18 @@ def start_streaming_thread():
 
 
 def update_stream_frame(screen):
-    global _write_surface, _read_surface, _last_capture_time
+    global _write_surface, _read_surface, _last_capture_time, _force_next_frame
     if active_clients <= 0 or screen is None:
         return
 
     now = time.time()
-    # Damit während Übergängen (Lobby/Menü) flüssig gerendert wird, erlauben wir Updates
-    if now - _last_capture_time < FRAME_INTERVAL:
+    in_remote_window = (now - _last_remote_press_time) < REMOTE_PRIORITY_WINDOW
+    interval = FRAME_INTERVAL_REMOTE if in_remote_window else FRAME_INTERVAL_NORMAL
+
+    if (not _force_next_frame) and (now - _last_capture_time < interval):
         return
     _last_capture_time = now
+    _force_next_frame = False
 
     try:
         sw, sh = screen.get_width(), screen.get_height()
