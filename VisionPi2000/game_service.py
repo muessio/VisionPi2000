@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.2.19
+# Version: 1.2.20
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -27,7 +27,7 @@ try:
 except ImportError:
     _web_streamer_mod = None
 
-VERSION = "1.2.19"
+VERSION = "1.2.20"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1362,8 +1362,41 @@ class _ThreadedHotspotServer(socketserver.ThreadingMixIn, http.server.HTTPServer
     daemon_threads = True
 
 
+def _apply_captive_portal_rules(ap_ip, port):
+    """Aktiviert DNS-Wildcard (-> ap_ip) & Port-80-Redirect (-> port) für automatisches Captive-Portal-Popup."""
+    target_ip = ap_ip or "10.42.0.1"
+    dns_dir = "/etc/NetworkManager/dnsmasq-shared.d"
+    dns_conf = f"{dns_dir}/visionpi-portal.conf"
+    tmp_conf = "/tmp/visionpi-portal.conf"
+    try:
+        with open(tmp_conf, "w", encoding="utf-8") as f:
+            f.write(f"address=/#/{target_ip}\n")
+        run_sudo(
+            f"mkdir -p {dns_dir} && cp -f {tmp_conf} {dns_conf} && "
+            f"(pkill -HUP -f 'dnsmasq.*10\.42\.0' || true)"
+        )
+    except Exception:
+        pass
+
+    # Doppelte Regeln vermeiden, dann Port 80 auf Setup-Port umleiten
+    run_sudo(
+        f"iptables -t nat -D PREROUTING -i wlan0 -p tcp --dport 80 -j REDIRECT --to-port {port} 2>/dev/null || true; "
+        f"iptables -t nat -A PREROUTING -i wlan0 -p tcp --dport 80 -j REDIRECT --to-port {port}"
+    )
+
+
+def _clear_captive_portal_rules(port=HOTSPOT_PORT):
+    """Entfernt DNS-Wildcard und Port-80-Redirect nach dem Hotspot-Betrieb wieder sauber."""
+    run_sudo(
+        f"iptables -t nat -D PREROUTING -i wlan0 -p tcp --dport 80 -j REDIRECT --to-port {port} 2>/dev/null || true; "
+        f"rm -f /etc/NetworkManager/dnsmasq-shared.d/visionpi-portal.conf /tmp/visionpi-portal.conf; "
+        f"(pkill -HUP -f 'dnsmasq.*10\.42\.0' || true)"
+    )
+
+
 def _start_hotspot_ap():
     """Startet den temporären 2,4-GHz-Hotspot per NetworkManager und liefert (ok, ap_ip, err_txt)."""
+    _clear_captive_portal_rules(HOTSPOT_PORT)
     subprocess.run(["sudo", "rfkill", "unblock", "wifi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
@@ -1397,11 +1430,13 @@ def _start_hotspot_ap():
             break
         time.sleep(0.5)
 
+    _apply_captive_portal_rules(ap_ip, HOTSPOT_PORT)
     return True, ap_ip, ""
 
 
 def _stop_hotspot_ap(reconnect_saved=False):
-    """Beendet und löscht den temporären Hotspot sauber."""
+    """Beendet und löscht den temporären Hotspot sowie Captive-Portal-Regeln sauber."""
+    _clear_captive_portal_rules(HOTSPOT_PORT)
     subprocess.run(["sudo", "nmcli", "connection", "down", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
     if reconnect_saved:
