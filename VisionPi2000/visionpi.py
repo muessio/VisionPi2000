@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.25
+# Version: 1.1.26
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.25"
+VERSION = "1.1.26"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -1027,6 +1027,25 @@ def main():
             continue
 
         if menu_dirty:
+            current_game_name = g_list[sel_game] if g_list else ""
+            if current_game_name == "Service-Menü":
+                c_opts = game_service.OPTIONS if game_service else ["Einstellungen"]
+                modes = ["Konfiguration & Tests"]
+            elif current_game_name == "Spieleanleitung":
+                c_opts = game_spieleanleitung.OPTIONS if game_spieleanleitung else ["Anleitung"]
+                modes = ["Regeln & Hilfe"]
+            elif current_game_name == "Über das Projekt":
+                c_opts = game_about.OPTIONS if game_about else ["Infos"]
+                modes = ["Projekt & Ziel"]
+            else:
+                c_opts = game_registry[sel_game]["options"]
+                if current_game_name in ["301", "501", "701"]:
+                    modes = standard_modes_with_team
+                else:
+                    modes = standard_modes_no_team
+            if sel_option >= len(c_opts): sel_option = 0
+            if sel_mode >= len(modes): sel_mode = 0
+
             if bg_img: screen.blit(bg_img, (0, 0))
             else: screen.fill((0,0,0))
             
