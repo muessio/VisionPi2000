@@ -176,9 +176,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 12/2026
-
-#### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.0`)
+### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.0`)
 
 - **Hauptmenü (`visionpi.py` v1.2.0):**
   - **Neues, ruhiges Hauptmenü („System & Hilfe“):** Das rollierende Menü wurde durch feste Listen ersetzt. *Service-Menü*, *Spieleanleitung* und *Über das Projekt* sind nun unter dem Punkt **System & Hilfe** gebündelt (Bereich per Blau, Unterpunkt per Grau) – alle Einträge passen ohne Scrollen ins 4:3- und 16:9-Layout.
@@ -195,7 +193,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 - **Untermenüs & Bild-Assets (`game_about.py` v1.3.5, `game_spieleanleitung.py` v1.2.8, `online_manager.py` v1.2.6):**
   - Vollständig an den zentralen Asset-Cache angebunden; Hintergründe als kompakte JPGs (`background.jpg`, `background_16_9.jpg`) und *Bullseye-Berry*-Avatare auf 512×512 optimiert.
 
-#### Web-Fernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
+### 12/2026 (vorheriger Stand) – Web-Fernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
 
 - **Web-Streamer & Smartphone-Web-Fernsteuerung (`web_streamer.py` v1.1.14):**
   - Neue Browser-Fernbedienung über `http://<IP-des-Pi>:8080` für alle 5 Automaten-Tasten (inkl. TV-Modus, `onpointerdown`, `TCP_NODELAY` und dynamischer 5-Sekunden-Framerate-Priorisierung).
@@ -206,7 +204,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 - **GitHub-Actions Image-Workflow (`.github/workflows/build-pi-image.yml`):**
   - Saubere Branch-Übergabe (`stable` / `main`) an `Software_u_Setup.sh`, Branch-Kennzeichnung in Image-Dateiname und Release-Tag sowie Start-Eingaben für Release-Notizen (`changelog`) und Pre-Release-Status (`prerelease`).
 
-#### Stuck-Dart-Erkennung, WPS- & Firmware-Fix
+### 12/2026 (Anfang Dezember) – Stuck-Dart-Erkennung, WPS- & Firmware-Fix
 
 - **Arduino-Firmware (`v1.6.5`):** Echte Matrix-Flankenerkennung, 1000-ms-Stuck-Dart-Erkennung (`STUCK:<Segment>` / `STUCK:CLEAR`, Piezo-Pause während Stuck), Boot-Schutz sowie `STUCK:IGNORE` und `STUCK:CHECK`.
 - **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.6):** Neue Methoden `show_stuck()` (`FA IL` + betroffenes Segment/Bullseye) und `clear_stuck()` mit automatischer Wiederherstellung des vorherigen Display-Zustands.
