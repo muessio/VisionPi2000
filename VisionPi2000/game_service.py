@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.6
+# Version: 1.3.8
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.3.6"
+VERSION = "1.3.8"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1659,8 +1659,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
         menu_items = [
             ("Bildschirmformat (Auflösung)", "format"),
             ("Hardware Display-Mapper", "mapper"),
-            ("GitHub Update-Kanal (Branch)", "branch"),
             ("IR-Sensor (Spielerwechsel-Erkennung)", "ir"),
+            ("GitHub Update-Kanal (Branch)", "branch"),
             ("System-Update (Online via GitHub)", "update")
         ]
         sel_item = 0
@@ -1701,8 +1701,6 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     elif sel_item == 1:
                         settings["mapper"] = available_mappers[(available_mappers.index(settings["mapper"]) + 1) % len(available_mappers)]
                     elif sel_item == 2:
-                        settings["branch"] = available_branches[(available_branches.index(settings["branch"]) + 1) % len(available_branches)]
-                    elif sel_item == 3:
                         settings["ir_enabled"] = not bool(settings.get("ir_enabled", True))
                         if ser:
                             try:
@@ -1714,6 +1712,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                             except Exception:
                                 pass
                         save_settings(settings)
+                    elif sel_item == 3:
+                        settings["branch"] = available_branches[(available_branches.index(settings["branch"]) + 1) % len(available_branches)]
                     elif sel_item == 4:
                         save_settings(settings)
                         do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, settings["branch"])
@@ -2025,18 +2025,26 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 draw_centered(sub_font.render("SPIELERWECHSEL drücken: Matrix-Test beenden", True, GOLD), box_y + box_h - int(box_h * 0.075))
 
             elif option_name == "Sensoren":
+                ir_enabled = bool(current_settings.get("ir_enabled", True))
                 card_w = int(box_w * 0.78)
                 card_x = box_x + (box_w - card_w) // 2
                 y_sens = box_y + int(box_h * 0.16)
                 slot_h = int(box_h * 0.098)
                 for key, name in sensor_names.items():
-                    is_active = pygame.time.get_ticks() < sensor_timers[key]
-                    bg_c = (12, 52, 40) if is_active else (10, 22, 34)
-                    bd_c = NEON_GREEN if is_active else (35, 65, 80)
-                    state_text = "AUSGELÖST / AKTIV" if is_active else "Bereit (Inaktiv)"
+                    if key == "IR:DETECT" and not ir_enabled:
+                        bg_c = (42, 16, 22)
+                        bd_c = NEON_RED
+                        txt_c = NEON_RED
+                        state_text = "DEAKTIVIERT (in Einstellungen)"
+                    else:
+                        is_active = pygame.time.get_ticks() < sensor_timers[key]
+                        bg_c = (12, 52, 40) if is_active else (10, 22, 34)
+                        bd_c = NEON_GREEN if is_active else (35, 65, 80)
+                        txt_c = NEON_GREEN if is_active else (150, 165, 175)
+                        state_text = "AUSGELÖST / AKTIV" if is_active else "Bereit (Inaktiv)"
                     pygame.draw.rect(screen, bg_c, (card_x, y_sens, card_w, slot_h - 6), border_radius=8)
                     pygame.draw.rect(screen, bd_c, (card_x, y_sens, card_w, slot_h - 6), width=2, border_radius=8)
-                    s_lbl = font.render(f"{name} ({key})  •  {state_text}", True, NEON_GREEN if is_active else (150, 165, 175))
+                    s_lbl = font.render(f"{name} ({key})  •  {state_text}", True, txt_c)
                     screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, y_sens + (slot_h - 6 - s_lbl.get_height()) // 2))
                     y_sens += slot_h
                 draw_centered(sub_font.render("SPIELERWECHSEL drücken: Sensor-Diagnose beenden", True, GOLD), box_y + box_h - int(box_h * 0.075))
