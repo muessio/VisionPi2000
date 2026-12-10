@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.1
+# Version: 1.5.2
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1099,10 +1099,13 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             "802-11-wireless.ssid", str(ssid_found),
             "802-11-wireless.bssid", "",
             "802-11-wireless.band", "",
+            "802-11-wireless.powersave", "2",
             "802-11-wireless-security.key-mgmt", "wpa-psk",
             "802-11-wireless-security.psk", str(psk_found),
+            "802-11-wireless-security.pmf", "2",
             "connection.autoconnect", "yes",
-            "connection.autoconnect-retries", "0"
+            "connection.autoconnect-retries", "0",
+            "connection.auth-retries", "0"
         ], capture_output=True, text=True)
         log_lines.append(f"nmcli modify VisionPi-Setup -> rc={r.returncode} err='{(r.stderr or '').strip()[:160]}'")
 
@@ -1110,9 +1113,12 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             r_add = subprocess.run([
                 "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
                 "con-name", "VisionPi-Setup", "ssid", str(ssid_found),
+                "802-11-wireless.powersave", "2",
                 "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", str(psk_found),
+                "wifi-sec.pmf", "2",
                 "autoconnect", "yes",
-                "connection.autoconnect-retries", "0"
+                "connection.autoconnect-retries", "0",
+                "connection.auth-retries", "0"
             ], capture_output=True, text=True)
             log_lines.append(f"nmcli add VisionPi-Setup -> rc={r_add.returncode} err='{(r_add.stderr or '').strip()[:160]}'")
 
@@ -1143,6 +1149,10 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
             log_lines.extend(wpa_log_tail)
         run_sudo(f"rm -f {wpa_dbg}")
         _write_wps_log(log_lines, "wps_log.txt")
+        bg_stop = getattr(pygame, "_vp2000_wifi_stop", None)
+        if bg_stop is not None:
+            try: bg_stop.clear()
+            except Exception: pass
         return True
 
     log_lines.append(f"WPS fehlgeschlagen (wps_ok={wps_ok}, ssid='{ssid_found}', driver_reloaded={driver_reloaded}, pbc_any_fallback={pbc_any_fallback})")
@@ -1159,6 +1169,10 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
     _run_sudo_logged(f"rm -f {wpa_dbg}", log_lines)
     _write_wps_log(log_lines, "wps_log.txt")
     _write_wps_log(log_lines, "wps_fail_log.txt")
+    bg_stop = getattr(pygame, "_vp2000_wifi_stop", None)
+    if bg_stop is not None:
+        try: bg_stop.clear()
+        except Exception: pass
     return False
 
 
@@ -1259,13 +1273,17 @@ def _connect_wifi_credentials(ssid, password):
     if password:
         for km in _detect_key_mgmt_order(ssid, password):
             subprocess.run(["sudo", "nmcli", "connection", "delete", "VisionPi-Setup"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            pmf_val = "3" if km == "sae" else "2"
             add_cmd = [
                 "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
                 "con-name", "VisionPi-Setup", "ssid", ssid,
-                "wifi-sec.key-mgmt", km, "wifi-sec.psk", password,
-                "wifi-sec.pmf", "0",
-                "autoconnect", "yes",
-                "connection.autoconnect-retries", "0"
+                "802-11-wireless.powersave", "2",
+                "802-11-wireless-security.key-mgmt", km,
+                "802-11-wireless-security.psk", password,
+                "802-11-wireless-security.pmf", pmf_val,
+                "connection.autoconnect", "yes",
+                "connection.autoconnect-retries", "0",
+                "connection.auth-retries", "0"
             ]
             subprocess.run(add_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
             up_res = subprocess.run(["sudo", "nmcli", "connection", "up", "VisionPi-Setup"], capture_output=True, text=True, timeout=20)
@@ -1277,8 +1295,10 @@ def _connect_wifi_credentials(ssid, password):
         add_cmd = [
             "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
             "con-name", "VisionPi-Setup", "ssid", ssid,
-            "autoconnect", "yes",
-            "connection.autoconnect-retries", "0"
+            "802-11-wireless.powersave", "2",
+            "connection.autoconnect", "yes",
+            "connection.autoconnect-retries", "0",
+            "connection.auth-retries", "0"
         ]
         subprocess.run(add_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         up_res = subprocess.run(["sudo", "nmcli", "connection", "up", "VisionPi-Setup"], capture_output=True, text=True, timeout=20)
@@ -1484,6 +1504,9 @@ def do_hotspot_setup(screen, bg_img, header_img, role_font, font, sub_font, smal
         _draw_status("Hotspot konnte nicht gestartet werden!", ap_err or "Prüfe dnsmasq-base / NetworkManager", color1=NEON_RED)
         time.sleep(3.5)
         _stop_hotspot_ap(reconnect_saved=True)
+        if bg_stop is not None:
+            try: bg_stop.clear()
+            except Exception: pass
         return False, "Hotspot-Start fehlgeschlagen"
 
     creds = {"ssid": None, "password": ""}
@@ -1556,6 +1579,9 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
         _draw_status("Setup-Webserver konnte nicht starten!", str(e)[:90], color1=NEON_RED)
         time.sleep(3.0)
         _stop_hotspot_ap(reconnect_saved=True)
+        if bg_stop is not None:
+            try: bg_stop.clear()
+            except Exception: pass
         return False, "Setup-Webserver Fehler"
 
     wifi_qr_payload = f"WIFI:T:WPA;S:{_escape_wifi_qr(HOTSPOT_SSID)};P:{_escape_wifi_qr(HOTSPOT_PASS)};;"
@@ -1677,12 +1703,18 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
         )
         _stop_hotspot_ap(reconnect_saved=False)
         ok = _connect_wifi_credentials(creds["ssid"], creds["password"])
+        if bg_stop is not None:
+            try: bg_stop.clear()
+            except Exception: pass
         if ok:
             return True, f"Verbunden mit {creds['ssid']}"
         return False, f"Gespeichert, aber Verbindung zu '{creds['ssid']}' fehlgeschlagen"
 
     _draw_status("Hotspot wird beendet...", "Stelle vorherige Netzwerkverbindung wieder her...")
     _stop_hotspot_ap(reconnect_saved=True)
+    if bg_stop is not None:
+        try: bg_stop.clear()
+        except Exception: pass
     return False, "Hotspot-Setup abgebrochen"
 
 
