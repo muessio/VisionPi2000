@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.2
+# Version: 1.5.3
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -377,7 +377,9 @@ def _get_nmcli_wifi_info():
 
 
 def _classify_wifi_protocol(key_mgmt="", scan_security="", wpa_cli_km=""):
-    """Bestimmt das aktive WLAN-Verschlüsselungsprotokoll als (Anzeigename, Level)."""
+    """Bestimmt das aktive WLAN-Verschlüsselungsprotokoll als (Anzeigename, Level).
+    Berücksichtigt, dass NetworkManager 1.52 bei key-mgmt='wpa-psk' auf WPA3-APs automatisch SAE aushandelt.
+    """
     wkm = str(wpa_cli_km or "").strip().upper()
     if wkm:
         if "SAE" in wkm:
@@ -393,13 +395,21 @@ def _classify_wifi_protocol(key_mgmt="", scan_security="", wpa_cli_km=""):
 
     km = str(key_mgmt or "").strip().lower()
     sec_u = str(scan_security or "").strip().upper()
+    has_wpa3 = ("WPA3" in sec_u) or ("SAE" in sec_u)
+    has_wpa2 = ("WPA2" in sec_u)
+    has_wpa1 = ("WPA1" in sec_u)
 
     if km == "sae":
         return "WPA3 (SAE)", "wpa3"
     if km == "owe":
         return "WPA3 (OWE)", "wpa3"
     if km == "wpa-psk":
-        if ("WPA1" in sec_u) and ("WPA2" not in sec_u):
+        # Wichtig: Ein reiner WPA3-AP unterstützt kein WPA2 – NM/wpa_supplicant hat hier zwingend SAE ausgehandelt!
+        if has_wpa3 and not has_wpa2 and not has_wpa1:
+            return "WPA3 (SAE)", "wpa3"
+        if has_wpa3 and has_wpa2:
+            return "WPA2 / WPA3", "wpa3"
+        if has_wpa1 and not has_wpa2:
             return "WPA (PSK)", "wpa"
         return "WPA2 (PSK)", "wpa2"
     if km in ("wpa-eap", "wpa-eap-suite-b-192"):
@@ -409,13 +419,10 @@ def _classify_wifi_protocol(key_mgmt="", scan_security="", wpa_cli_km=""):
 
     if sec_u in ("", "--"):
         return "Offen", "open"
-    has_wpa3 = ("WPA3" in sec_u) or ("SAE" in sec_u)
-    has_wpa2 = ("WPA2" in sec_u)
-    has_wpa1 = ("WPA1" in sec_u)
-    if has_wpa3 and not has_wpa2:
-        return "WPA3", "wpa3"
+    if has_wpa3 and not has_wpa2 and not has_wpa1:
+        return "WPA3 (SAE)", "wpa3"
     if has_wpa3 and has_wpa2:
-        return "WPA2 / WPA3", "wpa2"
+        return "WPA2 / WPA3", "wpa3"
     if has_wpa2:
         return "WPA2", "wpa2"
     if has_wpa1:
@@ -423,8 +430,32 @@ def _classify_wifi_protocol(key_mgmt="", scan_security="", wpa_cli_km=""):
     return sec_u[:18], "wpa2"
 
 
-def _get_active_wifi_protocol(scan_security=""):
+def _get_scan_security_for_ssid(ssid):
+    """Liest die vom AP gemeldete Verschlüsselung (WPA/WPA2/WPA3) für eine SSID aus dem nmcli-Cache."""
+    if not ssid:
+        return ""
+    tokens = []
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "SSID,SECURITY", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=3
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = line.rsplit(":", 1)
+            if len(parts) == 2 and parts[0].replace("\\:", ":").strip() == ssid:
+                sec = parts[1].strip()
+                if sec and sec != "--":
+                    tokens.append(sec)
+    except Exception:
+        pass
+    return " ".join(tokens)
+
+
+def _get_active_wifi_protocol(scan_security="", ssid=""):
     """Ermittelt das aktive WLAN-Protokoll (WPA / WPA2 / WPA3 / Offen) rein über nmcli (ohne wpa_cli-Zugriff)."""
+    if not scan_security and ssid:
+        scan_security = _get_scan_security_for_ssid(ssid)
+
     nm_km = ""
     try:
         dev_res = subprocess.run(
@@ -448,7 +479,6 @@ def _get_active_wifi_protocol(scan_security=""):
         pass
 
     return _classify_wifi_protocol(key_mgmt=nm_km, scan_security=scan_security, wpa_cli_km="")
-
 
 def get_network_details(prev_stats=None):
     """Liefert kompakte Live-Netzwerkdaten (WLAN Protokoll, Band/Kanal/Link/Signal, LAN-Fallback & Live-Traffic)."""
@@ -504,7 +534,7 @@ def get_network_details(prev_stats=None):
 
     if info["connected"] and info["iface"] == "wlan0":
         ip = _get_iface_ip("wlan0")
-        proto_label, proto_level = _get_active_wifi_protocol(scan_security=scan_sec)
+        proto_label, proto_level = _get_active_wifi_protocol(scan_security=scan_sec, ssid=ssid)
         info["ssid"] = ssid or "WLAN"
         info["ip"] = ip
         info["protocol"] = proto_label
@@ -818,6 +848,13 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
         if bg_stop is not None:
             try:
                 bg_stop.set()
+            except Exception:
+                pass
+        bg_lock = getattr(pygame, "_vp2000_wifi_lock", None)
+        if bg_lock is not None:
+            try:
+                if bg_lock.acquire(timeout=15):
+                    bg_lock.release()
             except Exception:
                 pass
         _run_sudo_logged(f"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; nmcli device disconnect wlan0 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
@@ -1277,6 +1314,7 @@ def _connect_wifi_credentials(ssid, password):
             add_cmd = [
                 "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
                 "con-name", "VisionPi-Setup", "ssid", ssid,
+                "802-11-wireless.hidden", "no",
                 "802-11-wireless.powersave", "2",
                 "802-11-wireless-security.key-mgmt", km,
                 "802-11-wireless-security.psk", password,
@@ -1493,6 +1531,13 @@ def do_hotspot_setup(screen, bg_img, header_img, role_font, font, sub_font, smal
     if bg_stop is not None:
         try:
             bg_stop.set()
+        except Exception:
+            pass
+    bg_lock = getattr(pygame, "_vp2000_wifi_lock", None)
+    if bg_lock is not None:
+        try:
+            if bg_lock.acquire(timeout=15):
+                bg_lock.release()
         except Exception:
             pass
     _draw_status("Scanne verfügbare WLAN-Netzwerke...", "Bitte kurz warten (ca. 3–5 Sekunden)...")
@@ -2110,16 +2155,24 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
 
             card_w = int(box_w * 0.88)
             card_x = box_x + (box_w - card_w) // 2
-            is_connected = net_info["connected"]
+            wd_state = getattr(pygame, "_vp2000_wifi_state", None) or {}
+            is_zombie = bool(net_info["connected"] and net_info.get("iface") == "wlan0" and wd_state.get("gw_ok") is False)
+            is_connected = net_info["connected"] and not is_zombie
 
             # Karte 1: Aktueller Verbindungsstatus inkl. Protokoll-Badge (WPA / WPA2 / WPA3), Funkdaten & Live-Traffic
             c1_y = box_y + int(box_h * 0.145)
             c1_h = int(box_h * 0.365)
-            pygame.draw.rect(screen, (12, 46, 38) if is_connected else (42, 16, 22), (card_x, c1_y, card_w, c1_h), border_radius=10)
-            pygame.draw.rect(screen, NEON_GREEN if is_connected else NEON_RED, (card_x, c1_y, card_w, c1_h), width=2, border_radius=10)
+            c1_bg = (12, 46, 38) if is_connected else ((50, 36, 12) if is_zombie else (42, 16, 22))
+            c1_bd = NEON_GREEN if is_connected else (GOLD if is_zombie else NEON_RED)
+            pygame.draw.rect(screen, c1_bg, (card_x, c1_y, card_w, c1_h), border_radius=10)
+            pygame.draw.rect(screen, c1_bd, (card_x, c1_y, card_w, c1_h), width=2, border_radius=10)
 
             s_lbl = _fit_surf(small_font.render("AKTUELLER NETZWERK- & STREAM-STATUS (PORT 8080)", True, GOLD), card_w - 28)
-            s_val = _fit_surf(font.render(net_info["headline"], True, NEON_GREEN if is_connected else NEON_RED), card_w - 28)
+            headline_disp = (
+                f"Router nicht erreichbar ({net_info.get('ssid', 'WLAN')})  •  {wd_state.get('status_note') or 'Watchdog prüft...'}"
+                if is_zombie else net_info["headline"]
+            )
+            s_val = _fit_surf(font.render(headline_disp, True, NEON_GREEN if is_connected else (GOLD if is_zombie else NEON_RED)), card_w - 28)
             screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, c1_y + int(c1_h * 0.07)))
             screen.blit(s_val, ((sw - s_val.get_width()) // 2, c1_y + int(c1_h * 0.24)))
 
