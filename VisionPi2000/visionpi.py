@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.2.2-main
+# Version: 1.2.3-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.2-main"
+VERSION = "1.2.3-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -1142,7 +1142,7 @@ def main():
             else:
                 berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
                 screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-                screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+                screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - Spielerwechsel für Spieleranzahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
 
             if web_streamer:
                 web_streamer._force_next_frame = True
