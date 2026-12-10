@@ -182,7 +182,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
   - **Neues, ruhiges Hauptmenü („System & Hilfe“):** Das rollierende Menü wurde durch feste Listen ersetzt. *Service-Menü*, *Spieleanleitung* und *Über das Projekt* sind nun unter dem Punkt **System & Hilfe** gebündelt (Bereich per Blau, Unterpunkt per Grau) – alle Einträge passen ohne Scrollen ins 4:3- und 16:9-Layout.
   - **Zentraler Asset-Cache & Leerlauf-Optimierung:** `preload_all_game_assets()` befüllt nun zentral `pygame._vp2000_cache` für alle 8 Spiele und 4 Untermenüs (inkl. vorgeskalierter Header). Ein `menu_dirty`-Flag verhindert unnötiges Neuzeichnen im Leerlauf und startet den Web-Livestream bei Client-Verbindung sofort ohne Tastendruck.
   - **Zentraler IR-Filter:** `StuckSerialProxy` unterstützt nun `set_ir_enabled()` und filtert `IR:DETECT` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
-- **Service-Menü (`game_service.py` v1.5.0):**
+- **Service-Menü (`game_service.py` v1.5.1):**
   - **IR-Sensor-Schalter:** Neuer Menüpunkt *„IR-Sensor (Spielerwechsel-Erkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
   - **Sensoren-Diagnose:** Zeigt bei deaktiviertem IR-Sensor eindeutig `DEAKTIVIERT (in Einstellungen)` in Rot an.
   - **Performance:** Nutzt den zentralen Asset-Cache; statische Hinweistexte im WLAN-Hotspot-Setup werden vorab gerendert statt in jedem Frame.
