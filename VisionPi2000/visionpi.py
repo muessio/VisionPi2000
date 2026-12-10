@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.27
+# Version: 1.1.28
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.27"
+VERSION = "1.1.28"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -828,6 +828,7 @@ def main():
     update_menu_hardware_display()
     screensaver.reset_timer()
     menu_dirty = True
+    prev_stream_clients = 0
 
     while running:
         if time.time() - last_gc_collect > 60.0:
@@ -1084,6 +1085,12 @@ def main():
 
             pygame.display.flip()
             menu_dirty = False
+        elif web_streamer:
+            cur_clients = getattr(web_streamer, "active_clients", 0)
+            if cur_clients > 0 and (cur_clients > prev_stream_clients or getattr(web_streamer, "latest_jpeg", None) is None):
+                web_streamer._force_next_frame = True
+                web_streamer.update_stream_frame(screen)
+            prev_stream_clients = cur_clients
         clock.tick(30)
 
     display.set_light(False) 
