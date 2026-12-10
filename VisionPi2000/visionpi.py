@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.2.0-main
+# Version: 1.2.1-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.0-main"
+VERSION = "1.2.1-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -222,8 +222,77 @@ def _get_active_wifi_ssid():
         pass
     return ""
 
+def _is_raw_hex_psk(password):
+    """Prüft, ob ein 64-stelliger Hex-PSK (z. B. aus WPS) statt eines Klartext-Passworts vorliegt."""
+    return len(password) == 64 and all(c in "0123456789abcdefABCDEF" for c in password)
+
+
+def _detect_wifi_key_mgmt_order(ssid, password):
+    """Ermittelt anhand des WLAN-Scans die passende Reihenfolge für WPA3 (sae) und WPA2 (wpa-psk)."""
+    if _is_raw_hex_psk(password):
+        # SAE (WPA3) unterstützt technisch keinen 64-stelligen Hex-PSK, nur Klartext-Passphrasen
+        return ["wpa-psk"]
+
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "SSID,SECURITY", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=4
+        )
+        sec_flags = set()
+        for line in res.stdout.splitlines():
+            parts = line.rsplit(":", 1)
+            if len(parts) == 2 and parts[0].strip() == ssid:
+                sec_upper = parts[1].upper()
+                if "WPA3" in sec_upper or "SAE" in sec_upper:
+                    sec_flags.add("sae")
+                if "WPA2" in sec_upper or "WPA1" in sec_upper:
+                    sec_flags.add("wpa-psk")
+        if "sae" in sec_flags and "wpa-psk" not in sec_flags:
+            return ["sae", "wpa-psk"]
+        if "sae" in sec_flags and "wpa-psk" in sec_flags:
+            return ["sae", "wpa-psk"]
+        if "wpa-psk" in sec_flags:
+            return ["wpa-psk", "sae"]
+    except Exception:
+        pass
+    return ["wpa-psk", "sae"]
+
+
+def _apply_nmcli_wifi_profile(ssid, password, key_mgmt):
+    """Legt das Profil VisionPi-Setup sauber für WPA2 (wpa-psk) oder WPA3 (sae) an und aktiviert es."""
+    r = subprocess.run(
+        [
+            "sudo", "nmcli", "connection", "modify", "VisionPi-Setup",
+            "802-11-wireless.ssid", ssid,
+            "802-11-wireless-security.key-mgmt", key_mgmt,
+            "802-11-wireless-security.psk", password,
+            "802-11-wireless-security.pmf", "0",
+            "connection.autoconnect", "yes",
+            "connection.autoconnect-retries", "0"
+        ],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+    )
+    if r.returncode != 0:
+        subprocess.run(
+            [
+                "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
+                "con-name", "VisionPi-Setup", "ssid", ssid,
+                "wifi-sec.key-mgmt", key_mgmt, "wifi-sec.psk", password,
+                "wifi-sec.pmf", "0",
+                "autoconnect", "yes",
+                "connection.autoconnect-retries", "0"
+            ],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+        )
+    up_res = subprocess.run(
+        ["sudo", "nmcli", "connection", "up", "VisionPi-Setup"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
+    )
+    return up_res.returncode == 0
+
+
 def ensure_wifi_connection(settings):
-    """Läuft im Hintergrund-Thread, damit Startbild & Hauptmenü ohne Verzögerung starten."""
+    """Läuft im Hintergrund-Thread, unterstützt WPA2, WPA2/WPA3-Mixed und WPA3-Only."""
     ssid = settings.get("wifi_ssid", "").strip()
     password = settings.get("wifi_password", "").strip()
     if not ssid:
@@ -250,42 +319,21 @@ def ensure_wifi_connection(settings):
             )
 
         subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        time.sleep(2)
 
         if password:
-            r = subprocess.run(
-                [
-                    "sudo", "nmcli", "connection", "modify", "VisionPi-Setup",
-                    "802-11-wireless.ssid", ssid,
-                    "802-11-wireless-security.key-mgmt", "wpa-psk",
-                    "802-11-wireless-security.psk", password,
-                    "connection.autoconnect", "yes"
-                ],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-            )
-            if r.returncode != 0:
-                subprocess.run(
-                    [
-                        "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
-                        "con-name", "VisionPi-Setup", "ssid", ssid,
-                        "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password,
-                        "autoconnect", "yes"
-                    ],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-                )
-            up_res = subprocess.run(
-                ["sudo", "nmcli", "connection", "up", "VisionPi-Setup"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
-            )
-            if up_res.returncode != 0:
-                subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-                time.sleep(2)
+            connected = False
+            for km in _detect_wifi_key_mgmt_order(ssid, password):
+                if _apply_nmcli_wifi_profile(ssid, password, km):
+                    connected = True
+                    break
+            if not connected:
                 subprocess.run(
                     ["sudo", "nmcli", "device", "wifi", "connect", ssid, "password", password],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
                 )
         else:
-            subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-            time.sleep(2)
             subprocess.run(
                 ["sudo", "nmcli", "device", "wifi", "connect", ssid],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
