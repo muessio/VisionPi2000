@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.8
+# Version: 1.3.9
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.3.8"
+VERSION = "1.3.9"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1419,6 +1419,7 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
 
     start_t = time.time()
     cancelled = False
+    _cached_r_url = _cached_r_info1 = _cached_r_info2 = None
     try:
         while not creds_event.is_set():
             elapsed = time.time() - start_t
@@ -1465,14 +1466,16 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
                 qy = col_y + int(col_h * 0.17)
                 pygame.draw.rect(screen, NEON_CYAN, (qx - 3, qy - 3, qw + 6, qh + 6), 2, border_radius=5)
                 screen.blit(qr_url_surf, (qx, qy))
-            r_url = small_font.render(setup_url, True, NEON_GREEN)
-            r_info1 = small_font.render("Nach der WLAN-Verbindung diesen Code scannen.", True, WHITE)
-            r_info2 = small_font.render("Bei Problemen die mobilen Daten zeitweise deaktivieren.", True, WHITE)
-            max_r_w = col_w - 20
-            if r_info1.get_width() > max_r_w:
-                r_info1 = pygame.transform.smoothscale(r_info1, (max_r_w, max(10, int(r_info1.get_height() * (max_r_w / float(r_info1.get_width()))))))
-            if r_info2.get_width() > max_r_w:
-                r_info2 = pygame.transform.smoothscale(r_info2, (max_r_w, max(10, int(r_info2.get_height() * (max_r_w / float(r_info2.get_width()))))))
+            if _cached_r_url is None:
+                _cached_r_url = small_font.render(setup_url, True, NEON_GREEN)
+                _cached_r_info1 = small_font.render("Nach der WLAN-Verbindung diesen Code scannen.", True, WHITE)
+                _cached_r_info2 = small_font.render("Bei Problemen die mobilen Daten zeitweise deaktivieren.", True, WHITE)
+                max_r_w = col_w - 20
+                if _cached_r_info1.get_width() > max_r_w:
+                    _cached_r_info1 = pygame.transform.smoothscale(_cached_r_info1, (max_r_w, max(10, int(_cached_r_info1.get_height() * (max_r_w / float(_cached_r_info1.get_width()))))))
+                if _cached_r_info2.get_width() > max_r_w:
+                    _cached_r_info2 = pygame.transform.smoothscale(_cached_r_info2, (max_r_w, max(10, int(_cached_r_info2.get_height() * (max_r_w / float(_cached_r_info2.get_width()))))))
+            r_url, r_info1, r_info2 = _cached_r_url, _cached_r_info1, _cached_r_info2
             screen.blit(r_url, (right_x + (col_w - r_url.get_width()) // 2, col_y + int(col_h * 0.74)))
             screen.blit(r_info1, (right_x + (col_w - r_info1.get_width()) // 2, col_y + int(col_h * 0.83)))
             screen.blit(r_info2, (right_x + (col_w - r_info2.get_width()) // 2, col_y + int(col_h * 0.90)))
@@ -1605,31 +1608,40 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
     NEON_RED = (255, 56, 76)
     
     current_settings = load_settings()
+    if not hasattr(pygame, "_vp2000_cache"):
+        pygame._vp2000_cache = {}
+    _cache = pygame._vp2000_cache
     is_16_9 = (current_settings.get("format", "4:3") == "16:9") or ((sw / float(sh)) > 1.5)
-    bg_candidates = ["background_16_9.jpg", "background_16_9.png", "background_16_9.PNG"] if is_16_9 else ["background.jpg", "background.png", "Background.png", "background.PNG"]
-    bg_file = find_image_file(bg_candidates)
-    bg_img = None
-    if bg_file:
-        try:
-            raw_bg = pygame.image.load(bg_file).convert()
-            bg_img = pygame.transform.scale(raw_bg, (sw, sh))
-            darker = pygame.Surface((sw, sh))
-            darker.set_alpha(165)
-            darker.fill((4, 12, 20))
-            bg_img.blit(darker, (0, 0))
-        except Exception:
-            pass
+    bg_key = f"bg_{sw}_{sh}_{is_16_9}"
+    bg_img = _cache.get(bg_key)
+    if bg_img is None:
+        bg_candidates = ["background_16_9.jpg", "background_16_9.png", "background_16_9.PNG"] if is_16_9 else ["background.jpg", "background.png", "Background.png", "background.PNG"]
+        bg_file = find_image_file(bg_candidates)
+        if bg_file:
+            try:
+                raw_bg = pygame.image.load(bg_file).convert()
+                bg_img = pygame.transform.scale(raw_bg, (sw, sh))
+                darker = pygame.Surface((sw, sh))
+                darker.set_alpha(165)
+                darker.fill((4, 12, 20))
+                bg_img.blit(darker, (0, 0))
+                _cache[bg_key] = bg_img
+            except Exception:
+                pass
 
-    header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
-    header_img = None
-    if header_file:
-        try:
-            raw_h = pygame.image.load(header_file).convert_alpha()
-            header_h = int(sh * 0.18)
-            header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
-            header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
-        except Exception:
-            pass
+    hdr_key = f"header_18_{sh}"
+    header_img = _cache.get(hdr_key)
+    if header_img is None:
+        header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+        if header_file:
+            try:
+                raw_h = pygame.image.load(header_file).convert_alpha()
+                header_h = int(sh * 0.18)
+                header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
+                header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
+                _cache[hdr_key] = header_img
+            except Exception:
+                pass
 
     def draw_centered(surf, y):
         screen.blit(surf, ((sw - surf.get_width()) // 2, y))

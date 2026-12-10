@@ -1,11 +1,11 @@
 # Datei: game_about.py
-# Version: 1.3.4
+# Version: 1.3.5
 # Über das Projekt & Lizenzvereinbarung im VisionPi2000 Cyber-Circuit-Design
 
 import pygame
 import os
 
-VERSION = "1.3.4"
+VERSION = "1.3.5"
 GAMES = ["Über das Projekt"]
 OPTIONS = ["Projektziel & Infos", "Lizenzvereinbarung"]
 
@@ -104,38 +104,49 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         except Exception:
             pass
 
+    if not hasattr(pygame, "_vp2000_cache"):
+        pygame._vp2000_cache = {}
+    _cache = pygame._vp2000_cache
     is_16_9 = (sw / float(sh)) > 1.5
-    bg_candidates = ["background_16_9.jpg", "background_16_9.png", "background_16_9.PNG"] if is_16_9 else ["background.jpg", "background.png", "Background.png", "background.PNG"]
-    bg_file = find_image_file(bg_candidates)
-    bg_img = None
-    if bg_file:
-        try:
-            raw_bg = pygame.image.load(bg_file).convert()
-            bg_img = pygame.transform.scale(raw_bg, (sw, sh))
-            darker = pygame.Surface((sw, sh))
-            darker.set_alpha(165)
-            darker.fill((4, 12, 20))
-            bg_img.blit(darker, (0, 0))
-        except Exception:
-            pass
+    bg_key = f"bg_{sw}_{sh}_{is_16_9}"
+    bg_img = _cache.get(bg_key)
+    if bg_img is None:
+        bg_candidates = ["background_16_9.jpg", "background_16_9.png", "background_16_9.PNG"] if is_16_9 else ["background.jpg", "background.png", "Background.png", "background.PNG"]
+        bg_file = find_image_file(bg_candidates)
+        if bg_file:
+            try:
+                raw_bg = pygame.image.load(bg_file).convert()
+                bg_img = pygame.transform.scale(raw_bg, (sw, sh))
+                darker = pygame.Surface((sw, sh))
+                darker.set_alpha(165)
+                darker.fill((4, 12, 20))
+                bg_img.blit(darker, (0, 0))
+                _cache[bg_key] = bg_img
+            except Exception:
+                pass
 
-    header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
-    header_img = None
-    if header_file:
-        try:
-            raw_h = pygame.image.load(header_file).convert_alpha()
-            header_h = int(sh * 0.16)
-            header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
-            header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
-        except Exception:
-            pass
+    hdr_key = f"header_16_{sh}"
+    header_img = _cache.get(hdr_key)
+    if header_img is None:
+        header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+        if header_file:
+            try:
+                raw_h = pygame.image.load(header_file).convert_alpha()
+                header_h = int(sh * 0.16)
+                header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
+                header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
+                _cache[hdr_key] = header_img
+            except Exception:
+                pass
 
-    qr_img = None
-    if os.path.exists("qrcode.png"):
+    qr_key = f"about_qr_{sh}"
+    qr_img = _cache.get(qr_key)
+    if qr_img is None and os.path.exists("qrcode.png"):
         try:
             qr_size = int(sh * 0.25)
             raw_qr = pygame.image.load("qrcode.png").convert()
             qr_img = pygame.transform.smoothscale(raw_qr, (qr_size, qr_size))
+            _cache[qr_key] = qr_img
         except Exception:
             pass
 

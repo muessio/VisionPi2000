@@ -1,5 +1,5 @@
 # Datei: display_mapper_Vision_Dart.py
-# Version: 1.1.6
+# Version: 1.1.7
 
 import time
 
@@ -426,13 +426,16 @@ class LoewenDisplay:
         self._stuck_active = False
         self._saved_buffer = None
         self.buffer = [[0 for _ in range(8)] for _ in range(9)]
-        self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
-        if not self.ser: return
+        if not self.ser:
+            self.last_sent = [[0 for _ in range(8)] for _ in range(9)]
+            return
         try:
             self.ser.write(b"CLEAR\n")
             self.ser.flush()
             time.sleep(0.03)
-        except: pass
+            self.last_sent = [[0 for _ in range(8)] for _ in range(9)]
+        except:
+            self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
 
     def update(self):
         if not self.ser: return

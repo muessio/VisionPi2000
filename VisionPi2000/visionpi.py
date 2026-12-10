@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.24
+# Version: 1.1.25
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.24"
+VERSION = "1.1.25"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -313,14 +313,28 @@ def find_image_file(preferred_names):
 
 
 def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
-    """Lädt und skaliert alle Spiel-Ressourcen einmalig während des Boot-Splashscreens."""
+    """Lädt und skaliert alle Spiel- & Menü-Ressourcen einmalig während des Boot-Splashscreens."""
     if raw_bg_surface is not None:
         game_bg = raw_bg_surface.copy()
         darker_overlay = pygame.Surface((sw, sh))
-        darker_overlay.set_alpha(160)
-        darker_overlay.fill((0, 0, 0))
+        darker_overlay.set_alpha(165)
+        darker_overlay.fill((4, 12, 20))
         game_bg.blit(darker_overlay, (0, 0))
         SHARED_GAME_ASSETS[f"bg_{sw}_{sh}_{is_16_9}"] = game_bg
+        SHARED_GAME_ASSETS[f"bg_dark160_{sw}_{sh}_{is_16_9}"] = game_bg
+
+    # Header-Logo für Untermenüs (18% & 16% Höhe) einmalig vorab skalieren
+    h_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+    if h_file:
+        try:
+            raw_h = pygame.image.load(h_file).convert_alpha()
+            GLOBAL_IMAGE_CACHE["header.png"] = raw_h
+            for pct, key_tag in ((0.18, "header_18"), (0.16, "header_16")):
+                hh = int(sh * pct)
+                hw = int(raw_h.get_width() * (hh / float(raw_h.get_height())))
+                SHARED_GAME_ASSETS[f"{key_tag}_{sh}"] = pygame.transform.smoothscale(raw_h, (hw, hh))
+        except Exception:
+            pass
 
     sound_files = [
         "sounds/click.wav", "sounds/start.wav", "sounds/victory.wav",
@@ -372,6 +386,7 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
             except Exception:
                 pass
     SHARED_GAME_ASSETS["ss_avatars"] = ss_imgs
+    SHARED_GAME_ASSETS["ss_avatars_100"] = ss_imgs
 
     font_ratios = [0.018, 0.020, 0.021, 0.022, 0.024, 0.025, 0.026, 0.028, 0.030, 0.032, 0.033, 0.034, 0.040, 0.044, 0.045, 0.12, 0.20]
     for r in font_ratios:
@@ -379,12 +394,18 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
         pygame.font.SysFont("arial", sz, bold=True)
         SHARED_GAME_ASSETS[f"font_{sz}"] = pygame.font.SysFont("arial", sz, bold=True)
 
-    for mod in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye]:
+    if not hasattr(pygame, "_vp2000_cache"):
+        pygame._vp2000_cache = {}
+    pygame._vp2000_cache.update(SHARED_GAME_ASSETS)
+
+    for mod in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_service, game_about, game_spieleanleitung, online_manager]:
         if mod is not None:
             if hasattr(mod, "_ASSET_CACHE") and isinstance(mod._ASSET_CACHE, dict):
                 mod._ASSET_CACHE.update(SHARED_GAME_ASSETS)
             else:
-                setattr(mod, "_ASSET_CACHE", SHARED_GAME_ASSETS)
+                setattr(mod, "_ASSET_CACHE", pygame._vp2000_cache)
+            if hasattr(mod, "_CACHE") and isinstance(mod._CACHE, dict):
+                mod._CACHE.update(SHARED_GAME_ASSETS)
 
 
 class ScreenSaver:
@@ -700,11 +721,17 @@ def main():
 
     screensaver = ScreenSaver(TARGET_WIDTH, TARGET_HEIGHT, is_16_9)
 
-    header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
     header_img = None
-    if header_file:
+    raw_h = GLOBAL_IMAGE_CACHE.get("header.png")
+    if raw_h is None:
+        header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+        if header_file:
+            try:
+                raw_h = pygame.image.load(header_file).convert_alpha()
+            except Exception:
+                raw_h = None
+    if raw_h is not None:
         try:
-            raw_h = pygame.image.load(header_file).convert_alpha()
             header_h = int(TARGET_HEIGHT * 0.36 * 1.15)
             header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
             header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
@@ -796,6 +823,7 @@ def main():
     display.clear_all()
     update_menu_hardware_display()
     screensaver.reset_timer()
+    menu_dirty = True
 
     while running:
         if time.time() - last_gc_collect > 60.0:
@@ -838,6 +866,7 @@ def main():
         for e in pygame.event.get():
             if e.type in [pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN]:
                 if screensaver.reset_timer():
+                    menu_dirty = True
                     raw_data = None
                     continue
             if e.type == pygame.QUIT or (e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE):
@@ -851,6 +880,7 @@ def main():
 
         if raw_data:
             if screensaver.reset_timer():
+                menu_dirty = True
                 raw_data = None
                 continue
 
@@ -936,6 +966,7 @@ def main():
             trigger_info = False
             raw_data = None
             screensaver.reset_timer()
+            menu_dirty = True
 
         if raw_data:
             if raw_data in ["BTN:RED", "BTN:BLUE", "BTN:GREY", "BTN:PLAYER"]:
@@ -954,6 +985,7 @@ def main():
                         players = players + 1 if players < 8 else 1
                         if players == 8 and "Berry" in modes[sel_mode]: sel_mode = 0
                 update_menu_hardware_display()
+                menu_dirty = True
             elif raw_data == "BTN:START":
                 if sound_start: sound_start.play()
                 if ser:
@@ -986,6 +1018,7 @@ def main():
                     pygame.event.clear()
                     gc.collect()
                     screensaver.reset_timer()
+                    menu_dirty = True
 
         if screensaver.check():
             screensaver.update_and_draw(screen)
@@ -993,36 +1026,38 @@ def main():
             clock.tick(30)
             continue
 
-        if bg_img: screen.blit(bg_img, (0, 0))
-        else: screen.fill((0,0,0))
-        
-        header_y_pos = 0 
-        if header_img: 
-            screen.blit(header_img, ((TARGET_WIDTH - header_img.get_width()) // 2, header_y_pos))
-        else:
-            hx = (TARGET_WIDTH - big_font.render("VisionPi2000", True, (255,205,45)).get_width()) // 2
-            screen.blit(big_font.render("VisionPi2000", True, (255,205,45)), (hx, header_y_pos + 10))
-        
-        cw = int(TARGET_WIDTH * 0.28)
-        ch = int(TARGET_HEIGHT * 0.48)  
-        pad = int(TARGET_WIDTH * 0.03)
-        sx = (TARGET_WIDTH - (3 * cw + 2 * pad)) // 2
-        
-        sy = int(TARGET_HEIGHT * 0.38)  
-        
-        draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
-        draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
-        draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
+        if menu_dirty:
+            if bg_img: screen.blit(bg_img, (0, 0))
+            else: screen.fill((0,0,0))
+            
+            header_y_pos = 0 
+            if header_img: 
+                screen.blit(header_img, ((TARGET_WIDTH - header_img.get_width()) // 2, header_y_pos))
+            else:
+                hx = (TARGET_WIDTH - big_font.render("VisionPi2000", True, (255,205,45)).get_width()) // 2
+                screen.blit(big_font.render("VisionPi2000", True, (255,205,45)), (hx, header_y_pos + 10))
+            
+            cw = int(TARGET_WIDTH * 0.28)
+            ch = int(TARGET_HEIGHT * 0.48)  
+            pad = int(TARGET_WIDTH * 0.03)
+            sx = (TARGET_WIDTH - (3 * cw + 2 * pad)) // 2
+            
+            sy = int(TARGET_HEIGHT * 0.38)  
+            
+            draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
+            draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
+            draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
 
-        if current_game_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
-            screen.blit(big_font.render("System-Funktion", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-            screen.blit(font.render("Wähle eine Option mit Rot/Blau und starte mit START", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
-        else:
-            berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
-            screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-            screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+            if current_game_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
+                screen.blit(big_font.render("System-Funktion", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
+                screen.blit(font.render("Wähle eine Option mit Rot/Blau und starte mit START", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+            else:
+                berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
+                screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
+                screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
 
-        pygame.display.flip()
+            pygame.display.flip()
+            menu_dirty = False
         clock.tick(30)
 
     display.set_light(False) 
