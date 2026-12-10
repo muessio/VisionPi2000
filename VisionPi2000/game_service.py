@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.0
+# Version: 1.5.1
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -424,43 +424,30 @@ def _classify_wifi_protocol(key_mgmt="", scan_security="", wpa_cli_km=""):
 
 
 def _get_active_wifi_protocol(scan_security=""):
-    """Ermittelt das tatsächlich ausgehandelte WLAN-Protokoll (WPA / WPA2 / WPA3 / Offen) ohne Scan."""
-    wpa_km = ""
+    """Ermittelt das aktive WLAN-Protokoll (WPA / WPA2 / WPA3 / Offen) rein über nmcli (ohne wpa_cli-Zugriff)."""
+    nm_km = ""
     try:
-        st_res = subprocess.run(
-            ["sudo", "wpa_cli", "-i", "wlan0", "status"],
-            capture_output=True, text=True, timeout=1
+        dev_res = subprocess.run(
+            ["nmcli", "-t", "-f", "GENERAL.CONNECTION", "dev", "show", "wlan0"],
+            capture_output=True, text=True, timeout=2
         )
-        m_km = re.search(r'^key_mgmt=(.+)$', st_res.stdout or "", re.MULTILINE)
-        if m_km:
-            wpa_km = m_km.group(1).strip()
+        con_name = ""
+        for line in (dev_res.stdout or "").splitlines():
+            if line.startswith("GENERAL.CONNECTION:"):
+                val = line.split(":", 1)[1].strip()
+                if val and val != "--":
+                    con_name = val
+                break
+        if con_name:
+            km_res = subprocess.run(
+                ["nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", con_name],
+                capture_output=True, text=True, timeout=2
+            )
+            nm_km = (km_res.stdout or "").strip()
     except Exception:
         pass
 
-    nm_km = ""
-    if not wpa_km:
-        try:
-            dev_res = subprocess.run(
-                ["nmcli", "-t", "-f", "GENERAL.CONNECTION", "dev", "show", "wlan0"],
-                capture_output=True, text=True, timeout=2
-            )
-            con_name = ""
-            for line in (dev_res.stdout or "").splitlines():
-                if line.startswith("GENERAL.CONNECTION:"):
-                    val = line.split(":", 1)[1].strip()
-                    if val and val != "--":
-                        con_name = val
-                    break
-            if con_name:
-                km_res = subprocess.run(
-                    ["nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", con_name],
-                    capture_output=True, text=True, timeout=2
-                )
-                nm_km = (km_res.stdout or "").strip()
-        except Exception:
-            pass
-
-    return _classify_wifi_protocol(key_mgmt=nm_km, scan_security=scan_security, wpa_cli_km=wpa_km)
+    return _classify_wifi_protocol(key_mgmt=nm_km, scan_security=scan_security, wpa_cli_km="")
 
 
 def get_network_details(prev_stats=None):
@@ -827,16 +814,22 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
 
     def _prepare_fresh_boot_like_state():
         """Stellt beim WPS-Start gezielt einen sauberen Startzustand (ohne alte wpa/NM/AP-Reste) her."""
-        _stop_supplicant_clean()
-        _run_sudo_logged(f"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
+        bg_stop = getattr(pygame, "_vp2000_wifi_stop", None)
+        if bg_stop is not None:
+            try:
+                bg_stop.set()
+            except Exception:
+                pass
+        _run_sudo_logged(f"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; nmcli device disconnect wlan0 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
         _run_sudo_logged("systemctl stop NetworkManager || true", log_lines, timeout=10)
         _run_sudo_logged("systemctl stop wpa_supplicant || true", log_lines, timeout=10)
+        _stop_supplicant_clean()
         _run_sudo_logged("rm -f /tmp/wps_temp.conf /tmp/wpa_wps_debug.log", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 down || true", log_lines, timeout=5)
-        time.sleep(0.4)
+        time.sleep(0.5)
         _run_sudo_logged("rfkill unblock wifi || true", log_lines, timeout=5)
         _run_sudo_logged("iw reg set DE || true", log_lines, timeout=5)
-        _run_sudo_logged("iw dev wlan0 set type managed || ip link set wlan0 mode default || true", log_lines, timeout=5)
+        _run_sudo_logged("iw dev wlan0 set type managed || true; ip link set wlan0 mode default || true", log_lines, timeout=5)
         _run_sudo_logged("ip link set wlan0 up || true", log_lines, timeout=5)
         _run_sudo_logged("iw dev wlan0 set power_save off || true", log_lines, timeout=5)
         time.sleep(1.0)
@@ -1476,6 +1469,12 @@ def do_hotspot_setup(screen, bg_img, header_img, role_font, font, sub_font, smal
         pygame.display.flip()
         pygame.event.pump()
 
+    bg_stop = getattr(pygame, "_vp2000_wifi_stop", None)
+    if bg_stop is not None:
+        try:
+            bg_stop.set()
+        except Exception:
+            pass
     _draw_status("Scanne verfügbare WLAN-Netzwerke...", "Bitte kurz warten (ca. 3–5 Sekunden)...")
     scanned_networks = _scan_wifi_networks()
 
