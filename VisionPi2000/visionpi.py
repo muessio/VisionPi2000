@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.2.1-main
+# Version: 1.2.2-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.1-main"
+VERSION = "1.2.2-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -291,20 +291,26 @@ def _apply_nmcli_wifi_profile(ssid, password, key_mgmt):
     return up_res.returncode == 0
 
 
+_WIFI_BG_STOP = threading.Event()
+
+
 def ensure_wifi_connection(settings):
-    """Läuft im Hintergrund-Thread, unterstützt WPA2, WPA2/WPA3-Mixed und WPA3-Only."""
+    """Läuft im Hintergrund-Thread, unterstützt WPA2, WPA2/WPA3-Mixed und WPA3-Only.
+    Bricht sofort ab, sobald WPS oder Hotspot-Setup im Service-Menü gestartet werden.
+    """
     ssid = settings.get("wifi_ssid", "").strip()
     password = settings.get("wifi_password", "").strip()
     if not ssid:
         return
 
     try:
-        if _get_active_wifi_ssid() == ssid:
+        if _WIFI_BG_STOP.is_set() or _get_active_wifi_ssid() == ssid:
             return
 
-        time.sleep(4)
+        if _WIFI_BG_STOP.wait(4.0):
+            return
         current_ssid = _get_active_wifi_ssid()
-        if current_ssid == ssid:
+        if _WIFI_BG_STOP.is_set() or current_ssid == ssid:
             return
 
         print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
@@ -318,26 +324,32 @@ def ensure_wifi_connection(settings):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
             )
 
+        if _WIFI_BG_STOP.is_set():
+            return
         subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        time.sleep(2)
+        if _WIFI_BG_STOP.wait(2.0):
+            return
 
         if password:
             connected = False
             for km in _detect_wifi_key_mgmt_order(ssid, password):
+                if _WIFI_BG_STOP.is_set():
+                    return
                 if _apply_nmcli_wifi_profile(ssid, password, km):
                     connected = True
                     break
-            if not connected:
+            if not connected and not _WIFI_BG_STOP.is_set():
                 subprocess.run(
                     ["sudo", "nmcli", "device", "wifi", "connect", ssid, "password", password],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
                 )
         else:
-            subprocess.run(
-                ["sudo", "nmcli", "device", "wifi", "connect", ssid],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
-            )
+            if not _WIFI_BG_STOP.is_set():
+                subprocess.run(
+                    ["sudo", "nmcli", "device", "wifi", "connect", ssid],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
+                )
     except Exception as e:
         print(f"WLAN Auto-Connect Fehler: {e}")
 
@@ -689,6 +701,7 @@ def main():
     pygame.mixer.Sound = _cached_sound
     
     settings = load_settings()
+    pygame._vp2000_wifi_stop = _WIFI_BG_STOP
     threading.Thread(target=ensure_wifi_connection, args=(settings,), daemon=True).start()
     
     is_16_9 = (settings.get("format", "4:3") == "16:9")
