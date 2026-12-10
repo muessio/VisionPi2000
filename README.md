@@ -176,39 +176,43 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 12/2026 – Neue Smartphone-Web-Fernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
+### 12/2026
 
-- **Web-Streamer & neue Smartphone-Web-Fernsteuerung (`web_streamer.py` v1.1.14):**
-  - **Neu eingeführte Web-Fernbedienung:** Über die Weboberfläche (`http://<IP-des-Pi>:8080`) lässt sich der Automat jetzt direkt per Smartphone oder Tablet fernsteuern (alle 5 Gehäusetasten: Rot, Blau, Grau, Start, Spielerwechsel – inkl. ein-/ausblendbarem TV-Modus).
-  - **Minimale Reaktionszeit:** Direkte Touch-Auslösung über `onpointerdown`, `TCP_NODELAY` sowie dynamische 5-Sekunden-Framerate-Priorisierung bei Tastenbetätigung.
+#### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.0`)
+
+- **Hauptmenü (`visionpi.py` v1.2.0):**
+  - **Neues, ruhiges Hauptmenü („System & Hilfe“):** Das rollierende Menü wurde durch feste Listen ersetzt. *Service-Menü*, *Spieleanleitung* und *Über das Projekt* sind nun unter dem Punkt **System & Hilfe** gebündelt (Bereich per Blau, Unterpunkt per Grau) – alle Einträge passen ohne Scrollen ins 4:3- und 16:9-Layout.
+  - **Zentraler Asset-Cache & Leerlauf-Optimierung:** `preload_all_game_assets()` befüllt nun zentral `pygame._vp2000_cache` für alle 8 Spiele und 4 Untermenüs (inkl. vorgeskalierter Header). Ein `menu_dirty`-Flag verhindert unnötiges Neuzeichnen im Leerlauf und startet den Web-Livestream bei Client-Verbindung sofort ohne Tastendruck.
+  - **Zentraler IR-Filter:** `StuckSerialProxy` unterstützt nun `set_ir_enabled()` und filtert `IR:DETECT` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
+- **Service-Menü (`game_service.py` v1.4.0):**
+  - **IR-Sensor-Schalter:** Neuer Menüpunkt *„IR-Sensor (Spielerwechsel-Erkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
+  - **Sensoren-Diagnose:** Zeigt bei deaktiviertem IR-Sensor eindeutig `DEAKTIVIERT (in Einstellungen)` in Rot an.
+  - **Performance:** Nutzt den zentralen Asset-Cache; statische Hinweistexte im WLAN-Hotspot-Setup werden vorab gerendert statt in jedem Frame.
+- **Arduino-Firmware (`v1.7.0`):**
+  - Neue serielle Befehle `IR:ON` und `IR:OFF`, um die IR-Sensor-Ausgabe bei Bedarf direkt auf dem Arduino Mega abzuschalten.
+- **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.7):**
+  - Setzt `last_sent` nach `CLEAR` direkt auf `0` statt `-1` – spart bis zu 72 unnötige serielle Befehle pro Spiel-/Menüwechsel (~0,85 s schneller).
+- **Untermenüs & Bild-Assets (`game_about.py` v1.3.5, `game_spieleanleitung.py` v1.2.8, `online_manager.py` v1.2.6):**
+  - Vollständig an den zentralen Asset-Cache angebunden; Hintergründe als kompakte JPGs (`background.jpg`, `background_16_9.jpg`) und *Bullseye-Berry*-Avatare auf 512×512 optimiert.
+
+#### Web-Fernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
+
+- **Web-Streamer & Smartphone-Web-Fernsteuerung (`web_streamer.py` v1.1.14):**
+  - Neue Browser-Fernbedienung über `http://<IP-des-Pi>:8080` für alle 5 Automaten-Tasten (inkl. TV-Modus, `onpointerdown`, `TCP_NODELAY` und dynamischer 5-Sekunden-Framerate-Priorisierung).
 - **Fruit Splasher (`game_fruit_splasher.py` v1.3.4):**
   - Behebt desynchronisierte 7-Segment-Anzeigen nach dem Spielsieg (Entfernung blockierender Sleeps) und optimiert Animationen durch Icon-Caching sowie Delta-Time-Steuerung.
 - **Service-Menü (`game_service.py` v1.3.5):**
-  - **Neuer Menüpunkt „WLAN-Hotspot (Setup)“:** Startet temporär den Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (WLAN-Verbindung und Setup-Webseite auf Port `8081`), zweizeiligem Hinweistext und sauberem Zurücksetzen von `wlan0` in den Station-Modus (`managed` / `default`) sowie Bereinigung von `dnsmasq`- und AP-Resten beim Beenden, sodass anschließendes WPS ohne Neustart zuverlässig funktioniert.
-  - **Frischer Startzustand für WPS:** Räumt vor `wpa_supplicant` alte Sessions, AP-Reste und temporäre Dateien auf und setzt `wlan0` sauber zurück.
+  - Neuer Menüpunkt **„WLAN-Hotspot (Setup)“** (`VisionPi2000-Setup`, Port `8081`) mit zwei QR-Codes, sauberem Station-Mode-Reset (`wlan0`) und frischem Startzustand für WPS.
 - **GitHub-Actions Image-Workflow (`.github/workflows/build-pi-image.yml`):**
-  - Saubere Branch-Übergabe (`stable` / `main`) an `Software_u_Setup.sh`, Branch-Kennzeichnung in Image-Dateiname und Release-Tag sowie neue Start-Eingaben für Release-Notizen (`changelog`) und Pre-Release-Status (`prerelease`).
+  - Saubere Branch-Übergabe (`stable` / `main`) an `Software_u_Setup.sh`, Branch-Kennzeichnung in Image-Dateiname und Release-Tag sowie Start-Eingaben für Release-Notizen (`changelog`) und Pre-Release-Status (`prerelease`).
 
-### 12/2026 – Stuck-Dart-Erkennung, rollierendes Hauptmenü, WPS- & Firmware-Fix
+#### Stuck-Dart-Erkennung, WPS- & Firmware-Fix
 
-- **Arduino-Firmware (`v1.6.5`):**
-  - **Echte Matrix-Flankenerkennung:** Jedes Segment meldet pro Einschlag exakt einmal `HIT` und bleibt bis zum sauberen Öffnen gesperrt – Mehrfachzählungen bei klemmenden Darts oder Segmenten sind damit ausgeschlossen.
-  - **Stuck-Dart-Erkennung (1000 ms):** Bleibt ein Kontakt länger als 1 Sekunde geschlossen, sendet der Arduino `STUCK:<Segment>` und pausiert den Piezo-Fehlwurf-Sensor, sodass beim Befreien des Darts kein Fehlwurf gezählt wird. Nach 300 ms stabil offenem Kontakt erfolgt automatisch die Entwarnung (`STUCK:CLEAR`).
-  - **Boot-Schutz & Diagnose-Befehle:** Beim Einschalten bereits klemmende Segmente lösen keinen Geister-Treffer aus. Zusätzlich stehen die seriellen Befehle `STUCK:IGNORE` und `STUCK:CHECK` bereit.
-- **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.6):**
-  - Neue Methoden `show_stuck()` und `clear_stuck()` integriert: Bei einem klemmenden Segment zeigen die Cricket-7-Segment-Anzeigen sauber **`FA IL`** sowie hinten das betroffene Feld (inkl. `d`/`t`-Kennung) bzw. das Bullseye-Icon. Sobald das Segment wieder frei ist, wird der vorherige Display-Zustand automatisch 1:1 wiederhergestellt.
-- **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.20):**
-  - **Zentraler `StuckSerialProxy`:** Fängt `STUCK:`- und `STUCK:CLEAR`-Meldungen zentral für das Hauptmenü und alle Spielmodule ab – 100 % abwärtskompatibel zu nicht aktualisierten Arduinos (`v1.6.4` oder älter) sowie anderen Display-Mappern.
-  - **Rollierende Listen für alle 3 Spalten (`SPIEL`, `OPTION`, `MODUS`):** Der aktuell ausgewählte Eintrag steht immer ganz oben, die restlichen Einträge rollen darunter durch. Die sichtbare Zeilenanzahl wird dynamisch aus der Spaltenhöhe berechnet (inkl. dezentem `▼`-Hinweis bei Überlänge) – kein Überlauf mehr im 4:3-Layout, ohne die Schriftgröße verkleinern zu müssen.
-- **Service-Menü (`game_service.py` v1.2.16):**
-  - **Ausfallsicheres Online-Update:** Strikte Branch-Whitelist (`stable` / `main`), HTTPS-`curl` mit festen Verbindungs-/Gesamt-Timeouts sowie automatischer Neustart zurück ins Hauptmenü (`os.execv`) bei Netzwerk- oder Download-Fehlern statt Hängenbleiben im schwarzen Bildschirm.
-  - **Zuverlässige Protokollierung:** Die Boot-Partition wird für den Update-Vorgang gezielt schreibbar eingehängt, sodass `update_log.txt` vollständig auf `bootfs` geschrieben und im Fehlerfall wieder schreibgeschützt verriegelt wird.
-  - **Stabile WPS-Schnellkopplung (2,4-GHz-Handshake & Dual-Band-Betrieb):** Harter `wlan0`-Reset (`down`/`up`, `rfkill unblock wifi`, `power_save off`), `wpa_supplicant` im reinen `nl80211`-Modus (`p2p_disabled=1`, `pmf=0`), gezielte 2,4-GHz-Erkennung mit Standard-`wps_pbc`, automatischem `brcmfmac`-Treiber-Reload (`roamoff=1`) bei `status_code=16` sowie automatischem Diagnose-Log (`/boot/firmware/wps_log.txt`). Nach erfolgreicher Kopplung nutzt der NetworkManager wieder frei 2,4 GHz und 5 GHz.
-  - **Erweitertes WLAN-Statusmenü & Speedtest:** Live-Anzeige von Frequenzband & Kanal (`2,4 GHz` / `5 GHz`), Link-Rate (`MBit/s`), Signalstärke (`dBm` / `%`), LAN-Fallback (`eth0`) sowie Live-Traffic (`↓ / ↑`) mit 2,5-Sekunden-Auto-Refresh (scan-frei per `/usr/sbin/iw` und `nmcli --rescan no`). Über die **graue Taste** lässt sich zudem ein SD-Karten-freier Netto-Download-Speedtest inkl. Ping (nach `/dev/null`) starten.
-- **Setup-, Update-Skripte & Image-Build (`Pi_Setup/Software_u_Setup.sh`, `Pi_Setup/Update.sh`, `.github/workflows/build-pi-image.yml`):**
-  - **Geprüfte BCM43455-WLAN-Firmware (`7.45.265`):** Die stabile Firmware-Binärdatei (`cyfmac43455-sdio-standard.bin`) liegt direkt im Repository unter `Pi_Setup/` und wird bei Erstinstallation, Online-Update (OverlayFS-sicher nach `/media/root-ro/lib/firmware/cypress/`) und im GitHub-Actions-Image-Build automatisch eingespielt und verifiziert.
-  - **Kaltstart-Netzwerkprüfung & Timeouts:** `Update.sh` wartet vor dem Download bis zu 20 Sekunden auf eine aktive GitHub-Verbindung und sichert alle `git clone`-Aufrufe (`VisionPi2000`, `paho-mqtt`, `python-qrcode`) mit 90-Sekunden-Timeout und bis zu 3 Wiederholungen ab.
-  - **WLAN-Boot-Optimierung:** `openbox/autostart` prüft nun vor dem Neuverbinden, ob das gespeicherte WLAN bereits aktiv ist, und verhindert so Verbindungs-Kollisionen direkt nach dem Kaltstart.
+- **Arduino-Firmware (`v1.6.5`):** Echte Matrix-Flankenerkennung, 1000-ms-Stuck-Dart-Erkennung (`STUCK:<Segment>` / `STUCK:CLEAR`, Piezo-Pause während Stuck), Boot-Schutz sowie `STUCK:IGNORE` und `STUCK:CHECK`.
+- **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.6):** Neue Methoden `show_stuck()` (`FA IL` + betroffenes Segment/Bullseye) und `clear_stuck()` mit automatischer Wiederherstellung des vorherigen Display-Zustands.
+- **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.20):** Zentraler `StuckSerialProxy` für Hauptmenü und alle Spielmodule.
+- **Service-Menü (`game_service.py` v1.2.16):** Ausfallsicheres Online-Update mit Branch-Whitelist, Timeouts und `update_log.txt` auf `bootfs`; stabile 2,4-GHz-WPS-Kopplung mit Dual-Band-Betrieb; erweitertes WLAN-Statusmenü (Band/Kanal, Link-Rate, Signal, LAN-Fallback, Live-Traffic & Netto-Speedtest).
+- **Setup-, Update-Skripte & Image-Build:** Geprüfte BCM43455-WLAN-Firmware (`7.45.265`) direkt aus `Pi_Setup/`, Kaltstart-Netzwerkprüfung & `git clone`-Timeouts in `Update.sh` sowie optimierter WLAN-Restore in `openbox/autostart`.
 
 ### 11/2026 – Image-Build-Fix, „Cyber Rallye“, Cricket-Spieler-LEDs & Sensorik-/UI-Feinschliff
 
