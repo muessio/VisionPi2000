@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.2.4-main
+# Version: 1.2.5-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.4-main"
+VERSION = "1.2.5-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -216,6 +216,17 @@ def _find_sys_bin(name):
     return name
 
 
+_WIFI_BG_STOP = threading.Event()
+_WIFI_BG_LOCK = threading.Lock()
+_WIFI_WATCHDOG_STATE = {
+    "gw_ip": "",
+    "gw_ok": None,
+    "last_check": 0.0,
+    "restarts": 0,
+    "status_note": ""
+}
+
+
 def _get_active_wifi_ssid():
     """Liest die aktuell verbundene WLAN-SSID direkt über iw (ohne Scan-Cache), mit nmcli-Fallback."""
     try:
@@ -266,6 +277,56 @@ def _has_valid_wlan_ip():
     return False
 
 
+def _get_wlan_gateway():
+    """Liest die Default-Gateway-IPv4 von wlan0 (z. B. Router-IP 192.168.178.1)."""
+    try:
+        res = subprocess.run(
+            [_find_sys_bin("ip"), "-4", "route", "show", "dev", "wlan0", "default"],
+            capture_output=True, text=True, timeout=2
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = line.split()
+            if "via" in parts:
+                idx = parts.index("via")
+                if idx + 1 < len(parts):
+                    return parts[idx + 1].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _can_reach_gateway():
+    """Prüft echte Layer-3-Erreichbarkeit per kurzem Ping an den Router (erkennt Zombie-Links trotz 'Connected')."""
+    gw = _get_wlan_gateway()
+    _WIFI_WATCHDOG_STATE["gw_ip"] = gw
+    if not gw:
+        _WIFI_WATCHDOG_STATE["gw_ok"] = False
+        _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+        return False
+
+    ping_bin = _find_sys_bin("ping")
+    for attempt in range(2):
+        if _WIFI_BG_STOP.is_set():
+            return True
+        try:
+            res = subprocess.run(
+                [ping_bin, "-I", "wlan0", "-c", "1", "-W", "2", gw],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4
+            )
+            if res.returncode == 0:
+                _WIFI_WATCHDOG_STATE["gw_ok"] = True
+                _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+                return True
+        except Exception:
+            pass
+        if attempt == 0:
+            time.sleep(1.0)
+
+    _WIFI_WATCHDOG_STATE["gw_ok"] = False
+    _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+    return False
+
+
 def _is_hotspot_active():
     """Prüft, ob der temporäre Setup-Hotspot aktiv ist (dann darf der Watchdog nicht eingreifen)."""
     try:
@@ -281,16 +342,47 @@ def _is_hotspot_active():
     return False
 
 
-def _is_wifi_healthy(target_ssid):
-    """True, wenn wlan0 mit der Ziel-SSID verbunden ist und eine gültige IPv4-Adresse hält."""
+def _is_wifi_healthy(target_ssid, check_gateway=True):
+    """True, wenn wlan0 mit der Ziel-SSID verbunden ist, eine IPv4 hat und der Router erreichbar ist."""
     if not target_ssid:
         return True
-    return (_get_active_wifi_ssid() == target_ssid) and _has_valid_wlan_ip()
+    if _get_active_wifi_ssid() != target_ssid:
+        _WIFI_WATCHDOG_STATE["gw_ok"] = False
+        _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+        return False
+    if not _has_valid_wlan_ip():
+        _WIFI_WATCHDOG_STATE["gw_ok"] = False
+        _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+        return False
+    if check_gateway:
+        return _can_reach_gateway()
+    return True
 
 
 def _is_raw_hex_psk(password):
     """Prüft, ob ein 64-stelliger Hex-PSK (z. B. aus WPS) statt eines Klartext-Passworts vorliegt."""
     return len(password) == 64 and all(c in "0123456789abcdefABCDEF" for c in password)
+
+
+def _scan_ssid_security_flags(ssid):
+    """Liest die vom AP beworbenen Security-Flags ('sae', 'wpa-psk') für eine SSID ohne neuen Scan."""
+    sec_flags = set()
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "SSID,SECURITY", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=4
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = line.rsplit(":", 1)
+            if len(parts) == 2 and parts[0].replace("\\:", ":").strip() == ssid:
+                sec_upper = parts[1].upper()
+                if "WPA3" in sec_upper or "SAE" in sec_upper:
+                    sec_flags.add("sae")
+                if "WPA2" in sec_upper or "WPA1" in sec_upper:
+                    sec_flags.add("wpa-psk")
+    except Exception:
+        pass
+    return sec_flags
 
 
 def _detect_wifi_key_mgmt_order(ssid, password):
@@ -299,31 +391,18 @@ def _detect_wifi_key_mgmt_order(ssid, password):
         # SAE (WPA3) unterstützt technisch keinen 64-stelligen Hex-PSK, nur Klartext-Passphrasen
         return ["wpa-psk"]
 
-    try:
-        res = subprocess.run(
-            ["nmcli", "-t", "-f", "SSID,SECURITY", "dev", "wifi", "list", "--rescan", "no"],
-            capture_output=True, text=True, timeout=4
-        )
-        sec_flags = set()
-        for line in res.stdout.splitlines():
-            parts = line.rsplit(":", 1)
-            if len(parts) == 2 and parts[0].replace("\\:", ":").strip() == ssid:
-                sec_upper = parts[1].upper()
-                if "WPA3" in sec_upper or "SAE" in sec_upper:
-                    sec_flags.add("sae")
-                if "WPA2" in sec_upper or "WPA1" in sec_upper:
-                    sec_flags.add("wpa-psk")
-        if "sae" in sec_flags:
-            return ["sae", "wpa-psk"]
-        if "wpa-psk" in sec_flags:
-            return ["wpa-psk", "sae"]
-    except Exception:
-        pass
+    sec_flags = _scan_ssid_security_flags(ssid)
+    if "sae" in sec_flags and "wpa-psk" not in sec_flags:
+        return ["sae"]
+    if "sae" in sec_flags:
+        return ["sae", "wpa-psk"]
+    if "wpa-psk" in sec_flags:
+        return ["wpa-psk", "sae"]
     return ["wpa-psk", "sae"]
 
 
-def _harden_active_wifi_profile():
-    """Härtet ein bereits aktives WLAN-Profil (auth-retries=0, autoconnect-retries=0, PMF=3 bei SAE), ohne die Verbindung zu trennen."""
+def _harden_active_wifi_profile(ssid="", password=""):
+    """Härtet das aktive WLAN-Profil. Bei einem reinen WPA3-AP wird ein altes wpa-psk-Profil sauber auf sae + pmf=3 umgestellt."""
     try:
         dev_res = subprocess.run(
             ["nmcli", "-t", "-f", "GENERAL.CONNECTION", "dev", "show", "wlan0"],
@@ -338,16 +417,27 @@ def _harden_active_wifi_profile():
                 break
         if not con_name:
             return
+
         km_res = subprocess.run(
             ["nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", con_name],
             capture_output=True, text=True, timeout=2
         )
         km = (km_res.stdout or "").strip().lower()
+        sec_flags = _scan_ssid_security_flags(ssid) if ssid else set()
+        ap_is_wpa3_only = ("sae" in sec_flags) and ("wpa-psk" not in sec_flags)
+
+        # NetworkManager 1.52 Auto-Reconnect-Bug: Ein wpa-psk-Profil matched keinen reinen WPA3-SAE-AP!
+        if ap_is_wpa3_only and km != "sae" and password and not _is_raw_hex_psk(password):
+            print(f"WLAN-Härtung: Upgrade '{con_name}' von '{km}' auf natives WPA3 (sae + pmf=3)...")
+            _apply_nmcli_wifi_profile(ssid, password, "sae")
+            return
+
         cmd = [
             "sudo", "nmcli", "connection", "modify", con_name,
             "connection.autoconnect", "yes",
             "connection.autoconnect-retries", "0",
             "connection.auth-retries", "0",
+            "802-11-wireless.hidden", "no",
             "802-11-wireless.powersave", "2"
         ]
         if km == "sae":
@@ -368,6 +458,7 @@ def _apply_nmcli_wifi_profile(ssid, password, key_mgmt):
             "802-11-wireless.ssid", ssid,
             "802-11-wireless.bssid", "",
             "802-11-wireless.band", "",
+            "802-11-wireless.hidden", "no",
             "802-11-wireless.powersave", "2",
             "802-11-wireless-security.key-mgmt", key_mgmt,
             "802-11-wireless-security.psk", password,
@@ -387,6 +478,7 @@ def _apply_nmcli_wifi_profile(ssid, password, key_mgmt):
             [
                 "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
                 "con-name", "VisionPi-Setup", "ssid", ssid,
+                "802-11-wireless.hidden", "no",
                 "802-11-wireless.powersave", "2",
                 "802-11-wireless-security.key-mgmt", key_mgmt,
                 "802-11-wireless-security.psk", password,
@@ -404,10 +496,14 @@ def _apply_nmcli_wifi_profile(ssid, password, key_mgmt):
     return up_res.returncode == 0
 
 
-def _connect_target_wifi(ssid, password):
+def _connect_target_wifi(ssid, password, force_disconnect=False):
     """Stellt die Verbindung zur Ziel-SSID her (WPA2, Mixed & WPA3-Only)."""
     if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
         return False
+
+    if force_disconnect:
+        subprocess.run(["sudo", "nmcli", "device", "disconnect", "wlan0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        time.sleep(0.8)
 
     subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
@@ -426,7 +522,7 @@ def _connect_target_wifi(ssid, password):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
             )
             if res.returncode == 0:
-                _harden_active_wifi_profile()
+                _harden_active_wifi_profile(ssid, password)
                 return True
         return False
     else:
@@ -436,13 +532,13 @@ def _connect_target_wifi(ssid, password):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
             )
             if res.returncode == 0:
-                _harden_active_wifi_profile()
+                _harden_active_wifi_profile(ssid, password)
                 return True
         return False
 
 
 def _reload_brcmfmac_driver():
-    """Lädt das Broadcom-WLAN-Modul sauber neu, falls die Firmware nach einem WPA3-SAE-Abbruch im Scan-Fehler (-52) hängt."""
+    """Lädt das Broadcom-WLAN-Modul sauber neu, falls die Firmware nach einem WPA3-SAE-Abbruch hängt."""
     if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
         return False
     try:
@@ -466,13 +562,10 @@ def _reload_brcmfmac_driver():
             ["sudo", _find_sys_bin("iw"), "dev", "wlan0", "set", "power_save", "off"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4
         )
-        time.sleep(1.5)
+        time.sleep(2.0)
         return os.path.exists("/sys/class/net/wlan0")
     except Exception:
         return False
-
-
-_WIFI_BG_STOP = threading.Event()
 
 
 def _watchdog_sleep(seconds):
@@ -486,36 +579,38 @@ def _watchdog_sleep(seconds):
 
 
 def ensure_wifi_connection(settings):
-    """Boot-Verbindung + dauerhafter WLAN-Watchdog (WPA2, Mixed & WPA3-Only, ohne SD-Schreibzugriffe).
-    Pausiert automatisch während WPS oder Hotspot-Setup im Service-Menü.
+    """Boot-Verbindung + dauerhafter Layer-3-WLAN-Watchdog (WPA2, Mixed & WPA3-Only, ohne SD-Schreibzugriffe).
+    Pausiert automatisch (inkl. Lock) während WPS oder Hotspot-Setup im Service-Menü.
     """
     try:
         ssid = settings.get("wifi_ssid", "").strip()
         password = settings.get("wifi_password", "").strip()
 
-        # 1. Boot-Phase: bestehendes Profil härten oder Verbindung aktiv herstellen
+        # 1. Boot-Phase: bestehendes Profil härten/auf natives SAE upgraden oder Verbindung aktiv herstellen
         if ssid and not _WIFI_BG_STOP.is_set():
-            if _is_wifi_healthy(ssid):
-                _harden_active_wifi_profile()
-            else:
+            with _WIFI_BG_LOCK:
+                if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
+                    if _is_wifi_healthy(ssid, check_gateway=True):
+                        _harden_active_wifi_profile(ssid, password)
+                    else:
+                        pass
+            if not _is_wifi_healthy(ssid, check_gateway=True):
                 if _watchdog_sleep(4.0):
-                    current_ssid = _get_active_wifi_ssid()
-                    if current_ssid == ssid and _has_valid_wlan_ip():
-                        _harden_active_wifi_profile()
-                    elif not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
-                        print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
-                        if current_ssid and current_ssid != ssid:
-                            subprocess.run(
-                                ["sudo", "nmcli", "connection", "modify", "id", current_ssid, "connection.autoconnect", "no"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-                            )
-                            subprocess.run(
-                                ["sudo", "nmcli", "device", "disconnect", "wlan0"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-                            )
-                        _connect_target_wifi(ssid, password)
+                    with _WIFI_BG_LOCK:
+                        if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
+                            current_ssid = _get_active_wifi_ssid()
+                            if current_ssid == ssid and _has_valid_wlan_ip() and _can_reach_gateway():
+                                _harden_active_wifi_profile(ssid, password)
+                            else:
+                                print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
+                                if current_ssid and current_ssid != ssid:
+                                    subprocess.run(
+                                        ["sudo", "nmcli", "connection", "modify", "id", current_ssid, "connection.autoconnect", "no"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+                                    )
+                                _connect_target_wifi(ssid, password, force_disconnect=bool(current_ssid))
 
-        # 2. Dauerhafter Hintergrund-Watchdog (prüft alle 30s, heilt WPA3-Abbrüche & -52-Treiberhänger selbstständig)
+        # 2. Dauerhafter Hintergrund-Watchdog (prüft alle 30s inkl. Router-Ping gegen Zombie-Links)
         fail_streak = 0
         last_driver_reload = 0.0
 
@@ -540,34 +635,49 @@ def ensure_wifi_connection(settings):
                 fail_streak = 0
                 continue
 
-            if _is_wifi_healthy(ssid):
+            if _is_wifi_healthy(ssid, check_gateway=True):
                 fail_streak = 0
+                _WIFI_WATCHDOG_STATE["status_note"] = ""
                 continue
 
             fail_streak += 1
             if fail_streak == 1:
                 # 1 Zyklus Karenzzeit (30s) für kurzes Router-Rekeying oder Band-Steering
+                _WIFI_WATCHDOG_STATE["status_note"] = "Router kurzzeitig nicht erreichbar – prüfe erneut..."
                 continue
 
-            if fail_streak == 2:
-                print(f"WLAN-Watchdog: Verbindung zu '{ssid}' verloren – starte Reconnect...")
-                if _connect_target_wifi(ssid, password) and _is_wifi_healthy(ssid):
+            with _WIFI_BG_LOCK:
+                if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
                     fail_streak = 0
                     continue
 
-            if fail_streak >= 3:
-                now_t = time.time()
-                if now_t - last_driver_reload >= 180.0:
-                    last_driver_reload = now_t
-                    if _reload_brcmfmac_driver():
-                        _connect_target_wifi(ssid, password)
-                        if _is_wifi_healthy(ssid):
-                            fail_streak = 0
-                            continue
-                else:
-                    # Zwischen zwei Treiber-Reloads regulären Reconnect probieren
-                    if _connect_target_wifi(ssid, password) and _is_wifi_healthy(ssid):
+                if fail_streak == 2:
+                    print(f"WLAN-Watchdog: Verbindung/Router '{ssid}' nicht erreichbar – starte Reconnect...")
+                    _WIFI_WATCHDOG_STATE["status_note"] = "Reconnect läuft..."
+                    if _connect_target_wifi(ssid, password, force_disconnect=True) and _is_wifi_healthy(ssid, check_gateway=True):
                         fail_streak = 0
+                        _WIFI_WATCHDOG_STATE["restarts"] += 1
+                        _WIFI_WATCHDOG_STATE["status_note"] = ""
+                        continue
+
+                if fail_streak >= 3:
+                    now_t = time.time()
+                    if now_t - last_driver_reload >= 180.0:
+                        last_driver_reload = now_t
+                        _WIFI_WATCHDOG_STATE["status_note"] = "Lade WLAN-Treiber neu..."
+                        if _reload_brcmfmac_driver():
+                            _connect_target_wifi(ssid, password, force_disconnect=False)
+                            if _is_wifi_healthy(ssid, check_gateway=True):
+                                fail_streak = 0
+                                _WIFI_WATCHDOG_STATE["restarts"] += 1
+                                _WIFI_WATCHDOG_STATE["status_note"] = ""
+                                continue
+                    else:
+                        _WIFI_WATCHDOG_STATE["status_note"] = "Reconnect läuft..."
+                        if _connect_target_wifi(ssid, password, force_disconnect=True) and _is_wifi_healthy(ssid, check_gateway=True):
+                            fail_streak = 0
+                            _WIFI_WATCHDOG_STATE["restarts"] += 1
+                            _WIFI_WATCHDOG_STATE["status_note"] = ""
     except Exception as e:
         print(f"WLAN Auto-Connect / Watchdog Fehler: {e}")
 def find_image_file(preferred_names):
@@ -919,6 +1029,8 @@ def main():
     
     settings = load_settings()
     pygame._vp2000_wifi_stop = _WIFI_BG_STOP
+    pygame._vp2000_wifi_lock = _WIFI_BG_LOCK
+    pygame._vp2000_wifi_state = _WIFI_WATCHDOG_STATE
     threading.Thread(target=ensure_wifi_connection, args=(settings,), daemon=True).start()
     
     is_16_9 = (settings.get("format", "4:3") == "16:9")
