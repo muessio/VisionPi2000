@@ -1,7 +1,7 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.6.6 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot)
+// Version 1.6.7 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF)
 // =================================================================================
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
@@ -69,6 +69,7 @@ unsigned long lastPressRed = 0, lastPressBlue = 0, lastPressGrey = 0, lastPressS
 bool stateRed = true, stateBlue = true, stateGrey = true, stateStart = true, statePlayer = true;
 bool lastRed = true, lastBlue = true, lastGrey = true, lastStart = true, lastPlayer = true;
 
+bool irSensorEnabled = true;
 unsigned long lastIrChangeTime = 0;
 const unsigned long irDebounceTime = 300; // Sende-Intervall (300ms), solange IR aktiv ist
 
@@ -272,6 +273,12 @@ void processSerialCommand(String command) {
   }
   else if (command == "STUCK:CHECK") {
     reportCurrentStuckState();
+  }
+  else if (command == "IR:OFF") {
+    irSensorEnabled = false;
+  }
+  else if (command == "IR:ON") {
+    irSensorEnabled = true;
   }
   else if (command.startsWith("RAW:")) {
     int firstColon = command.indexOf(':');
@@ -510,7 +517,7 @@ void loop() {
   lastPlayer = statePlayer;
 
   bool currentIrState = digitalRead(irSensorPin);
-  if (currentIrState == LOW) {
+  if (irSensorEnabled && currentIrState == LOW) {
     if (currentMillis - lastIrChangeTime >= irDebounceTime) {
       Serial.println("IR:DETECT");
       lastIrChangeTime = currentMillis;
