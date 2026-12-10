@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.1.23-main
+# Version: 1.1.24
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.23-main"
+VERSION = "1.1.24"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -188,6 +188,7 @@ def load_settings():
         "format": "4:3", 
         "mapper": "display_mapper_Vision_Dart", 
         "branch": "stable",
+        "ir_enabled": True,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -506,10 +507,20 @@ def init_serial():
     return None
 
 class StuckSerialProxy:
-    """Fängt STUCK:-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten in Hauptmenü & alle Spielmodule ein."""
-    def __init__(self, ser, display):
+    """Fängt STUCK:- & (optional) IR:DETECT-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten ein."""
+    def __init__(self, ser, display, ir_enabled=True):
         self._ser = ser
         self._display = display
+        self.ir_enabled = bool(ir_enabled)
+
+    def set_ir_enabled(self, enabled):
+        self.ir_enabled = bool(enabled)
+        if self._ser is not None:
+            try:
+                self._ser.write(b"IR:ON\n" if self.ir_enabled else b"IR:OFF\n")
+                self._ser.flush()
+            except Exception:
+                pass
 
     @property
     def in_waiting(self):
@@ -535,7 +546,9 @@ class StuckSerialProxy:
         if raw:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
-                if line == "STUCK:CLEAR":
+                if line == "IR:DETECT" and not self.ir_enabled:
+                    return b""
+                elif line == "STUCK:CLEAR":
                     if hasattr(self._display, "clear_stuck"):
                         self._display.clear_stuck()
                     return b""
@@ -657,9 +670,11 @@ def main():
         except Exception:
             pass
     
+    ir_enabled = bool(settings.get("ir_enabled", True))
     raw_ser = init_serial()
     display = LoewenDisplay(raw_ser)
-    ser = StuckSerialProxy(raw_ser, display)
+    ser = StuckSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
+    ser.set_ir_enabled(ir_enabled)
     display.set_light(True)      
     display.clear_all()
 
@@ -960,6 +975,8 @@ def main():
                         )
                     else:
                         mod.run_game(screen, ser, display, players, g_list[sel_game], c_opts[sel_option], chosen_mode)
+                    settings = load_settings()
+                    ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()

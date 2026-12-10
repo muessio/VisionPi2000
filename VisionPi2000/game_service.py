@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.3.5
+# Version: 1.3.6
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.3.5"
+VERSION = "1.3.6"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & WPS", "WLAN-Hotspot (Setup)", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -29,6 +29,7 @@ DEFAULT_SETTINGS = {
     "format": "4:3", 
     "mapper": "display_mapper_Vision_Dart", 
     "branch": "stable",
+    "ir_enabled": True,
     "wifi_ssid": "",
     "wifi_password": "",
     "mqtt_broker": "broker.emqx.io",
@@ -1640,6 +1641,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
         old_format = settings.get("format", "4:3")
         old_mapper = settings.get("mapper", "display_mapper_Vision_Dart").replace(".py", "")
         old_branch = settings.get("branch", "stable")
+        old_ir = bool(settings.get("ir_enabled", True))
+        settings["ir_enabled"] = old_ir
         
         available_formats = ["4:3", "16:9"]
         available_mappers = get_available_mappers()
@@ -1657,6 +1660,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             ("Bildschirmformat (Auflösung)", "format"),
             ("Hardware Display-Mapper", "mapper"),
             ("GitHub Update-Kanal (Branch)", "branch"),
+            ("IR-Sensor (Spielerwechsel-Erkennung)", "ir"),
             ("System-Update (Online via GitHub)", "update")
         ]
         sel_item = 0
@@ -1699,6 +1703,18 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     elif sel_item == 2:
                         settings["branch"] = available_branches[(available_branches.index(settings["branch"]) + 1) % len(available_branches)]
                     elif sel_item == 3:
+                        settings["ir_enabled"] = not bool(settings.get("ir_enabled", True))
+                        if ser:
+                            try:
+                                if hasattr(ser, "set_ir_enabled"):
+                                    ser.set_ir_enabled(settings["ir_enabled"])
+                                else:
+                                    ser.write(b"IR:ON\n" if settings["ir_enabled"] else b"IR:OFF\n")
+                                    ser.flush()
+                            except Exception:
+                                pass
+                        save_settings(settings)
+                    elif sel_item == 4:
                         save_settings(settings)
                         do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, settings["branch"])
             
@@ -1708,8 +1724,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             
             card_w = int(box_w * 0.86)
             card_x = box_x + (box_w - card_w) // 2
-            start_y = box_y + int(box_h * 0.16)
-            slot_h = int(box_h * 0.155)
+            start_y = box_y + int(box_h * 0.15)
+            slot_h = int(box_h * 0.138)
 
             for i, (label_txt, key_id) in enumerate(menu_items):
                 is_sel = (i == sel_item)
@@ -1722,6 +1738,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     val_str = settings["mapper"].replace(".py", "")
                 elif key_id == "branch":
                     val_str = f"{settings['branch'].upper()}  ({'Empfohlene Release-Version' if settings['branch'] == 'stable' else 'Entwickler-Testversion'})"
+                elif key_id == "ir":
+                    val_str = "AKTIV (AN)" if settings.get("ir_enabled", True) else "DEAKTIVIERT (AUS)"
                 else:
                     val_str = "[ BLAUE TASTE DRÜCKEN ZUM STARTEN ]"
 
@@ -1751,10 +1769,21 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             
         settings["mapper"] = settings["mapper"].replace(".py", "")
         
+        if bool(settings.get("ir_enabled", True)) != old_ir and ser:
+            try:
+                if hasattr(ser, "set_ir_enabled"):
+                    ser.set_ir_enabled(settings.get("ir_enabled", True))
+                else:
+                    ser.write(b"IR:ON\n" if settings.get("ir_enabled", True) else b"IR:OFF\n")
+                    ser.flush()
+            except Exception:
+                pass
         if settings["format"] != old_format or settings["mapper"] != old_mapper or settings.get("branch") != old_branch:
             save_settings(settings)
             pygame.quit()
             os.execv(sys.executable, ['python3'] + sys.argv)
+        elif bool(settings.get("ir_enabled", True)) != old_ir:
+            save_settings(settings)
 
     elif option_name == "WLAN & WPS":
         net_info = get_network_details()
