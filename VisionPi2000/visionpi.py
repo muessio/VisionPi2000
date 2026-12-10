@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.26
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
+# Version: 1.1.27
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
 import serial
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.26"
+VERSION = "1.1.27"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -614,32 +614,22 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     if not items:
         return
 
-    top_padding = 58
-    bottom_padding = 24
-    line_gap = 10
+    top_padding = 56
+    bottom_padding = 16
     font_h = font.get_height()
-    line_height = font_h + line_gap
-
     usable_h = max(font_h, h - top_padding - bottom_padding)
-    max_visible = max(1, (usable_h + line_gap) // line_height)
 
     total_items = len(items)
-    visible_count = min(total_items, max_visible)
+    line_height = min(font_h + 10, max(font_h + 2, usable_h // max(1, total_items)))
     safe_sel = sel_idx % total_items
 
     y_off = y + top_padding
-    for i in range(visible_count):
-        item = items[(safe_sel + i) % total_items]
-        is_sel = (i == 0)
+    for i, item in enumerate(items):
+        is_sel = (i == safe_sel)
         item_color = NEON_GREEN if is_sel else (255, 255, 255)
         prefix = "▶  " if is_sel else "    "
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
-
-    if total_items > max_visible:
-        cx = x + w // 2
-        dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
-        pygame.draw.polygon(screen, GOLD_ACCENT, dn_pts)
 
 def main():
     global _orig_sound
@@ -766,12 +756,26 @@ def main():
     info_hint_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.033), bold=True)
 
     game_registry = []
-    for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_spieleanleitung, game_service, game_about]:
+    for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye]:
         if m and hasattr(m, 'GAMES') and hasattr(m, 'OPTIONS'):
             for g in m.GAMES: 
                 game_registry.append({"name": g, "options": m.OPTIONS, "module": m})
         elif m:
             print(f"Warnung: Modul {m.__name__} übersprungen (GAMES oder OPTIONS fehlt)")
+
+    system_entries = []
+    if game_service:
+        system_entries.append(("Service-Menü", game_service, getattr(game_service, "OPTIONS", ["Einstellungen"])))
+    if game_spieleanleitung:
+        system_entries.append(("Spieleanleitung", game_spieleanleitung, getattr(game_spieleanleitung, "OPTIONS", ["Anleitung"])))
+    if game_about:
+        system_entries.append(("Über das Projekt", game_about, getattr(game_about, "OPTIONS", ["Infos"])))
+    if system_entries:
+        game_registry.append({
+            "name": "System & Hilfe",
+            "options": [e[0] for e in system_entries],
+            "module": None
+        })
 
     standard_modes_no_team = [
         "Normales Spiel",
@@ -798,7 +802,7 @@ def main():
 
     def update_menu_hardware_display():
         g_name = game_registry[sel_game]["name"] if game_registry else "301"
-        is_system_menu = g_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]
+        is_system_menu = (g_name == "System & Hilfe")
         
         is_x01_game = (g_name in ["301", "501", "701"])
         active_modes = standard_modes_with_team if is_x01_game else standard_modes_no_team
@@ -832,16 +836,11 @@ def main():
 
         g_list = [g["name"] for g in game_registry]
         current_game_name = g_list[sel_game] if g_list else ""
-        
-        if current_game_name == "Service-Menü":
-            c_opts = game_service.OPTIONS if game_service else ["Einstellungen"]
-            modes = ["Konfiguration & Tests"]
-        elif current_game_name == "Spieleanleitung":
-            c_opts = game_spieleanleitung.OPTIONS if game_spieleanleitung else ["Anleitung"]
-            modes = ["Regeln & Hilfe"]
-        elif current_game_name == "Über das Projekt":
-            c_opts = game_about.OPTIONS if game_about else ["Infos"]
-            modes = ["Projekt & Ziel"]
+
+        if current_game_name == "System & Hilfe":
+            c_opts = [e[0] for e in system_entries]
+            if sel_option >= len(c_opts): sel_option = 0
+            modes = system_entries[sel_option][2] if system_entries else ["Einstellungen"]
         else:
             c_opts = game_registry[sel_game]["options"]
             if current_game_name in ["301", "501", "701"]:
@@ -975,13 +974,17 @@ def main():
                     sel_game, sel_option, sel_mode = (sel_game + 1) % len(g_list), 0, 0
                 elif raw_data == "BTN:BLUE": 
                     sel_option = (sel_option + 1) % len(c_opts)
+                    if current_game_name == "System & Hilfe":
+                        sel_mode = 0
                 elif raw_data == "BTN:GREY": 
-                    if current_game_name not in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
+                    if current_game_name == "System & Hilfe":
+                        sel_mode = (sel_mode + 1) % len(modes)
+                    else:
                         sel_mode = (sel_mode + 1) % len(modes)
                         if players == 8:
                             while "Berry" in modes[sel_mode]: sel_mode = (sel_mode + 1) % len(modes)
                 elif raw_data == "BTN:PLAYER": 
-                    if current_game_name not in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
+                    if current_game_name != "System & Hilfe":
                         players = players + 1 if players < 8 else 1
                         if players == 8 and "Berry" in modes[sel_mode]: sel_mode = 0
                 update_menu_hardware_display()
@@ -995,18 +998,27 @@ def main():
                         ser.flush()
                     except Exception:
                         pass
-                mod = game_registry[sel_game]["module"]
-                chosen_mode = modes[sel_mode]
+                if current_game_name == "System & Hilfe" and system_entries:
+                    sys_name, mod, sys_opts = system_entries[sel_option % len(system_entries)]
+                    chosen_opt = sys_opts[sel_mode % len(sys_opts)]
+                    chosen_mode = "System"
+                    start_game_name = sys_name
+                else:
+                    mod = game_registry[sel_game]["module"]
+                    chosen_opt = c_opts[sel_option]
+                    chosen_mode = modes[sel_mode]
+                    start_game_name = g_list[sel_game]
+
                 if mod:
                     if chosen_mode.startswith("Online:") and online_manager:
                         is_host_mode = ("Host" in chosen_mode)
                         online_manager.run_online_lobby_and_match(
                             screen, ser, display, players,
-                            g_list[sel_game], c_opts[sel_option],
+                            start_game_name, chosen_opt,
                             is_host_mode, mod, settings
                         )
                     else:
-                        mod.run_game(screen, ser, display, players, g_list[sel_game], c_opts[sel_option], chosen_mode)
+                        mod.run_game(screen, ser, display, players, start_game_name, chosen_opt, chosen_mode)
                     settings = load_settings()
                     ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
                     display.set_light(True)
@@ -1028,15 +1040,10 @@ def main():
 
         if menu_dirty:
             current_game_name = g_list[sel_game] if g_list else ""
-            if current_game_name == "Service-Menü":
-                c_opts = game_service.OPTIONS if game_service else ["Einstellungen"]
-                modes = ["Konfiguration & Tests"]
-            elif current_game_name == "Spieleanleitung":
-                c_opts = game_spieleanleitung.OPTIONS if game_spieleanleitung else ["Anleitung"]
-                modes = ["Regeln & Hilfe"]
-            elif current_game_name == "Über das Projekt":
-                c_opts = game_about.OPTIONS if game_about else ["Infos"]
-                modes = ["Projekt & Ziel"]
+            if current_game_name == "System & Hilfe":
+                c_opts = [e[0] for e in system_entries]
+                if sel_option >= len(c_opts): sel_option = 0
+                modes = system_entries[sel_option][2] if system_entries else ["Einstellungen"]
             else:
                 c_opts = game_registry[sel_game]["options"]
                 if current_game_name in ["301", "501", "701"]:
@@ -1067,9 +1074,9 @@ def main():
             draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
             draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
 
-            if current_game_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
-                screen.blit(big_font.render("System-Funktion", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-                screen.blit(font.render("Wähle eine Option mit Rot/Blau und starte mit START", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+            if current_game_name == "System & Hilfe":
+                screen.blit(big_font.render("System & Hilfe", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
+                screen.blit(font.render("Blau: Bereich wählen   |   Grau: Unterpunkt wählen   |   START: Öffnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
             else:
                 berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
                 screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
