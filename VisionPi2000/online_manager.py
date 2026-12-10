@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.2.5
+# Version: 1.2.6
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
@@ -948,47 +948,59 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
     sw, sh = screen.get_width(), screen.get_height()
     clock = pygame.time.Clock()
 
+    if not hasattr(pygame, "_vp2000_cache"):
+        pygame._vp2000_cache = {}
+    _cache = pygame._vp2000_cache
     is_16_9 = (settings.get("format", "4:3") == "16:9") or ((sw / float(sh)) > 1.5)
-    bg_candidates = ["background_16_9.png", "background_16_9.PNG", "background_16_9.jpg"] if is_16_9 else ["background.png", "Background.png", "background.PNG", "background.jpg"]
-    bg_file = find_image_file(bg_candidates)
-    bg_img = None
-    if bg_file:
-        try:
-            raw_bg = pygame.image.load(bg_file).convert()
-            bg_img = pygame.transform.scale(raw_bg, (sw, sh))
-            darker = pygame.Surface((sw, sh))
-            darker.set_alpha(165)
-            darker.fill((4, 12, 20))
-            bg_img.blit(darker, (0, 0))
-        except Exception:
-            pass
-
-    header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
-    header_img = None
-    if header_file:
-        try:
-            raw_h = pygame.image.load(header_file).convert_alpha()
-            header_h = int(sh * 0.18)
-            header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
-            header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
-        except Exception:
-            pass
-
-    berry_avatars_precomputed = []
-    for b_file in ["Bullseye-Berry_Cyber.png", "Bullseye-Berry_Original.png"]:
-        f_found = find_image_file(b_file)
-        if f_found:
+    bg_key = f"bg_{sw}_{sh}_{is_16_9}"
+    bg_img = _cache.get(bg_key)
+    if bg_img is None:
+        bg_candidates = ["background_16_9.jpg", "background_16_9.png", "background_16_9.PNG"] if is_16_9 else ["background.jpg", "background.png", "Background.png", "background.PNG"]
+        bg_file = find_image_file(bg_candidates)
+        if bg_file:
             try:
-                raw_av = pygame.image.load(f_found).convert_alpha()
-                box_h_est = int(sh * 0.78)
-                base_sz = int(box_h_est * 0.28)
-                # 5 Animationsstufen einmalig vorab berechnen statt 30x pro Sekunde smoothscale!
-                for offset in [-6, -3, 0, 3, 6]:
-                    sz = base_sz + offset
-                    berry_avatars_precomputed.append(pygame.transform.smoothscale(raw_av, (sz, sz)))
-                break
+                raw_bg = pygame.image.load(bg_file).convert()
+                bg_img = pygame.transform.scale(raw_bg, (sw, sh))
+                darker = pygame.Surface((sw, sh))
+                darker.set_alpha(165)
+                darker.fill((4, 12, 20))
+                bg_img.blit(darker, (0, 0))
+                _cache[bg_key] = bg_img
             except Exception:
                 pass
+
+    hdr_key = f"header_18_{sh}"
+    header_img = _cache.get(hdr_key)
+    if header_img is None:
+        header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+        if header_file:
+            try:
+                raw_h = pygame.image.load(header_file).convert_alpha()
+                header_h = int(sh * 0.18)
+                header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
+                header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
+                _cache[hdr_key] = header_img
+            except Exception:
+                pass
+
+    om_av_key = f"online_lobby_av_{sh}"
+    berry_avatars_precomputed = _cache.get(om_av_key)
+    if berry_avatars_precomputed is None:
+        berry_avatars_precomputed = []
+        for b_file in ["Bullseye-Berry_Cyber.png", "Bullseye-Berry_Original.png"]:
+            f_found = find_image_file(b_file)
+            if f_found:
+                try:
+                    raw_av = pygame.image.load(f_found).convert_alpha()
+                    box_h_est = int(sh * 0.78)
+                    base_sz = int(box_h_est * 0.28)
+                    for offset in [-6, -3, 0, 3, 6]:
+                        sz = base_sz + offset
+                        berry_avatars_precomputed.append(pygame.transform.smoothscale(raw_av, (sz, sz)))
+                    break
+                except Exception:
+                    pass
+        _cache[om_av_key] = berry_avatars_precomputed
 
     role_font = pygame.font.SysFont("arial", int(sh * 0.026), bold=True)
     sub_font = pygame.font.SysFont("arial", int(sh * 0.023), bold=True)

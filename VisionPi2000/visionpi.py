@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.1.23-stable
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, rollierenden Listen & Stuck-Dart-Proxy
+# Version: 1.2.5-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
 
 import pygame
 import serial
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.1.23-stable"
+VERSION = "1.2.5-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -188,6 +188,7 @@ def load_settings():
         "format": "4:3", 
         "mapper": "display_mapper_Vision_Dart", 
         "branch": "stable",
+        "ir_enabled": True,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -207,8 +208,43 @@ def load_settings():
         pass
     return default_settings
 
+def _find_sys_bin(name):
+    for folder in ("/usr/sbin", "/sbin", "/usr/bin", "/bin"):
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return name
+
+
+_WIFI_BG_STOP = threading.Event()
+_WIFI_BG_LOCK = threading.Lock()
+_WIFI_WATCHDOG_STATE = {
+    "gw_ip": "",
+    "gw_ok": None,
+    "last_check": 0.0,
+    "restarts": 0,
+    "status_note": ""
+}
+
+
 def _get_active_wifi_ssid():
-    """Liest die aktuell verbundene WLAN-SSID blitzschnell ohne blockierenden Scan."""
+    """Liest die aktuell verbundene WLAN-SSID direkt über iw (ohne Scan-Cache), mit nmcli-Fallback."""
+    try:
+        iw_res = subprocess.run(
+            [_find_sys_bin("iw"), "dev", "wlan0", "link"],
+            capture_output=True, text=True, timeout=2
+        )
+        out = iw_res.stdout or ""
+        if "Connected to " in out:
+            for line in out.splitlines():
+                s = line.strip()
+                if s.startswith("SSID:"):
+                    val = s.split(":", 1)[1].strip()
+                    if val:
+                        return val
+    except Exception:
+        pass
+
     try:
         res = subprocess.run(
             ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"],
@@ -216,82 +252,434 @@ def _get_active_wifi_ssid():
         )
         for line in res.stdout.splitlines():
             if line.startswith("yes:"):
-                return line.split(":", 1)[1].strip()
+                return line.split(":", 1)[1].replace("\\:", ":").strip()
     except Exception:
         pass
     return ""
 
-def ensure_wifi_connection(settings):
-    """Läuft im Hintergrund-Thread, damit Startbild & Hauptmenü ohne Verzögerung starten."""
-    ssid = settings.get("wifi_ssid", "").strip()
-    password = settings.get("wifi_password", "").strip()
-    if not ssid:
-        return
 
+def _has_valid_wlan_ip():
+    """Prüft, ob wlan0 eine gültige IPv4-Adresse (keine 169.254.x.x Link-Local) besitzt."""
     try:
-        if _get_active_wifi_ssid() == ssid:
+        res = subprocess.run(
+            [_find_sys_bin("ip"), "-4", "-o", "addr", "show", "wlan0"],
+            capture_output=True, text=True, timeout=2
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = line.split()
+            for idx, tok in enumerate(parts):
+                if tok == "inet" and idx + 1 < len(parts):
+                    ip_addr = parts[idx + 1].split("/", 1)[0]
+                    if ip_addr and not ip_addr.startswith("169.254.") and not ip_addr.startswith("127."):
+                        return True
+    except Exception:
+        pass
+    return False
+
+
+def _get_wlan_gateway():
+    """Liest die Default-Gateway-IPv4 von wlan0 (z. B. Router-IP 192.168.178.1)."""
+    try:
+        res = subprocess.run(
+            [_find_sys_bin("ip"), "-4", "route", "show", "dev", "wlan0", "default"],
+            capture_output=True, text=True, timeout=2
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = line.split()
+            if "via" in parts:
+                idx = parts.index("via")
+                if idx + 1 < len(parts):
+                    return parts[idx + 1].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _can_reach_gateway():
+    """Prüft echte Layer-3-Erreichbarkeit per kurzem Ping an den Router (erkennt Zombie-Links trotz 'Connected')."""
+    gw = _get_wlan_gateway()
+    _WIFI_WATCHDOG_STATE["gw_ip"] = gw
+    if not gw:
+        _WIFI_WATCHDOG_STATE["gw_ok"] = False
+        _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+        return False
+
+    ping_bin = _find_sys_bin("ping")
+    for attempt in range(2):
+        if _WIFI_BG_STOP.is_set():
+            return True
+        try:
+            res = subprocess.run(
+                [ping_bin, "-I", "wlan0", "-c", "1", "-W", "2", gw],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4
+            )
+            if res.returncode == 0:
+                _WIFI_WATCHDOG_STATE["gw_ok"] = True
+                _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+                return True
+        except Exception:
+            pass
+        if attempt == 0:
+            time.sleep(1.0)
+
+    _WIFI_WATCHDOG_STATE["gw_ok"] = False
+    _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+    return False
+
+
+def _is_hotspot_active():
+    """Prüft, ob der temporäre Setup-Hotspot aktiv ist (dann darf der Watchdog nicht eingreifen)."""
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"],
+            capture_output=True, text=True, timeout=2
+        )
+        for line in (res.stdout or "").splitlines():
+            if line.strip() == "VisionPi-Hotspot":
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _is_wifi_healthy(target_ssid, check_gateway=True):
+    """True, wenn wlan0 mit der Ziel-SSID verbunden ist, eine IPv4 hat und der Router erreichbar ist."""
+    if not target_ssid:
+        return True
+    if _get_active_wifi_ssid() != target_ssid:
+        _WIFI_WATCHDOG_STATE["gw_ok"] = False
+        _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+        return False
+    if not _has_valid_wlan_ip():
+        _WIFI_WATCHDOG_STATE["gw_ok"] = False
+        _WIFI_WATCHDOG_STATE["last_check"] = time.time()
+        return False
+    if check_gateway:
+        return _can_reach_gateway()
+    return True
+
+
+def _is_raw_hex_psk(password):
+    """Prüft, ob ein 64-stelliger Hex-PSK (z. B. aus WPS) statt eines Klartext-Passworts vorliegt."""
+    return len(password) == 64 and all(c in "0123456789abcdefABCDEF" for c in password)
+
+
+def _scan_ssid_security_flags(ssid):
+    """Liest die vom AP beworbenen Security-Flags ('sae', 'wpa-psk') für eine SSID ohne neuen Scan."""
+    sec_flags = set()
+    try:
+        res = subprocess.run(
+            ["nmcli", "-t", "-f", "SSID,SECURITY", "dev", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=4
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = line.rsplit(":", 1)
+            if len(parts) == 2 and parts[0].replace("\\:", ":").strip() == ssid:
+                sec_upper = parts[1].upper()
+                if "WPA3" in sec_upper or "SAE" in sec_upper:
+                    sec_flags.add("sae")
+                if "WPA2" in sec_upper or "WPA1" in sec_upper:
+                    sec_flags.add("wpa-psk")
+    except Exception:
+        pass
+    return sec_flags
+
+
+def _detect_wifi_key_mgmt_order(ssid, password):
+    """Ermittelt anhand des WLAN-Scans die passende Reihenfolge für WPA3 (sae) und WPA2 (wpa-psk)."""
+    if _is_raw_hex_psk(password):
+        # SAE (WPA3) unterstützt technisch keinen 64-stelligen Hex-PSK, nur Klartext-Passphrasen
+        return ["wpa-psk"]
+
+    sec_flags = _scan_ssid_security_flags(ssid)
+    if "sae" in sec_flags and "wpa-psk" not in sec_flags:
+        return ["sae"]
+    if "sae" in sec_flags:
+        return ["sae", "wpa-psk"]
+    if "wpa-psk" in sec_flags:
+        return ["wpa-psk", "sae"]
+    return ["wpa-psk", "sae"]
+
+
+def _harden_active_wifi_profile(ssid="", password=""):
+    """Härtet das aktive WLAN-Profil. Bei einem reinen WPA3-AP wird ein altes wpa-psk-Profil sauber auf sae + pmf=3 umgestellt."""
+    try:
+        dev_res = subprocess.run(
+            ["nmcli", "-t", "-f", "GENERAL.CONNECTION", "dev", "show", "wlan0"],
+            capture_output=True, text=True, timeout=2
+        )
+        con_name = ""
+        for line in (dev_res.stdout or "").splitlines():
+            if line.startswith("GENERAL.CONNECTION:"):
+                val = line.split(":", 1)[1].strip()
+                if val and val != "--" and val != "VisionPi-Hotspot":
+                    con_name = val
+                break
+        if not con_name:
             return
 
-        time.sleep(4)
-        current_ssid = _get_active_wifi_ssid()
-        if current_ssid == ssid:
+        km_res = subprocess.run(
+            ["nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", con_name],
+            capture_output=True, text=True, timeout=2
+        )
+        km = (km_res.stdout or "").strip().lower()
+        sec_flags = _scan_ssid_security_flags(ssid) if ssid else set()
+        ap_is_wpa3_only = ("sae" in sec_flags) and ("wpa-psk" not in sec_flags)
+
+        # NetworkManager 1.52 Auto-Reconnect-Bug: Ein wpa-psk-Profil matched keinen reinen WPA3-SAE-AP!
+        if ap_is_wpa3_only and km != "sae" and password and not _is_raw_hex_psk(password):
+            print(f"WLAN-Härtung: Upgrade '{con_name}' von '{km}' auf natives WPA3 (sae + pmf=3)...")
+            _apply_nmcli_wifi_profile(ssid, password, "sae")
             return
 
-        print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
-        if current_ssid:
-            subprocess.run(
-                ["sudo", "nmcli", "connection", "modify", "id", current_ssid, "connection.autoconnect", "no"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-            )
-            subprocess.run(
-                ["sudo", "nmcli", "device", "disconnect", "wlan0"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-            )
+        cmd = [
+            "sudo", "nmcli", "connection", "modify", con_name,
+            "connection.autoconnect", "yes",
+            "connection.autoconnect-retries", "0",
+            "connection.auth-retries", "0",
+            "802-11-wireless.hidden", "no",
+            "802-11-wireless.powersave", "2"
+        ]
+        if km == "sae":
+            cmd += ["802-11-wireless-security.pmf", "3"]
+        elif km == "wpa-psk":
+            cmd += ["802-11-wireless-security.pmf", "2"]
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except Exception:
+        pass
 
-        subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
-        if password:
-            r = subprocess.run(
-                [
-                    "sudo", "nmcli", "connection", "modify", "VisionPi-Setup",
-                    "802-11-wireless.ssid", ssid,
-                    "802-11-wireless-security.key-mgmt", "wpa-psk",
-                    "802-11-wireless-security.psk", password,
-                    "connection.autoconnect", "yes"
-                ],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-            )
-            if r.returncode != 0:
-                subprocess.run(
-                    [
-                        "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
-                        "con-name", "VisionPi-Setup", "ssid", ssid,
-                        "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password,
-                        "autoconnect", "yes"
-                    ],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
-                )
-            up_res = subprocess.run(
-                ["sudo", "nmcli", "connection", "up", "VisionPi-Setup"],
+def _apply_nmcli_wifi_profile(ssid, password, key_mgmt):
+    """Legt das Profil VisionPi-Setup sauber für WPA2 (wpa-psk, PMF optional) oder WPA3 (sae, PMF required) an und aktiviert es."""
+    pmf_val = "3" if key_mgmt == "sae" else "2"
+    r = subprocess.run(
+        [
+            "sudo", "nmcli", "connection", "modify", "VisionPi-Setup",
+            "802-11-wireless.ssid", ssid,
+            "802-11-wireless.bssid", "",
+            "802-11-wireless.band", "",
+            "802-11-wireless.hidden", "no",
+            "802-11-wireless.powersave", "2",
+            "802-11-wireless-security.key-mgmt", key_mgmt,
+            "802-11-wireless-security.psk", password,
+            "802-11-wireless-security.pmf", pmf_val,
+            "connection.autoconnect", "yes",
+            "connection.autoconnect-retries", "0",
+            "connection.auth-retries", "0"
+        ],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+    )
+    if r.returncode != 0:
+        subprocess.run(
+            ["sudo", "nmcli", "connection", "delete", "VisionPi-Setup"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+        )
+        subprocess.run(
+            [
+                "sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0",
+                "con-name", "VisionPi-Setup", "ssid", ssid,
+                "802-11-wireless.hidden", "no",
+                "802-11-wireless.powersave", "2",
+                "802-11-wireless-security.key-mgmt", key_mgmt,
+                "802-11-wireless-security.psk", password,
+                "802-11-wireless-security.pmf", pmf_val,
+                "connection.autoconnect", "yes",
+                "connection.autoconnect-retries", "0",
+                "connection.auth-retries", "0"
+            ],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+        )
+    up_res = subprocess.run(
+        ["sudo", "nmcli", "connection", "up", "VisionPi-Setup"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
+    )
+    return up_res.returncode == 0
+
+
+def _connect_target_wifi(ssid, password, force_disconnect=False):
+    """Stellt die Verbindung zur Ziel-SSID her (WPA2, Mixed & WPA3-Only)."""
+    if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
+        return False
+
+    if force_disconnect:
+        subprocess.run(["sudo", "nmcli", "device", "disconnect", "wlan0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        time.sleep(0.8)
+
+    subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
+    if _WIFI_BG_STOP.wait(2.0):
+        return False
+
+    if password:
+        for km in _detect_wifi_key_mgmt_order(ssid, password):
+            if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
+                return False
+            if _apply_nmcli_wifi_profile(ssid, password, km):
+                return True
+        if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
+            res = subprocess.run(
+                ["sudo", "nmcli", "device", "wifi", "connect", ssid, "password", password],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15
             )
-            if up_res.returncode != 0:
-                subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-                time.sleep(2)
-                subprocess.run(
-                    ["sudo", "nmcli", "device", "wifi", "connect", ssid, "password", password],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
-                )
-        else:
-            subprocess.run(["sudo", "nmcli", "device", "wifi", "rescan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-            time.sleep(2)
-            subprocess.run(
+            if res.returncode == 0:
+                _harden_active_wifi_profile(ssid, password)
+                return True
+        return False
+    else:
+        if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
+            res = subprocess.run(
                 ["sudo", "nmcli", "device", "wifi", "connect", ssid],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12
             )
-    except Exception as e:
-        print(f"WLAN Auto-Connect Fehler: {e}")
+            if res.returncode == 0:
+                _harden_active_wifi_profile(ssid, password)
+                return True
+        return False
 
+
+def _reload_brcmfmac_driver():
+    """Lädt das Broadcom-WLAN-Modul sauber neu, falls die Firmware nach einem WPA3-SAE-Abbruch hängt."""
+    if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
+        return False
+    try:
+        print("WLAN-Watchdog: Lade brcmfmac-Treiber nach Verbindungsabbruch sauber neu...")
+        subprocess.run(
+            ["sudo", "sh", "-c", "modprobe -r brcmfmac_cyw brcmfmac 2>/dev/null || modprobe -r brcmfmac 2>/dev/null || true"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10
+        )
+        time.sleep(1.2)
+        subprocess.run(
+            ["sudo", "modprobe", "brcmfmac"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10
+        )
+        for _ in range(16):
+            if _WIFI_BG_STOP.is_set():
+                return False
+            if os.path.exists("/sys/class/net/wlan0"):
+                break
+            time.sleep(0.5)
+        subprocess.run(
+            ["sudo", _find_sys_bin("iw"), "dev", "wlan0", "set", "power_save", "off"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4
+        )
+        time.sleep(2.0)
+        return os.path.exists("/sys/class/net/wlan0")
+    except Exception:
+        return False
+
+
+def _watchdog_sleep(seconds):
+    """Wartet in 1-Sekunden-Schritten und pausiert sofort, sobald WPS oder Hotspot aktiv sind."""
+    end_t = time.time() + seconds
+    while time.time() < end_t:
+        if _WIFI_BG_STOP.is_set():
+            return False
+        time.sleep(min(1.0, max(0.1, end_t - time.time())))
+    return not _WIFI_BG_STOP.is_set()
+
+
+def ensure_wifi_connection(settings):
+    """Boot-Verbindung + dauerhafter Layer-3-WLAN-Watchdog (WPA2, Mixed & WPA3-Only, ohne SD-Schreibzugriffe).
+    Pausiert automatisch (inkl. Lock) während WPS oder Hotspot-Setup im Service-Menü.
+    """
+    try:
+        ssid = settings.get("wifi_ssid", "").strip()
+        password = settings.get("wifi_password", "").strip()
+
+        # 1. Boot-Phase: bestehendes Profil härten/auf natives SAE upgraden oder Verbindung aktiv herstellen
+        if ssid and not _WIFI_BG_STOP.is_set():
+            with _WIFI_BG_LOCK:
+                if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
+                    if _is_wifi_healthy(ssid, check_gateway=True):
+                        _harden_active_wifi_profile(ssid, password)
+                    else:
+                        pass
+            if not _is_wifi_healthy(ssid, check_gateway=True):
+                if _watchdog_sleep(4.0):
+                    with _WIFI_BG_LOCK:
+                        if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
+                            current_ssid = _get_active_wifi_ssid()
+                            if current_ssid == ssid and _has_valid_wlan_ip() and _can_reach_gateway():
+                                _harden_active_wifi_profile(ssid, password)
+                            else:
+                                print(f"Erzwinge Verbindung mit WLAN aus settings.json: {ssid}...")
+                                if current_ssid and current_ssid != ssid:
+                                    subprocess.run(
+                                        ["sudo", "nmcli", "connection", "modify", "id", current_ssid, "connection.autoconnect", "no"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+                                    )
+                                _connect_target_wifi(ssid, password, force_disconnect=bool(current_ssid))
+
+        # 2. Dauerhafter Hintergrund-Watchdog (prüft alle 30s inkl. Router-Ping gegen Zombie-Links)
+        fail_streak = 0
+        last_driver_reload = 0.0
+
+        while True:
+            if _WIFI_BG_STOP.is_set():
+                fail_streak = 0
+                time.sleep(1.5)
+                continue
+
+            if not _watchdog_sleep(30.0):
+                fail_streak = 0
+                continue
+
+            if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
+                fail_streak = 0
+                continue
+
+            cur_settings = load_settings()
+            ssid = cur_settings.get("wifi_ssid", "").strip()
+            password = cur_settings.get("wifi_password", "").strip()
+            if not ssid:
+                fail_streak = 0
+                continue
+
+            if _is_wifi_healthy(ssid, check_gateway=True):
+                fail_streak = 0
+                _WIFI_WATCHDOG_STATE["status_note"] = ""
+                continue
+
+            fail_streak += 1
+            if fail_streak == 1:
+                # 1 Zyklus Karenzzeit (30s) für kurzes Router-Rekeying oder Band-Steering
+                _WIFI_WATCHDOG_STATE["status_note"] = "Router kurzzeitig nicht erreichbar – prüfe erneut..."
+                continue
+
+            with _WIFI_BG_LOCK:
+                if _WIFI_BG_STOP.is_set() or _is_hotspot_active():
+                    fail_streak = 0
+                    continue
+
+                if fail_streak == 2:
+                    print(f"WLAN-Watchdog: Verbindung/Router '{ssid}' nicht erreichbar – starte Reconnect...")
+                    _WIFI_WATCHDOG_STATE["status_note"] = "Reconnect läuft..."
+                    if _connect_target_wifi(ssid, password, force_disconnect=True) and _is_wifi_healthy(ssid, check_gateway=True):
+                        fail_streak = 0
+                        _WIFI_WATCHDOG_STATE["restarts"] += 1
+                        _WIFI_WATCHDOG_STATE["status_note"] = ""
+                        continue
+
+                if fail_streak >= 3:
+                    now_t = time.time()
+                    if now_t - last_driver_reload >= 180.0:
+                        last_driver_reload = now_t
+                        _WIFI_WATCHDOG_STATE["status_note"] = "Lade WLAN-Treiber neu..."
+                        if _reload_brcmfmac_driver():
+                            _connect_target_wifi(ssid, password, force_disconnect=False)
+                            if _is_wifi_healthy(ssid, check_gateway=True):
+                                fail_streak = 0
+                                _WIFI_WATCHDOG_STATE["restarts"] += 1
+                                _WIFI_WATCHDOG_STATE["status_note"] = ""
+                                continue
+                    else:
+                        _WIFI_WATCHDOG_STATE["status_note"] = "Reconnect läuft..."
+                        if _connect_target_wifi(ssid, password, force_disconnect=True) and _is_wifi_healthy(ssid, check_gateway=True):
+                            fail_streak = 0
+                            _WIFI_WATCHDOG_STATE["restarts"] += 1
+                            _WIFI_WATCHDOG_STATE["status_note"] = ""
+    except Exception as e:
+        print(f"WLAN Auto-Connect / Watchdog Fehler: {e}")
 def find_image_file(preferred_names):
     if isinstance(preferred_names, str):
         preferred_names = [preferred_names]
@@ -312,14 +700,28 @@ def find_image_file(preferred_names):
 
 
 def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
-    """Lädt und skaliert alle Spiel-Ressourcen einmalig während des Boot-Splashscreens."""
+    """Lädt und skaliert alle Spiel- & Menü-Ressourcen einmalig während des Boot-Splashscreens."""
     if raw_bg_surface is not None:
         game_bg = raw_bg_surface.copy()
         darker_overlay = pygame.Surface((sw, sh))
-        darker_overlay.set_alpha(160)
-        darker_overlay.fill((0, 0, 0))
+        darker_overlay.set_alpha(165)
+        darker_overlay.fill((4, 12, 20))
         game_bg.blit(darker_overlay, (0, 0))
         SHARED_GAME_ASSETS[f"bg_{sw}_{sh}_{is_16_9}"] = game_bg
+        SHARED_GAME_ASSETS[f"bg_dark160_{sw}_{sh}_{is_16_9}"] = game_bg
+
+    # Header-Logo für Untermenüs (18% & 16% Höhe) einmalig vorab skalieren
+    h_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+    if h_file:
+        try:
+            raw_h = pygame.image.load(h_file).convert_alpha()
+            GLOBAL_IMAGE_CACHE["header.png"] = raw_h
+            for pct, key_tag in ((0.18, "header_18"), (0.16, "header_16")):
+                hh = int(sh * pct)
+                hw = int(raw_h.get_width() * (hh / float(raw_h.get_height())))
+                SHARED_GAME_ASSETS[f"{key_tag}_{sh}"] = pygame.transform.smoothscale(raw_h, (hw, hh))
+        except Exception:
+            pass
 
     sound_files = [
         "sounds/click.wav", "sounds/start.wav", "sounds/victory.wav",
@@ -371,6 +773,7 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
             except Exception:
                 pass
     SHARED_GAME_ASSETS["ss_avatars"] = ss_imgs
+    SHARED_GAME_ASSETS["ss_avatars_100"] = ss_imgs
 
     font_ratios = [0.018, 0.020, 0.021, 0.022, 0.024, 0.025, 0.026, 0.028, 0.030, 0.032, 0.033, 0.034, 0.040, 0.044, 0.045, 0.12, 0.20]
     for r in font_ratios:
@@ -378,12 +781,18 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
         pygame.font.SysFont("arial", sz, bold=True)
         SHARED_GAME_ASSETS[f"font_{sz}"] = pygame.font.SysFont("arial", sz, bold=True)
 
-    for mod in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye]:
+    if not hasattr(pygame, "_vp2000_cache"):
+        pygame._vp2000_cache = {}
+    pygame._vp2000_cache.update(SHARED_GAME_ASSETS)
+
+    for mod in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_service, game_about, game_spieleanleitung, online_manager]:
         if mod is not None:
             if hasattr(mod, "_ASSET_CACHE") and isinstance(mod._ASSET_CACHE, dict):
                 mod._ASSET_CACHE.update(SHARED_GAME_ASSETS)
             else:
-                setattr(mod, "_ASSET_CACHE", SHARED_GAME_ASSETS)
+                setattr(mod, "_ASSET_CACHE", pygame._vp2000_cache)
+            if hasattr(mod, "_CACHE") and isinstance(mod._CACHE, dict):
+                mod._CACHE.update(SHARED_GAME_ASSETS)
 
 
 class ScreenSaver:
@@ -506,10 +915,20 @@ def init_serial():
     return None
 
 class StuckSerialProxy:
-    """Fängt STUCK:-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten in Hauptmenü & alle Spielmodule ein."""
-    def __init__(self, ser, display):
+    """Fängt STUCK:- & (optional) IR:DETECT-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten ein."""
+    def __init__(self, ser, display, ir_enabled=True):
         self._ser = ser
         self._display = display
+        self.ir_enabled = bool(ir_enabled)
+
+    def set_ir_enabled(self, enabled):
+        self.ir_enabled = bool(enabled)
+        if self._ser is not None:
+            try:
+                self._ser.write(b"IR:ON\n" if self.ir_enabled else b"IR:OFF\n")
+                self._ser.flush()
+            except Exception:
+                pass
 
     @property
     def in_waiting(self):
@@ -535,7 +954,9 @@ class StuckSerialProxy:
         if raw:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
-                if line == "STUCK:CLEAR":
+                if line == "IR:DETECT" and not self.ir_enabled:
+                    return b""
+                elif line == "STUCK:CLEAR":
                     if hasattr(self._display, "clear_stuck"):
                         self._display.clear_stuck()
                     return b""
@@ -580,32 +1001,22 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
     if not items:
         return
 
-    top_padding = 58
-    bottom_padding = 24
-    line_gap = 10
+    top_padding = 56
+    bottom_padding = 16
     font_h = font.get_height()
-    line_height = font_h + line_gap
-
     usable_h = max(font_h, h - top_padding - bottom_padding)
-    max_visible = max(1, (usable_h + line_gap) // line_height)
 
     total_items = len(items)
-    visible_count = min(total_items, max_visible)
+    line_height = min(font_h + 10, max(font_h + 2, usable_h // max(1, total_items)))
     safe_sel = sel_idx % total_items
 
     y_off = y + top_padding
-    for i in range(visible_count):
-        item = items[(safe_sel + i) % total_items]
-        is_sel = (i == 0)
+    for i, item in enumerate(items):
+        is_sel = (i == safe_sel)
         item_color = NEON_GREEN if is_sel else (255, 255, 255)
         prefix = "▶  " if is_sel else "    "
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
-
-    if total_items > max_visible:
-        cx = x + w // 2
-        dn_pts = [(cx - 6, y + h - 16), (cx + 6, y + h - 16), (cx, y + h - 10)]
-        pygame.draw.polygon(screen, GOLD_ACCENT, dn_pts)
 
 def main():
     global _orig_sound
@@ -617,6 +1028,9 @@ def main():
     pygame.mixer.Sound = _cached_sound
     
     settings = load_settings()
+    pygame._vp2000_wifi_stop = _WIFI_BG_STOP
+    pygame._vp2000_wifi_lock = _WIFI_BG_LOCK
+    pygame._vp2000_wifi_state = _WIFI_WATCHDOG_STATE
     threading.Thread(target=ensure_wifi_connection, args=(settings,), daemon=True).start()
     
     is_16_9 = (settings.get("format", "4:3") == "16:9")
@@ -657,9 +1071,11 @@ def main():
         except Exception:
             pass
     
+    ir_enabled = bool(settings.get("ir_enabled", True))
     raw_ser = init_serial()
     display = LoewenDisplay(raw_ser)
-    ser = StuckSerialProxy(raw_ser, display)
+    ser = StuckSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
+    ser.set_ir_enabled(ir_enabled)
     display.set_light(True)      
     display.clear_all()
 
@@ -685,11 +1101,17 @@ def main():
 
     screensaver = ScreenSaver(TARGET_WIDTH, TARGET_HEIGHT, is_16_9)
 
-    header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
     header_img = None
-    if header_file:
+    raw_h = GLOBAL_IMAGE_CACHE.get("header.png")
+    if raw_h is None:
+        header_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
+        if header_file:
+            try:
+                raw_h = pygame.image.load(header_file).convert_alpha()
+            except Exception:
+                raw_h = None
+    if raw_h is not None:
         try:
-            raw_h = pygame.image.load(header_file).convert_alpha()
             header_h = int(TARGET_HEIGHT * 0.36 * 1.15)
             header_w = int(raw_h.get_width() * (header_h / raw_h.get_height()))
             header_img = pygame.transform.smoothscale(raw_h, (header_w, header_h))
@@ -724,12 +1146,26 @@ def main():
     info_hint_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.033), bold=True)
 
     game_registry = []
-    for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_spieleanleitung, game_service, game_about]:
+    for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye]:
         if m and hasattr(m, 'GAMES') and hasattr(m, 'OPTIONS'):
             for g in m.GAMES: 
                 game_registry.append({"name": g, "options": m.OPTIONS, "module": m})
         elif m:
             print(f"Warnung: Modul {m.__name__} übersprungen (GAMES oder OPTIONS fehlt)")
+
+    system_entries = []
+    if game_service:
+        system_entries.append(("Service-Menü", game_service, getattr(game_service, "OPTIONS", ["Einstellungen"])))
+    if game_spieleanleitung:
+        system_entries.append(("Spieleanleitung", game_spieleanleitung, getattr(game_spieleanleitung, "OPTIONS", ["Anleitung"])))
+    if game_about:
+        system_entries.append(("Über das Projekt", game_about, getattr(game_about, "OPTIONS", ["Infos"])))
+    if system_entries:
+        game_registry.append({
+            "name": "System & Hilfe",
+            "options": [e[0] for e in system_entries],
+            "module": None
+        })
 
     standard_modes_no_team = [
         "Normales Spiel",
@@ -756,7 +1192,7 @@ def main():
 
     def update_menu_hardware_display():
         g_name = game_registry[sel_game]["name"] if game_registry else "301"
-        is_system_menu = g_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]
+        is_system_menu = (g_name == "System & Hilfe")
         
         is_x01_game = (g_name in ["301", "501", "701"])
         active_modes = standard_modes_with_team if is_x01_game else standard_modes_no_team
@@ -781,6 +1217,8 @@ def main():
     display.clear_all()
     update_menu_hardware_display()
     screensaver.reset_timer()
+    menu_dirty = True
+    prev_stream_clients = 0
 
     while running:
         if time.time() - last_gc_collect > 60.0:
@@ -789,16 +1227,11 @@ def main():
 
         g_list = [g["name"] for g in game_registry]
         current_game_name = g_list[sel_game] if g_list else ""
-        
-        if current_game_name == "Service-Menü":
-            c_opts = game_service.OPTIONS if game_service else ["Einstellungen"]
-            modes = ["Konfiguration & Tests"]
-        elif current_game_name == "Spieleanleitung":
-            c_opts = game_spieleanleitung.OPTIONS if game_spieleanleitung else ["Anleitung"]
-            modes = ["Regeln & Hilfe"]
-        elif current_game_name == "Über das Projekt":
-            c_opts = game_about.OPTIONS if game_about else ["Infos"]
-            modes = ["Projekt & Ziel"]
+
+        if current_game_name == "System & Hilfe":
+            c_opts = [e[0] for e in system_entries]
+            if sel_option >= len(c_opts): sel_option = 0
+            modes = system_entries[sel_option][2] if system_entries else ["Einstellungen"]
         else:
             c_opts = game_registry[sel_game]["options"]
             if current_game_name in ["301", "501", "701"]:
@@ -823,6 +1256,7 @@ def main():
         for e in pygame.event.get():
             if e.type in [pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN]:
                 if screensaver.reset_timer():
+                    menu_dirty = True
                     raw_data = None
                     continue
             if e.type == pygame.QUIT or (e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE):
@@ -836,6 +1270,7 @@ def main():
 
         if raw_data:
             if screensaver.reset_timer():
+                menu_dirty = True
                 raw_data = None
                 continue
 
@@ -921,6 +1356,7 @@ def main():
             trigger_info = False
             raw_data = None
             screensaver.reset_timer()
+            menu_dirty = True
 
         if raw_data:
             if raw_data in ["BTN:RED", "BTN:BLUE", "BTN:GREY", "BTN:PLAYER"]:
@@ -929,16 +1365,21 @@ def main():
                     sel_game, sel_option, sel_mode = (sel_game + 1) % len(g_list), 0, 0
                 elif raw_data == "BTN:BLUE": 
                     sel_option = (sel_option + 1) % len(c_opts)
+                    if current_game_name == "System & Hilfe":
+                        sel_mode = 0
                 elif raw_data == "BTN:GREY": 
-                    if current_game_name not in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
+                    if current_game_name == "System & Hilfe":
+                        sel_mode = (sel_mode + 1) % len(modes)
+                    else:
                         sel_mode = (sel_mode + 1) % len(modes)
                         if players == 8:
                             while "Berry" in modes[sel_mode]: sel_mode = (sel_mode + 1) % len(modes)
                 elif raw_data == "BTN:PLAYER": 
-                    if current_game_name not in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
+                    if current_game_name != "System & Hilfe":
                         players = players + 1 if players < 8 else 1
                         if players == 8 and "Berry" in modes[sel_mode]: sel_mode = 0
                 update_menu_hardware_display()
+                menu_dirty = True
             elif raw_data == "BTN:START":
                 if sound_start: sound_start.play()
                 if ser:
@@ -948,18 +1389,30 @@ def main():
                         ser.flush()
                     except Exception:
                         pass
-                mod = game_registry[sel_game]["module"]
-                chosen_mode = modes[sel_mode]
+                if current_game_name == "System & Hilfe" and system_entries:
+                    sys_name, mod, sys_opts = system_entries[sel_option % len(system_entries)]
+                    chosen_opt = sys_opts[sel_mode % len(sys_opts)]
+                    chosen_mode = "System"
+                    start_game_name = sys_name
+                else:
+                    mod = game_registry[sel_game]["module"]
+                    chosen_opt = c_opts[sel_option]
+                    chosen_mode = modes[sel_mode]
+                    start_game_name = g_list[sel_game]
+
                 if mod:
                     if chosen_mode.startswith("Online:") and online_manager:
                         is_host_mode = ("Host" in chosen_mode)
                         online_manager.run_online_lobby_and_match(
                             screen, ser, display, players,
-                            g_list[sel_game], c_opts[sel_option],
+                            start_game_name, chosen_opt,
                             is_host_mode, mod, settings
                         )
                     else:
-                        mod.run_game(screen, ser, display, players, g_list[sel_game], c_opts[sel_option], chosen_mode)
+                        mod.run_game(screen, ser, display, players, start_game_name, chosen_opt, chosen_mode)
+                    _WIFI_BG_STOP.clear()
+                    settings = load_settings()
+                    ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()
@@ -969,6 +1422,7 @@ def main():
                     pygame.event.clear()
                     gc.collect()
                     screensaver.reset_timer()
+                    menu_dirty = True
 
         if screensaver.check():
             screensaver.update_and_draw(screen)
@@ -976,36 +1430,60 @@ def main():
             clock.tick(30)
             continue
 
-        if bg_img: screen.blit(bg_img, (0, 0))
-        else: screen.fill((0,0,0))
-        
-        header_y_pos = 0 
-        if header_img: 
-            screen.blit(header_img, ((TARGET_WIDTH - header_img.get_width()) // 2, header_y_pos))
-        else:
-            hx = (TARGET_WIDTH - big_font.render("VisionPi2000", True, (255,205,45)).get_width()) // 2
-            screen.blit(big_font.render("VisionPi2000", True, (255,205,45)), (hx, header_y_pos + 10))
-        
-        cw = int(TARGET_WIDTH * 0.28)
-        ch = int(TARGET_HEIGHT * 0.48)  
-        pad = int(TARGET_WIDTH * 0.03)
-        sx = (TARGET_WIDTH - (3 * cw + 2 * pad)) // 2
-        
-        sy = int(TARGET_HEIGHT * 0.38)  
-        
-        draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
-        draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
-        draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
+        if menu_dirty:
+            current_game_name = g_list[sel_game] if g_list else ""
+            if current_game_name == "System & Hilfe":
+                c_opts = [e[0] for e in system_entries]
+                if sel_option >= len(c_opts): sel_option = 0
+                modes = system_entries[sel_option][2] if system_entries else ["Einstellungen"]
+            else:
+                c_opts = game_registry[sel_game]["options"]
+                if current_game_name in ["301", "501", "701"]:
+                    modes = standard_modes_with_team
+                else:
+                    modes = standard_modes_no_team
+            if sel_option >= len(c_opts): sel_option = 0
+            if sel_mode >= len(modes): sel_mode = 0
 
-        if current_game_name in ["Service-Menü", "Spieleanleitung", "Über das Projekt"]:
-            screen.blit(big_font.render("System-Funktion", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-            screen.blit(font.render("Wähle eine Option mit Rot/Blau und starte mit START", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
-        else:
-            berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
-            screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-            screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+            if bg_img: screen.blit(bg_img, (0, 0))
+            else: screen.fill((0,0,0))
+            
+            header_y_pos = 0 
+            if header_img: 
+                screen.blit(header_img, ((TARGET_WIDTH - header_img.get_width()) // 2, header_y_pos))
+            else:
+                hx = (TARGET_WIDTH - big_font.render("VisionPi2000", True, (255,205,45)).get_width()) // 2
+                screen.blit(big_font.render("VisionPi2000", True, (255,205,45)), (hx, header_y_pos + 10))
+            
+            cw = int(TARGET_WIDTH * 0.28)
+            ch = int(TARGET_HEIGHT * 0.48)  
+            pad = int(TARGET_WIDTH * 0.03)
+            sx = (TARGET_WIDTH - (3 * cw + 2 * pad)) // 2
+            
+            sy = int(TARGET_HEIGHT * 0.38)  
+            
+            draw_column(screen, font, title_font, sx, sy, cw, ch, (180, 30, 30), "SPIEL", g_list, sel_game)
+            draw_column(screen, font, title_font, sx + cw + pad, sy, cw, ch, (30, 80, 180), "OPTION", c_opts, sel_option)
+            draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
 
-        pygame.display.flip()
+            if current_game_name == "System & Hilfe":
+                screen.blit(big_font.render("System & Hilfe", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
+                screen.blit(font.render("Blau: Bereich wählen   |   Grau: Unterpunkt wählen   |   START: Öffnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+            else:
+                berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
+                screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
+                screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl   |   Spielerwechsel für Spieleranzahl   |   START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+
+            if web_streamer:
+                web_streamer._force_next_frame = True
+            pygame.display.flip()
+            menu_dirty = False
+        elif web_streamer:
+            cur_clients = getattr(web_streamer, "active_clients", 0)
+            if cur_clients > 0 and (cur_clients > prev_stream_clients or getattr(web_streamer, "latest_jpeg", None) is None):
+                web_streamer._force_next_frame = True
+                web_streamer.update_stream_frame(screen)
+            prev_stream_clients = cur_clients
         clock.tick(30)
 
     display.set_light(False) 

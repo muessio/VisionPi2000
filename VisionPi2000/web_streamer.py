@@ -44,14 +44,19 @@ _remote_btn_queue = deque(maxlen=16)
 _remote_btn_lock = threading.Lock()
 
 
+REMOTE_BTN_DEBOUNCE_SEC = 0.22  # Serverseitige Entprellung gegen Doppel-Auslösung
+
 def push_remote_button(key_name):
     global _last_remote_press_time, _force_next_frame
     k = str(key_name or "").strip().upper()
     if k not in VALID_REMOTE_BUTTONS:
         return False
+    now = time.time()
     with _remote_btn_lock:
+        if (now - _last_remote_press_time) < REMOTE_BTN_DEBOUNCE_SEC:
+            return True
         _remote_btn_queue.append(f"BTN:{k}")
-    _last_remote_press_time = time.time()
+        _last_remote_press_time = now
     _force_next_frame = True
     return True
 
@@ -449,7 +454,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         function sendBtn(key, el, ev) {
             if (ev) ev.preventDefault();
             const now = Date.now();
-            if (now - lastTapTime < 120) return;
+            if (now - lastTapTime < 250) return;
             lastTapTime = now;
 
             if (el) {

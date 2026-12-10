@@ -1,6 +1,6 @@
 # Datei: game_fruit_splasher.py
-# Version: 1.3.4
-# VisionPi2000 - Fruit Splasher (Cyber-Circuit Design, 7-Segment Win-Refresh & High-FPS Asset-Caching)
+# Version: 1.3.5
+# VisionPi2000 - Fruit Splasher (Cyber-Circuit Design, Static-Layer-Compositing, LRU-Caching & Smooth Particle-Blitting)
 
 import pygame
 import math
@@ -8,8 +8,9 @@ import os
 import random
 import time
 import json
+from collections import OrderedDict
 
-VERSION = "1.3.4"
+VERSION = "1.3.5"
 GAMES = ["Fruit Splasher"]
 OPTIONS = [
     "Juice Press (Standard - 3 Beeren)",
@@ -31,22 +32,56 @@ BERRY_PROFILES = [
 ]
 
 GOLDEN_BERRY = {"name": "Golden-Raspberry", "fruit": "Golden-Berry", "color": (255, 215, 0), "hi": (255, 255, 190), "style": "cluster"}
+PARTICLE_RADII = (4, 6, 8, 10)
 
 if not hasattr(pygame, "_vp2000_cache"):
     pygame._vp2000_cache = {}
 _ASSET_CACHE = pygame._vp2000_cache
-_frame_cache = {}
-_berry_icon_cache = {}
-_particle_cache = {}
-_text_cache = {}
-_overlay_cache = {}
+_frame_cache = OrderedDict()
+_berry_icon_cache = OrderedDict()
+_particle_cache = OrderedDict()
+_text_cache = OrderedDict()
+_overlay_cache = OrderedDict()
+_banner_cache = OrderedDict()
 
 
-def draw_cyber_frame(surface, x, y, w, h, cut=22):
+def _lru_get(cache, key):
+    val = cache.get(key)
+    if val is not None:
+        cache.move_to_end(key)
+    return val
+
+
+def _lru_put(cache, key, val, max_items):
+    cache[key] = val
+    cache.move_to_end(key)
+    while len(cache) > max_items:
+        cache.popitem(last=False)
+    return val
+
+
+def _to_display_alpha(surf):
+    try:
+        if pygame.display.get_surface() is not None:
+            return surf.convert_alpha()
+    except Exception:
+        pass
+    return surf
+
+
+def _to_display_opaque(surf):
+    try:
+        if pygame.display.get_surface() is not None:
+            return surf.convert()
+    except Exception:
+        pass
+    return surf
+
+
+def _get_cyber_frame_surface(w, h, cut=22):
     key = ("cyber_frame_v2", w, h, cut)
-    if key not in _frame_cache:
-        if len(_frame_cache) > 16:
-            _frame_cache.clear()
+    panel_surf = _lru_get(_frame_cache, key)
+    if panel_surf is None:
         NEON_GREEN = (0, 255, 157)
         NEON_CYAN = (0, 216, 255)
         NEON_RED = (255, 56, 76)
@@ -89,19 +124,22 @@ def draw_cyber_frame(surface, x, y, w, h, cut=22):
         for cx, cy in [(cut + 10, 8), (r - cut - 10, 8), (cut + 10, b - 8), (r - cut - 10, b - 8)]:
             pygame.draw.circle(panel_surf, GOLD_TRACE, (cx, cy), 4)
 
-        _frame_cache[key] = panel_surf
+        panel_surf = _to_display_alpha(panel_surf)
+        _lru_put(_frame_cache, key, panel_surf, 96)
+    return panel_surf
 
-    surface.blit(_frame_cache[key], (x, y))
+
+def draw_cyber_frame(surface, x, y, w, h, cut=22):
+    surface.blit(_get_cyber_frame_surface(w, h, cut=cut), (x, y))
 
 
-def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio=0.30):
+def _get_cyber_player_card_surface(w, h, p_col, is_act, cut=12, div_ratio=0.30):
     key = ("cyber_card_v3", w, h, p_col, is_act, cut, div_ratio)
-    if key not in _frame_cache:
-        if len(_frame_cache) > 48:
-            _frame_cache.clear()
+    card_surf = _lru_get(_frame_cache, key)
+    if card_surf is None:
         card_surf = pygame.Surface((w, h), pygame.SRCALPHA)
         bg_col = (18, 42, 62, 235) if is_act else (8, 20, 32, 220)
-        
+
         r = w - 3
         b = h - 3
         pts = [
@@ -125,9 +163,13 @@ def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio
         for cx, cy in [(cut + 6, 8), (r - cut - 6, 8), (cut + 6, b - 6), (r - cut - 6, b - 6)]:
             pygame.draw.circle(card_surf, dot_col, (cx, cy), 3)
 
-        _frame_cache[key] = card_surf
+        card_surf = _to_display_alpha(card_surf)
+        _lru_put(_frame_cache, key, card_surf, 96)
+    return card_surf
 
-    surface.blit(_frame_cache[key], (x, y))
+
+def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio=0.30):
+    surface.blit(_get_cyber_player_card_surface(w, h, p_col, is_act, cut=cut, div_ratio=div_ratio), (x, y))
 
 
 def _get_cached_sound(path):
@@ -152,43 +194,56 @@ def _get_cached_font(size):
 
 def _render_text_cached(font, text, color, max_width=None):
     key = (id(font), text, color, max_width)
-    surf = _text_cache.get(key)
+    surf = _lru_get(_text_cache, key)
     if surf is None:
-        if len(_text_cache) > 160:
-            _text_cache.clear()
         surf = font.render(text, True, color)
         if max_width is not None and surf.get_width() > max_width:
             new_h = max(12, int(surf.get_height() * (max_width / float(surf.get_width()))))
             surf = pygame.transform.smoothscale(surf, (max_width, new_h))
-        _text_cache[key] = surf
+        surf = _to_display_alpha(surf)
+        _lru_put(_text_cache, key, surf, 240)
+    return surf
+
+
+def _get_cached_banner(font, text, color):
+    key = (id(font), text, color)
+    surf = _lru_get(_banner_cache, key)
+    if surf is None:
+        txt_surf = _render_text_cached(font, text, color)
+        bw = txt_surf.get_width() + 40
+        bh = txt_surf.get_height() + 16
+        surf = pygame.Surface((bw, bh), pygame.SRCALPHA)
+        pygame.draw.rect(surf, (0, 0, 0, 235), (0, 0, bw, bh), border_radius=12)
+        pygame.draw.rect(surf, color, (0, 0, bw, bh), 3, border_radius=12)
+        surf.blit(txt_surf, (20, 8))
+        surf = _to_display_alpha(surf)
+        _lru_put(_banner_cache, key, surf, 64)
     return surf
 
 
 def _get_cached_overlay(sw, sh, alpha):
     key = (sw, sh, alpha)
-    surf = _overlay_cache.get(key)
+    surf = _lru_get(_overlay_cache, key)
     if surf is None:
-        if len(_overlay_cache) > 4:
-            _overlay_cache.clear()
         surf = pygame.Surface((sw, sh))
-        surf.set_alpha(alpha)
         surf.fill((4, 10, 18))
-        _overlay_cache[key] = surf
+        surf = _to_display_opaque(surf)
+        surf.set_alpha(alpha)
+        _lru_put(_overlay_cache, key, surf, 4)
     return surf
 
 
 def _get_particle_surface(color, radius):
     key = (color, radius)
-    surf = _particle_cache.get(key)
+    surf = _lru_get(_particle_cache, key)
     if surf is None:
-        if len(_particle_cache) > 128:
-            _particle_cache.clear()
         d = radius * 2 + 2
         surf = pygame.Surface((d, d), pygame.SRCALPHA)
         c = radius + 1
         pygame.draw.circle(surf, color, (c, c), radius)
         pygame.draw.circle(surf, (255, 255, 255), (c - 2, c - 2), max(1, radius // 3))
-        _particle_cache[key] = surf
+        surf = _to_display_alpha(surf)
+        _lru_put(_particle_cache, key, surf, 160)
     return surf
 
 
@@ -206,6 +261,7 @@ def _get_cached_bg(sw, sh, is_16_9):
                     darker_overlay.set_alpha(165)
                     darker_overlay.fill((4, 12, 20))
                     bg_img.blit(darker_overlay, (0, 0))
+                    bg_img = _to_display_opaque(bg_img)
                     break
                 except Exception:
                     pass
@@ -385,25 +441,28 @@ def _render_berry_surface(radius, profile, pump_stage, max_stage):
         pygame.draw.polygon(surf, deep_col, crown_pts)
         pygame.draw.lines(surf, hi, False, crown_pts, 1)
 
+    surf = _to_display_alpha(surf)
     return surf, r
 
 
-def draw_berry_icon(surface, cx, cy, radius, profile, pump_stage=0, max_stage=7):
+def _get_berry_icon(radius, profile, pump_stage=0, max_stage=7):
     key = (profile["name"], radius, pump_stage, max_stage)
-    cached = _berry_icon_cache.get(key)
+    cached = _lru_get(_berry_icon_cache, key)
     if cached is None:
-        if len(_berry_icon_cache) > 96:
-            _berry_icon_cache.clear()
         cached = _render_berry_surface(radius, profile, pump_stage, max_stage)
-        _berry_icon_cache[key] = cached
+        _lru_put(_berry_icon_cache, key, cached, 128)
+    return cached
 
-    berry_surf, r = cached
-    if pump_stage >= max_stage - 1:
+
+def draw_berry_icon(surface, cx, cy, radius, profile, pump_stage=0, max_stage=7, draw_pulse=True):
+    berry_surf, r = _get_berry_icon(radius, profile, pump_stage, max_stage)
+    if draw_pulse and pump_stage >= max_stage - 1:
         pulse = int(abs(math.sin(pygame.time.get_ticks() * 0.015)) * 8)
         pygame.draw.circle(surface, (255, 255, 255), (cx, cy), r + 7 + pulse, 2)
         pygame.draw.circle(surface, profile["color"], (cx, cy), r + 4 + pulse, 2)
 
     surface.blit(berry_surf, (cx - berry_surf.get_width() // 2, cy - berry_surf.get_height() // 2))
+    return r
 
 
 def get_bot_hit(target_nums, mode):
@@ -562,6 +621,58 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     hunt_card_w = (top_w - 6 * hunt_gap) // 7
     hunt_card_h = int(sh * 0.38)
 
+    cols = min(4, total_players)
+    rows = math.ceil(total_players / float(cols))
+    gap_jp = 16
+    card_w = (top_w - (cols - 1) * gap_jp) // cols if cols > 1 else top_w
+    card_h = int(sh * (0.58 if rows == 1 else 0.34))
+    grid_x = top_x
+    grid_y = int(sh * 0.22)
+
+    sb_y = int(sh * 0.65)
+    box_h = int(sh * 0.28)
+    sb_gap = 10
+    p_box_w = (top_w - (total_players - 1) * sb_gap) // total_players if total_players > 1 else top_w
+
+    # Alle Partikel-, Beeren- und Karten-Surfaces einmalig beim Spielstart vorwärmen (0 Cache-Misses beim Zerplatzen!)
+    _get_cyber_frame_surface(top_w, top_h, cut=16)
+    all_profiles = list(BERRY_PROFILES) + [GOLDEN_BERRY]
+    for prof in all_profiles:
+        col = prof["color"]
+        for pr in PARTICLE_RADII:
+            _get_particle_surface(col, pr)
+
+    if not is_hunt_mode:
+        for i in range(total_players):
+            c_idx = i % cols
+            cx = grid_x + c_idx * (card_w + gap_jp)
+            cur_cw = (top_x + top_w - cx) if (c_idx == cols - 1) else card_w
+            prof = GOLDEN_BERRY if (is_berry_game and i == total_players - 1) else BERRY_PROFILES[i % len(BERRY_PROFILES)]
+            _get_cyber_player_card_surface(cur_cw, card_h, prof["color"], True, cut=14, div_ratio=0.135)
+            _get_cyber_player_card_surface(cur_cw, card_h, prof["color"], False, cut=14, div_ratio=0.135)
+            base_rad = int(min(cur_cw, card_h) * 0.135)
+            for stg in range(max_pump):
+                _get_berry_icon(base_rad, prof, stg, max_pump)
+    else:
+        hunt_last_w = top_w - 6 * (hunt_card_w + hunt_gap)
+        for prof in BERRY_PROFILES:
+            _get_cyber_player_card_surface(hunt_card_w, hunt_card_h, prof["color"], False, cut=10, div_ratio=0.22)
+            _get_berry_icon(int(hunt_card_w * 0.25), prof, 2, 7)
+        _get_cyber_player_card_surface(hunt_last_w, hunt_card_h, HIGHLIGHT, True, cut=10, div_ratio=0.22)
+        _get_berry_icon(int(hunt_last_w * 0.25), GOLDEN_BERRY, 2, 7)
+        for i in range(total_players):
+            px = top_x + i * (p_box_w + sb_gap)
+            cur_pw = (top_x + top_w - px) if i == total_players - 1 else p_box_w
+            prof = GOLDEN_BERRY if (is_berry_game and i == total_players - 1) else BERRY_PROFILES[i % len(BERRY_PROFILES)]
+            _get_cyber_player_card_surface(cur_pw, box_h, prof["color"], True, cut=12, div_ratio=0.30)
+            _get_cyber_player_card_surface(cur_pw, box_h, prof["color"], False, cut=12, div_ratio=0.30)
+
+    # Opaker Hintergrund-Composite-Buffer: hält alle statischen Karten/Beeren/Texte ohne per-Frame-Alpha-Overdraw
+    scene_surf = _to_display_opaque(pygame.Surface((sw, sh)))
+    scene_dirty = True
+    just_rebuilt_scene = False
+    pulse_targets = []
+
     scores = [0] * total_players
     pump_levels = [0] * total_players
     player_targets = []
@@ -575,6 +686,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     hunt_targets = random.sample(range(1, 21), 6) + [25]
     hunt_profiles = [BERRY_PROFILES[i % len(BERRY_PROFILES)] for i in range(6)] + [GOLDEN_BERRY]
 
+    # Partikel-Format: [x, y, vx, vy, half, surf, life] (Surface direkt hinterlegt -> 0 Dict-Lookups pro Frame)
     particles = []
     splash_banner_text = ""
     splash_banner_col = HIGHLIGHT
@@ -582,18 +694,20 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
     def spawn_splash(cx, cy, color, count=28):
         # Partikel-Cap hält Animationen auf dem Pi 4B dauerhaft butterweich
-        if len(particles) > 70:
-            del particles[:-30]
+        if len(particles) > 64:
+            del particles[:-28]
         for _ in range(count):
             ang = random.uniform(0, math.pi * 2)
             spd = random.uniform(3.5, 13.5)
+            rad = random.choice(PARTICLE_RADII)
+            p_surf = _get_particle_surface(color, rad)
             particles.append([
                 float(cx),
                 float(cy),
                 math.cos(ang) * spd,
                 math.sin(ang) * spd - 2.0,
-                random.randint(4, 11),
-                color,
+                rad + 1,
+                p_surf,
                 float(random.randint(18, 30))
             ])
 
@@ -681,9 +795,133 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         except Exception:
             pass
 
+    def rebuild_static_scene(is_berry_turn_flag):
+        """Zeichnet Hintergrund, Kopfzeile, alle Karten, Beeren und Texte genau einmal bei Zustandsänderung."""
+        nonlocal pulse_targets
+        pulse_targets = []
+
+        if bg_img:
+            scene_surf.blit(bg_img, (0, 0))
+        else:
+            scene_surf.fill((0, 0, 0))
+
+        draw_cyber_frame(scene_surf, top_x, top_y, top_w, top_h, cut=16)
+
+        rnd_txt = f"Runde {round_num}/{max_rounds}" if is_hunt_mode else f"Runde {round_num} (Ziel: {target_splashes} Splashes)"
+        head_str = f"FRUIT SPLASHER   •   {option.upper()}   •   {rnd_txt.upper()}"
+        head_surf = _render_text_cached(title_font, head_str, HIGHLIGHT, max_width=top_w - 56)
+        scene_surf.blit(head_surf, ((sw - head_surf.get_width()) // 2, top_y + int(sh * 0.013)))
+
+        line_y = top_y + int(sh * 0.052)
+        pygame.draw.line(scene_surf, NEON_GREEN, (top_x + 30, line_y), (top_x + top_w - 30, line_y), 2)
+        pygame.draw.circle(scene_surf, HIGHLIGHT, (sw // 2, line_y), 4)
+
+        active_prof = GOLDEN_BERRY if is_berry_turn_flag else BERRY_PROFILES[(active_player - 1) % len(BERRY_PROFILES)]
+        p_title = "Bullseye-Berry" if is_berry_turn_flag else f"Spieler {active_player}"
+        name_surf = _render_text_cached(big_font, f"▶  {p_title}  ◀", active_prof["color"])
+        scene_surf.blit(name_surf, ((sw - name_surf.get_width()) // 2, top_y + int(sh * 0.062)))
+
+        if not is_hunt_mode:
+            sub_str = f"Triff Segment [ {player_targets[active_player - 1]} ] oder [ BULL ] zum Aufpumpen!   •   Pfeile: {darts_thrown}/3"
+        else:
+            sub_str = f"Runden-Punkte: {round_points}   •   Triff die markierten Beeren-Segmente!   •   Pfeile: {darts_thrown}/3"
+        sub_surf = _render_text_cached(small_font, sub_str, NEON_CYAN)
+        scene_surf.blit(sub_surf, ((sw - sub_surf.get_width()) // 2, top_y + int(sh * 0.132)))
+
+        if not is_hunt_mode:
+            for i in range(total_players):
+                r_idx = i // cols
+                c_idx = i % cols
+                cx = grid_x + c_idx * (card_w + gap_jp)
+                cur_cw = (top_x + top_w - cx) if (c_idx == cols - 1) else card_w
+                cy = grid_y + r_idx * (card_h + 14)
+                prof = GOLDEN_BERRY if (is_berry_game and i == total_players - 1) else BERRY_PROFILES[i % len(BERRY_PROFILES)]
+                is_act = (i == active_player - 1)
+
+                draw_cyber_player_card(scene_surf, cx, cy, cur_cw, card_h, prof["color"], is_act, cut=14, div_ratio=0.135)
+
+                lbl = "Bullseye-Berry" if (is_berry_game and i == total_players - 1) else f"Spieler {i + 1}"
+                t_s = _render_text_cached(scoreboard_font, lbl, prof["color"])
+                scene_surf.blit(t_s, (cx + (cur_cw - t_s.get_width()) // 2, cy + int(card_h * 0.025)))
+
+                badge_txt1 = _render_text_cached(tiny_font, f"ZIEL: {player_targets[i]}", HIGHLIGHT)
+                badge_txt2 = _render_text_cached(tiny_font, "BULLSEYE AKTIV", (0, 220, 255))
+
+                scene_surf.blit(badge_txt1, (cx + (cur_cw - badge_txt1.get_width()) // 2, cy + int(card_h * 0.16)))
+                scene_surf.blit(badge_txt2, (cx + (cur_cw - badge_txt2.get_width()) // 2, cy + int(card_h * 0.24)))
+
+                base_rad = int(min(cur_cw, card_h) * 0.135)
+                bcx = cx + cur_cw // 2
+                bcy = cy + int(card_h * 0.50)
+                drawn_r = draw_berry_icon(scene_surf, bcx, bcy, base_rad, prof, pump_levels[i], max_pump, draw_pulse=False)
+                if pump_levels[i] >= max_pump - 1:
+                    pulse_targets.append((bcx, bcy, drawn_r, prof["color"]))
+
+                bar_w = int(cur_cw * 0.80)
+                bar_h = int(card_h * 0.075)
+                bar_x = cx + (cur_cw - bar_w) // 2
+                bar_y = cy + card_h - bar_h - int(card_h * 0.20)
+                pygame.draw.rect(scene_surf, (30, 30, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=6)
+                fill_w = int(bar_w * (pump_levels[i] / float(max_pump)))
+                if fill_w > 0:
+                    pygame.draw.rect(scene_surf, prof["color"], (bar_x, bar_y, fill_w, bar_h), border_radius=6)
+                pygame.draw.rect(scene_surf, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=6)
+
+                score_str = _render_text_cached(
+                    tiny_font,
+                    f"Splashes: {scores[i]}/{target_splashes}  |  Juice: {pump_levels[i]}/{max_pump}",
+                    NEON_GREEN if scores[i] > 0 else (190, 190, 190)
+                )
+                scene_surf.blit(score_str, (cx + (cur_cw - score_str.get_width()) // 2, cy + card_h - int(card_h * 0.115)))
+        else:
+            for h_i in range(7):
+                hx = top_x + h_i * (hunt_card_w + hunt_gap)
+                cur_hw = (top_x + top_w - hx) if h_i == 6 else hunt_card_w
+                t_num = hunt_targets[h_i]
+                h_prof = hunt_profiles[h_i]
+                is_gold = (t_num == 25)
+
+                draw_cyber_player_card(scene_surf, hx, hunt_y, cur_hw, hunt_card_h, HIGHLIGHT if is_gold else h_prof["color"], is_gold, cut=10, div_ratio=0.22)
+
+                num_lbl = "BULL" if is_gold else str(t_num)
+                n_surf = _render_text_cached(big_font, num_lbl, HIGHLIGHT if is_gold else WHITE)
+                scene_surf.blit(n_surf, (hx + (cur_hw - n_surf.get_width()) // 2, hunt_y + 8))
+
+                draw_berry_icon(scene_surf, hx + cur_hw // 2, hunt_y + int(hunt_card_h * 0.54), int(cur_hw * 0.25), h_prof, 2, 7, draw_pulse=False)
+
+                pts_lbl = "50/100" if is_gold else f"{t_num} Pkt"
+                p_surf = _render_text_cached(small_font, pts_lbl, h_prof["color"])
+                scene_surf.blit(p_surf, (hx + (cur_hw - p_surf.get_width()) // 2, hunt_y + hunt_card_h - int(sh * 0.05)))
+
+            for i in range(total_players):
+                px = top_x + i * (p_box_w + sb_gap)
+                cur_pw = (top_x + top_w - px) if i == total_players - 1 else p_box_w
+                prof = GOLDEN_BERRY if (is_berry_game and i == total_players - 1) else BERRY_PROFILES[i % len(BERRY_PROFILES)]
+                is_act = (i == active_player - 1)
+
+                draw_cyber_player_card(scene_surf, px, sb_y, cur_pw, box_h, prof["color"], is_act, cut=12, div_ratio=0.30)
+
+                p_name = "Berry" if (is_berry_game and i == total_players - 1) else f"Spieler {i + 1}"
+                pn_surf = _render_text_cached(scoreboard_font, p_name, prof["color"])
+                scene_surf.blit(pn_surf, (px + (cur_pw - pn_surf.get_width()) // 2, sb_y + 10))
+
+                sc_surf = _render_text_cached(big_font, str(scores[i]), HIGHLIGHT if is_act else WHITE)
+                scene_surf.blit(sc_surf, (px + (cur_pw - sc_surf.get_width()) // 2, sb_y + int(box_h * 0.40)))
+
+        if darts_thrown >= 3 and not is_berry_turn_flag and current_state == "GAME":
+            block_hint = _render_text_cached(title_font, "Bitte Pfeile ziehen  ▶  IR-Sensor oder Spielerwechsel drücken!", RED_COL)
+            bh_w = block_hint.get_width() + 36
+            bh_h = block_hint.get_height() + 10
+            bh_x = (sw - bh_w) // 2
+            bh_y = int(sh * 0.605) if is_hunt_mode else int(sh * 0.92)
+            pygame.draw.rect(scene_surf, (42, 14, 22), (bh_x, bh_y, bh_w, bh_h), border_radius=8)
+            pygame.draw.rect(scene_surf, RED_COL, (bh_x, bh_y, bh_w, bh_h), 2, border_radius=8)
+            scene_surf.blit(block_hint, (bh_x + 18, bh_y + 5))
+
     def start_win_sequence():
-        nonlocal current_state, win_blink_step, win_blink_next_ms
+        nonlocal current_state, win_blink_step, win_blink_next_ms, scene_dirty
         current_state = "WIN"
+        scene_dirty = True
         if sound_victory:
             try:
                 sound_victory.play()
@@ -700,11 +938,17 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     running, clock, current_state = True, pygame.time.Clock(), "GAME"
     champ_display_until, bot_timer = 0, 0
     combo_press_start = 0
+    was_animating = False
+    last_flip_ms = 0
 
     while running:
         dt_ms = clock.tick(60)
-        # Physik auf 30-FPS-Einheiten normieren (bleibt exakt gleich schnell, aber doppelt so flüssig)
-        step = min(dt_ms / 33.333, 2.2)
+        if just_rebuilt_scene:
+            # Verhindert Partikel-Sprung im ersten Frame direkt nach Treffer / Serial-Sync / Scene-Rebuild
+            dt_ms = min(dt_ms, 20)
+            just_rebuilt_scene = False
+        # Physik auf 30-FPS-Einheiten normieren (gleich schnell, aber doppelt so flüssig & ohne Teleports)
+        step = min(dt_ms / 33.333, 1.5)
         now_ms = pygame.time.get_ticks()
 
         raw_data = ser.readline().decode('utf-8', 'ignore').strip() if ser and ser.in_waiting > 0 else None
@@ -713,6 +957,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         for event in pygame.event.get():
             if event.type in [pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN]:
                 if screensaver.reset_timer():
+                    scene_dirty = True
                     raw_data = None
                     continue
             if event.type == pygame.KEYDOWN:
@@ -726,18 +971,21 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                     running = False
 
         if raw_data and screensaver.reset_timer():
+            scene_dirty = True
             raw_data = None
             continue
 
         keys = pygame.key.get_pressed()
         if raw_data == "BTN:COMBO":
             current_state = "ABORT_MENU"
+            scene_dirty = True
             raw_data = None
         elif keys[pygame.K_r] and keys[pygame.K_b] and keys[pygame.K_g]:
             if combo_press_start == 0:
                 combo_press_start = now_ms
             elif now_ms - combo_press_start >= 3000:
                 current_state = "ABORT_MENU"
+                scene_dirty = True
                 combo_press_start = 0
                 raw_data = None
         else:
@@ -771,6 +1019,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         if current_state == "ABORT_MENU":
             if raw_data == "BTN:START":
                 current_state = "GAME"
+                scene_dirty = True
                 raw_data = None
             elif raw_data == "BTN:PLAYER":
                 if sound_switch:
@@ -804,6 +1053,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                         continue
                     round_num += 1
                 active_player = (active_player % total_players) + 1
+                scene_dirty = True
                 if sound_switch:
                     sound_switch.play()
                 if ser:
@@ -924,6 +1174,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                                 sound_single.play()
 
                 darts_thrown += 1
+                scene_dirty = True
                 if is_hunt_mode and darts_thrown >= 3 and round_num >= max_rounds and active_player == total_players:
                     winner_idx = max(range(total_players), key=lambda i: scores[i])
                     start_win_sequence()
@@ -964,9 +1215,14 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 pump_levels = [0] * total_players
                 player_targets = random.sample(range(1, 21), total_players)
                 hunt_targets = random.sample(range(1, 21), 6) + [25]
+                particles.clear()
+                splash_banner_text = ""
+                splash_banner_until = 0
+                champ_display_until = 0
                 darts_thrown, active_player, round_num, round_points, switch_delay_timer = 0, 1, 1, 0, 0
                 piezo_block_until = 0
                 current_state = "GAME"
+                scene_dirty = True
                 if display:
                     try:
                         display.set_bullseye_icon(True)
@@ -985,138 +1241,35 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         if screensaver.check():
             screensaver.update_and_draw(screen, title_font)
             pygame.display.flip()
+            was_animating = True
+            last_flip_ms = now_ms
             continue
 
-        if bg_img:
-            screen.blit(bg_img, (0, 0))
-        else:
-            screen.fill((0, 0, 0))
+        if scene_dirty:
+            rebuild_static_scene(is_berrys_turn)
+            just_rebuilt_scene = True
+
+        banner_active = (now_ms < splash_banner_until and bool(splash_banner_text))
+        champ_active = (now_ms < champ_display_until and champ_img is not None)
+        avatar_active = (is_berrys_turn and bool(avatar_frames))
+        animating = bool(particles) or bool(pulse_targets) or banner_active or champ_active or avatar_active
+
+        # Im statischen Zustand CPU & Web-Streamer entlasten (nur bei Änderung, Animation oder 500ms-Heartbeat zeichnen)
+        if not scene_dirty and not animating and not was_animating and (now_ms - last_flip_ms < 500):
+            continue
+
+        screen.blit(scene_surf, (0, 0))
 
         if current_state in ["GAME", "ABORT_MENU", "WIN"]:
-            draw_cyber_frame(screen, top_x, top_y, top_w, top_h, cut=16)
-
-            rnd_txt = f"Runde {round_num}/{max_rounds}" if is_hunt_mode else f"Runde {round_num} (Ziel: {target_splashes} Splashes)"
-            head_str = f"FRUIT SPLASHER   •   {option.upper()}   •   {rnd_txt.upper()}"
-            head_surf = _render_text_cached(title_font, head_str, HIGHLIGHT, max_width=top_w - 56)
-            screen.blit(head_surf, ((sw - head_surf.get_width()) // 2, top_y + int(sh * 0.013)))
-
-            line_y = top_y + int(sh * 0.052)
-            pygame.draw.line(screen, NEON_GREEN, (top_x + 30, line_y), (top_x + top_w - 30, line_y), 2)
-            pygame.draw.circle(screen, HIGHLIGHT, (sw // 2, line_y), 4)
-
-            active_prof = GOLDEN_BERRY if is_berrys_turn else BERRY_PROFILES[(active_player - 1) % len(BERRY_PROFILES)]
-            p_title = "Bullseye-Berry" if is_berrys_turn else f"Spieler {active_player}"
-            name_surf = _render_text_cached(big_font, f"▶  {p_title}  ◀", active_prof["color"])
-            screen.blit(name_surf, ((sw - name_surf.get_width()) // 2, top_y + int(sh * 0.062)))
-
-            if not is_hunt_mode:
-                sub_str = f"Triff Segment [ {player_targets[active_player - 1]} ] oder [ BULL ] zum Aufpumpen!   •   Pfeile: {darts_thrown}/3"
-            else:
-                sub_str = f"Runden-Punkte: {round_points}   •   Triff die markierten Beeren-Segmente!   •   Pfeile: {darts_thrown}/3"
-            sub_surf = _render_text_cached(small_font, sub_str, NEON_CYAN)
-            screen.blit(sub_surf, ((sw - sub_surf.get_width()) // 2, top_y + int(sh * 0.132)))
-
-            if not is_hunt_mode:
-                cols = min(4, total_players)
-                rows = math.ceil(total_players / float(cols))
-                gap_jp = 16
-                card_w = (top_w - (cols - 1) * gap_jp) // cols if cols > 1 else top_w
-                card_h = int(sh * (0.58 if rows == 1 else 0.34))
-                grid_x = top_x
-                grid_y = int(sh * 0.22)
-
-                for i in range(total_players):
-                    r_idx = i // cols
-                    c_idx = i % cols
-                    cx = grid_x + c_idx * (card_w + gap_jp)
-                    cur_cw = (top_x + top_w - cx) if (c_idx == cols - 1) else card_w
-                    cy = grid_y + r_idx * (card_h + 14)
-                    prof = GOLDEN_BERRY if (is_berry_game and i == total_players - 1) else BERRY_PROFILES[i % len(BERRY_PROFILES)]
-                    is_act = (i == active_player - 1)
-
-                    draw_cyber_player_card(screen, cx, cy, cur_cw, card_h, prof["color"], is_act, cut=14, div_ratio=0.135)
-
-                    lbl = "Bullseye-Berry" if (is_berry_game and i == total_players - 1) else f"Spieler {i + 1}"
-                    t_s = _render_text_cached(scoreboard_font, lbl, prof["color"])
-                    screen.blit(t_s, (cx + (cur_cw - t_s.get_width()) // 2, cy + int(card_h * 0.025)))
-
-                    badge_txt1 = _render_text_cached(tiny_font, f"ZIEL: {player_targets[i]}", HIGHLIGHT)
-                    badge_txt2 = _render_text_cached(tiny_font, "BULLSEYE AKTIV", (0, 220, 255))
-
-                    screen.blit(badge_txt1, (cx + (cur_cw - badge_txt1.get_width()) // 2, cy + int(card_h * 0.16)))
-                    screen.blit(badge_txt2, (cx + (cur_cw - badge_txt2.get_width()) // 2, cy + int(card_h * 0.24)))
-
-                    base_rad = int(min(cur_cw, card_h) * 0.135)
-                    draw_berry_icon(screen, cx + cur_cw // 2, cy + int(card_h * 0.50), base_rad, prof, pump_levels[i], max_pump)
-
-                    bar_w = int(cur_cw * 0.80)
-                    bar_h = int(card_h * 0.075)
-                    bar_x = cx + (cur_cw - bar_w) // 2
-                    bar_y = cy + card_h - bar_h - int(card_h * 0.20)
-                    pygame.draw.rect(screen, (30, 30, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=6)
-                    fill_w = int(bar_w * (pump_levels[i] / float(max_pump)))
-                    if fill_w > 0:
-                        pygame.draw.rect(screen, prof["color"], (bar_x, bar_y, fill_w, bar_h), border_radius=6)
-                    pygame.draw.rect(screen, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=6)
-
-                    score_str = _render_text_cached(
-                        tiny_font,
-                        f"Splashes: {scores[i]}/{target_splashes}  |  Juice: {pump_levels[i]}/{max_pump}",
-                        NEON_GREEN if scores[i] > 0 else (190, 190, 190)
-                    )
-                    screen.blit(score_str, (cx + (cur_cw - score_str.get_width()) // 2, cy + card_h - int(card_h * 0.115)))
-
-            else:
-                for h_i in range(7):
-                    hx = top_x + h_i * (hunt_card_w + hunt_gap)
-                    cur_hw = (top_x + top_w - hx) if h_i == 6 else hunt_card_w
-                    t_num = hunt_targets[h_i]
-                    h_prof = hunt_profiles[h_i]
-                    is_gold = (t_num == 25)
-
-                    draw_cyber_player_card(screen, hx, hunt_y, cur_hw, hunt_card_h, HIGHLIGHT if is_gold else h_prof["color"], is_gold, cut=10, div_ratio=0.22)
-
-                    num_lbl = "BULL" if is_gold else str(t_num)
-                    n_surf = _render_text_cached(big_font, num_lbl, HIGHLIGHT if is_gold else WHITE)
-                    screen.blit(n_surf, (hx + (cur_hw - n_surf.get_width()) // 2, hunt_y + 8))
-
-                    draw_berry_icon(screen, hx + cur_hw // 2, hunt_y + int(hunt_card_h * 0.54), int(cur_hw * 0.25), h_prof, 2, 7)
-
-                    pts_lbl = "50/100" if is_gold else f"{t_num} Pkt"
-                    p_surf = _render_text_cached(small_font, pts_lbl, h_prof["color"])
-                    screen.blit(p_surf, (hx + (cur_hw - p_surf.get_width()) // 2, hunt_y + hunt_card_h - int(sh * 0.05)))
-
-                sb_y = int(sh * 0.65)
-                box_h = int(sh * 0.28)
-                sb_gap = 10
-                p_box_w = (top_w - (total_players - 1) * sb_gap) // total_players if total_players > 1 else top_w
-                for i in range(total_players):
-                    px = top_x + i * (p_box_w + sb_gap)
-                    cur_pw = (top_x + top_w - px) if i == total_players - 1 else p_box_w
-                    prof = GOLDEN_BERRY if (is_berry_game and i == total_players - 1) else BERRY_PROFILES[i % len(BERRY_PROFILES)]
-                    is_act = (i == active_player - 1)
-                    
-                    draw_cyber_player_card(screen, px, sb_y, cur_pw, box_h, prof["color"], is_act, cut=12, div_ratio=0.30)
-
-                    p_name = "Berry" if (is_berry_game and i == total_players - 1) else f"Spieler {i + 1}"
-                    pn_surf = _render_text_cached(scoreboard_font, p_name, prof["color"])
-                    screen.blit(pn_surf, (px + (cur_pw - pn_surf.get_width()) // 2, sb_y + 10))
-
-                    sc_surf = _render_text_cached(big_font, str(scores[i]), HIGHLIGHT if is_act else WHITE)
-                    screen.blit(sc_surf, (px + (cur_pw - sc_surf.get_width()) // 2, sb_y + int(box_h * 0.40)))
-
-            if darts_thrown >= 3 and not is_berrys_turn and current_state == "GAME":
-                block_hint = _render_text_cached(title_font, "Bitte Pfeile ziehen  ▶  IR-Sensor oder Spielerwechsel drücken!", RED_COL)
-                bh_w = block_hint.get_width() + 36
-                bh_h = block_hint.get_height() + 10
-                bh_x = (sw - bh_w) // 2
-                bh_y = int(sh * 0.605) if is_hunt_mode else int(sh * 0.92)
-                pygame.draw.rect(screen, (42, 14, 22), (bh_x, bh_y, bh_w, bh_h), border_radius=8)
-                pygame.draw.rect(screen, RED_COL, (bh_x, bh_y, bh_w, bh_h), 2, border_radius=8)
-                screen.blit(block_hint, (bh_x + 18, bh_y + 5))
+            if pulse_targets:
+                pulse = int(abs(math.sin(now_ms * 0.015)) * 8)
+                for bcx, bcy, drawn_r, p_col in pulse_targets:
+                    pygame.draw.circle(screen, WHITE, (bcx, bcy), drawn_r + 7 + pulse, 2)
+                    pygame.draw.circle(screen, p_col, (bcx, bcy), drawn_r + 4 + pulse, 2)
 
             if particles:
                 alive_particles = []
+                blit_seq = []
                 for pt in particles:
                     pt[0] += pt[2] * step
                     pt[1] += pt[3] * step
@@ -1124,25 +1277,22 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                     pt[6] -= step
                     if pt[6] > 0:
                         alive_particles.append(pt)
-                        p_surf = _get_particle_surface(pt[5], pt[4])
-                        half = pt[4] + 1
-                        screen.blit(p_surf, (int(pt[0]) - half, int(pt[1]) - half))
+                        half = pt[4]
+                        blit_seq.append((pt[5], (int(pt[0]) - half, int(pt[1]) - half)))
                 particles = alive_particles
+                if blit_seq:
+                    screen.blits(blit_seq, doreturn=False)
 
-            if now_ms < splash_banner_until and splash_banner_text:
-                b_surf = _render_text_cached(big_font, splash_banner_text, splash_banner_col)
-                bx = (sw - b_surf.get_width()) // 2
-                by = int(sh * 0.88)
-                pygame.draw.rect(screen, (0, 0, 0), (bx - 20, by - 8, b_surf.get_width() + 40, b_surf.get_height() + 16), border_radius=12)
-                pygame.draw.rect(screen, splash_banner_col, (bx - 20, by - 8, b_surf.get_width() + 40, b_surf.get_height() + 16), 3, border_radius=12)
-                screen.blit(b_surf, (bx, by))
+            if banner_active:
+                b_box = _get_cached_banner(big_font, splash_banner_text, splash_banner_col)
+                screen.blit(b_box, ((sw - b_box.get_width()) // 2, int(sh * 0.88) - 8))
 
-            if is_berrys_turn and avatar_frames:
+            if avatar_active:
                 idx_anim = int((math.sin(now_ms * 0.005) + 1.0) * 2.49)
                 idx_anim = max(0, min(len(avatar_frames) - 1, idx_anim))
                 screen.blit(avatar_frames[idx_anim], (int(sw * 0.78), int(sh * 0.38)))
 
-            if now_ms < champ_display_until and champ_img:
+            if champ_active:
                 screen.blit(champ_img, ((sw - champ_img.get_width()) // 2, (sh - champ_img.get_height()) // 2))
 
             if current_state == "ABORT_MENU":
@@ -1185,3 +1335,6 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 screen.blit(txt_end, ((sw - txt_end.get_width()) // 2, pop_y + int(pop_h * 0.80)))
 
         pygame.display.flip()
+        scene_dirty = False
+        was_animating = animating
+        last_flip_ms = now_ms
