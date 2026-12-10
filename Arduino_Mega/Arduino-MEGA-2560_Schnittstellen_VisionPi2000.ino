@@ -1,7 +1,7 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.6.7 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF)
+// Version 1.7.0 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF)
 // =================================================================================
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
