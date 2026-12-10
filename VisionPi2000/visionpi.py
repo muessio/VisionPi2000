@@ -1083,6 +1083,8 @@ def main():
                 screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
                 screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl - START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
 
+            if web_streamer:
+                web_streamer._force_next_frame = True
             pygame.display.flip()
             menu_dirty = False
         elif web_streamer:
