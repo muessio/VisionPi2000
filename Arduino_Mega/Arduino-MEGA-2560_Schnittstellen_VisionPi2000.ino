@@ -1,8 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.7.0 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF)
+// Version 1.7.1 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF + VER?)
 // =================================================================================
+
+const char* FIRMWARE_VERSION = "1.7.1";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -280,6 +282,10 @@ void processSerialCommand(String command) {
   else if (command == "IR:ON") {
     irSensorEnabled = true;
   }
+  else if (command == "VER?") {
+    Serial.print("VER:");
+    Serial.println(FIRMWARE_VERSION);
+  }
   else if (command.startsWith("RAW:")) {
     int firstColon = command.indexOf(':');
     int secondColon = command.indexOf(':', firstColon + 1);
@@ -341,6 +347,8 @@ void setup() {
   initDisplaysClean();
 
   scanInitialMatrixState();
+  Serial.print("VER:");
+  Serial.println(FIRMWARE_VERSION);
   Serial.println("SYSTEM:READY"); 
 }
 
