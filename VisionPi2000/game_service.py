@@ -2316,7 +2316,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             "MISS:1": "Fehlwurf (Piezo)", 
             "IR:DETECT": "Infrarot-Sensor"
         }
-        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 5, 100, 18
+        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 1, 100, 18
         try:
             piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(current_settings.get("piezo_threshold", PIEZO_DEFAULT))))
         except Exception:
