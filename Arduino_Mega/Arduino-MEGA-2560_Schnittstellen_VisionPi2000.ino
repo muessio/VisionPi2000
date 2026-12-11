@@ -62,8 +62,8 @@ unsigned long piezoHitTime = 0;
 unsigned long piezoFirstSpikeTime = 0;
 int piezoSpikeCounter = 0;
 bool piezoTriggered = false;
-int piezoThreshold = 18;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 18, Bereich: 5..100)
-const int PIEZO_THRESHOLD_MIN = 5;
+int piezoThreshold = 18;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 18, Bereich: 1..100)
+const int PIEZO_THRESHOLD_MIN = 1;
 const int PIEZO_THRESHOLD_MAX = 100;
 const int piezoConfirmCount = 2;        // Mind. 2 Messungen >= piezoThreshold (filtert Einzel-Spikes)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
