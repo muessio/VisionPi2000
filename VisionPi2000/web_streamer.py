@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.1.16
+# Version: 1.2.0
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.16"
+VERSION = "1.2.0"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -666,16 +666,16 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
     <section class="remote-panel">
         <div class="remote-title">AUTOMATEN-TASTEN (WEB-REMOTE)</div>
         <div class="btn-grid-top">
-            <button class="arc-btn btn-red" onpointerdown="sendBtn('RED', this, event)">Rot<small>Spiel / ◀ Zurück</small></button>
+            <button class="arc-btn btn-red" onpointerdown="sendBtn('RED', this, event)">Rot<small>Spiel</small></button>
             <button class="arc-btn btn-blue" onpointerdown="sendBtn('BLUE', this, event)">Blau<small>Option</small></button>
-            <button class="arc-btn btn-grey" onpointerdown="sendBtn('GREY', this, event)">Grau<small>Modus / Vor ▶</small></button>
+            <button class="arc-btn btn-grey" onpointerdown="sendBtn('GREY', this, event)">Grau<small>Modus</small></button>
         </div>
         <div class="btn-grid-bottom">
             <button class="arc-btn btn-start" onpointerdown="sendBtn('START', this, event)">Start<small>Bestätigen</small></button>
             <button class="arc-btn btn-player" onpointerdown="sendBtn('PLAYER', this, event)">Spieler<small>Wechsel / Zurück</small></button>
             <button class="arc-btn btn-combo" onpointerdown="sendBtn('COMBO', this, event)">Menü<small>3er-Kombi</small></button>
         </div>
-        <div id="remote-status" class="remote-status">Im Spiel: Rot = Wurf zurück (max. 3) • Grau = Wurf vor</div>
+        <div id="remote-status" class="remote-status">Bereit</div>
     </section>
 
     <section id="diag-panel" class="diag-panel">
@@ -820,7 +820,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     st.textContent = 'Keine Verbindung zum Automaten';
                 });
             if (statusTimer) clearTimeout(statusTimer);
-            statusTimer = setTimeout(() => { st.textContent = 'Im Spiel: Rot = Wurf zurück (max. 3) • Grau = Wurf vor'; }, 1400);
+            statusTimer = setTimeout(() => { st.textContent = 'Bereit'; }, 1200);
         }
     </script>
 </body>
