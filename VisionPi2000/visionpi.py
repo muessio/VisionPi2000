@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.1-main
+# Version: 1.3.2-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.1-main"
+VERSION = "1.3.2-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -189,6 +189,7 @@ def load_settings():
         "mapper": "display_mapper_Vision_Dart", 
         "branch": "stable",
         "ir_enabled": True,
+        "piezo_threshold": 18,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -967,8 +968,8 @@ def _save_persisted_vcc(payload):
 
 class ArduinoSerialProxy:
     """Zentrale serielle Schnittstelle zwischen Arduino Mega und allen Spielmodulen.
-    Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Firmware-Versionsabfrage (VER?),
-    5V-Spannungsüberwachung (VCC) & Web-Remote-Tasten.
+    Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Piezo-Schwellwert-Synchronisation,
+    Firmware-Versionsabfrage (VER?), 5V-Spannungsüberwachung (VCC) & Web-Remote-Tasten.
     """
     def __init__(self, ser, display, ir_enabled=True):
         self._ser = ser
@@ -1071,7 +1072,7 @@ class ArduinoSerialProxy:
             pass
 
     def _consume_telemetry_line(self, line):
-        """Verarbeitet interne Telemetrie-Zeilen (VER:, VCC:, STUCK:, SYSTEM:READY). Gibt True zurück, wenn konsumiert."""
+        """Verarbeitet interne Telemetrie-Zeilen (VER:, VCC:, PIEZO:, STUCK:, SYSTEM:READY). Gibt True zurück, wenn konsumiert."""
         if line.startswith("VER:"):
             self.firmware_version = line.split(":", 1)[1].strip()
             self._sync_arduino_info()
@@ -1083,7 +1084,10 @@ class ArduinoSerialProxy:
             elif len(parts) == 2 and parts[1].isdigit():
                 self._record_vcc_reading(int(parts[1]), int(parts[1]))
             return True
+        if line.startswith("PIEZO:"):
+            return True
         if line == "SYSTEM:READY":
+            self.apply_piezo_threshold_from_settings()
             return True
         if line == "STUCK:CLEAR":
             if hasattr(self._display, "clear_stuck"):
@@ -1175,6 +1179,24 @@ class ArduinoSerialProxy:
                     self._ser.flush()
                 except Exception:
                     pass
+
+    def set_piezo_threshold(self, threshold):
+        try:
+            val = max(1, min(100, int(threshold)))
+        except Exception:
+            val = 18
+        if self._ser is not None:
+            with self._io_lock:
+                try:
+                    self._ser.write(f"PIEZO:{val}\n".encode("utf-8"))
+                    self._ser.flush()
+                except Exception:
+                    pass
+        return val
+
+    def apply_piezo_threshold_from_settings(self):
+        cur_settings = load_settings()
+        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 18))
 
     @property
     def in_waiting(self):
@@ -1322,6 +1344,7 @@ def main():
     display = LoewenDisplay(raw_ser)
     ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
     ser.set_ir_enabled(ir_enabled)
+    ser.set_piezo_threshold(settings.get("piezo_threshold", 18))
     ser.query_firmware_version(timeout=0.45)
     pygame._vp2000_versions = {
         "Hauptmenü (visionpi.py)": VERSION,
@@ -1701,6 +1724,7 @@ def main():
                     _WIFI_BG_STOP.clear()
                     settings = load_settings()
                     ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
+                    ser.set_piezo_threshold(settings.get("piezo_threshold", 18))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()
