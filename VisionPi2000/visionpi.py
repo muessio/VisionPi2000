@@ -183,6 +183,7 @@ def get_settings_path():
     if os.path.exists("/boot"): return "/boot/settings.json"
     return "settings.json"
 
+
 def load_settings():
     default_settings = {
         "format": "4:3", 
@@ -208,6 +209,7 @@ def load_settings():
     except Exception:
         pass
     return default_settings
+
 
 def _find_sys_bin(name):
     for folder in ("/usr/sbin", "/sbin", "/usr/bin", "/bin"):
@@ -775,7 +777,6 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
     font_ratios = [0.018, 0.020, 0.021, 0.022, 0.024, 0.025, 0.026, 0.028, 0.030, 0.032, 0.033, 0.034, 0.040, 0.044, 0.045, 0.12, 0.20]
     for r in font_ratios:
         sz = int(sh * r)
-        pygame.font.SysFont("arial", sz, bold=True)
         SHARED_GAME_ASSETS[f"font_{sz}"] = pygame.font.SysFont("arial", sz, bold=True)
 
     if not hasattr(pygame, "_vp2000_cache"):
@@ -1087,7 +1088,9 @@ class ArduinoSerialProxy:
         if line.startswith("PIEZO:"):
             return True
         if line == "SYSTEM:READY":
-            self.apply_piezo_threshold_from_settings()
+            if not hasattr(self, "_last_ready_sync_t") or (time.time() - self._last_ready_sync_t) > 5.0:
+                self._last_ready_sync_t = time.time()
+                threading.Thread(target=self.apply_piezo_threshold_from_settings, daemon=True).start()
             return True
         if line == "STUCK:CLEAR":
             if hasattr(self._display, "clear_stuck"):
@@ -1186,12 +1189,15 @@ class ArduinoSerialProxy:
         except Exception:
             val = 18
         if self._ser is not None:
-            with self._io_lock:
-                try:
-                    self._ser.write(f"PIEZO:{val}\n".encode("utf-8"))
-                    self._ser.flush()
-                except Exception:
-                    pass
+            acquired = self._io_lock.acquire(timeout=0.5)
+            try:
+                self._ser.write(f"PIEZO:{val}\n".encode("utf-8"))
+                self._ser.flush()
+            except Exception:
+                pass
+            finally:
+                if acquired:
+                    self._io_lock.release()
         return val
 
     def apply_piezo_threshold_from_settings(self):
@@ -1410,15 +1416,28 @@ def main():
                 try: ser.reset_input_buffer()
                 except Exception: pass
             waiting = True
+            splash_clock = pygame.time.Clock()
             while waiting:
-                if pygame.time.get_ticks() - splash_start > 7000: waiting = False
+                if pygame.time.get_ticks() - splash_start > 7000:
+                    waiting = False
+                    break
                 if ser and ser.in_waiting > 0:
                     try:
-                        if ser.readline().decode('utf-8','ignore').strip() == "BTN:START": waiting = False
-                    except Exception: pass
+                        line = ser.readline().decode('utf-8', 'ignore').strip()
+                        if line == "BTN:START":
+                            waiting = False
+                            break
+                    except Exception:
+                        pass
                 for e in pygame.event.get():
-                    if e.type == pygame.KEYDOWN and e.key in [pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_RETURN]: waiting = False 
-                time.sleep(0.02)
+                    if e.type == pygame.QUIT:
+                        waiting = False
+                        running = False
+                        break
+                    if e.type == pygame.KEYDOWN and e.key in [pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_RETURN]:
+                        waiting = False
+                        break
+                splash_clock.tick(30)
         except Exception:
             pass
 
