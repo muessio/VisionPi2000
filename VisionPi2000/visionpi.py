@@ -914,16 +914,85 @@ def init_serial():
             continue
     return None
 
+def get_voltage_log_path():
+    if os.path.exists("/boot/firmware"):
+        return "/boot/firmware/voltage_log.json"
+    if os.path.exists("/boot"):
+        return "/boot/voltage_log.json"
+    return "voltage_log.json"
+
+
+def _load_persisted_vcc():
+    path = get_voltage_log_path()
+    if not os.path.exists(path):
+        return {"min_v": None, "min_time": "", "events": []}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {
+                "min_v": data.get("min_v"),
+                "min_time": str(data.get("min_time") or ""),
+                "events": list(data.get("events") or [])[-20:]
+            }
+    except Exception:
+        pass
+    return {"min_v": None, "min_time": "", "events": []}
+
+
+def _save_persisted_vcc(payload):
+    """Speichert den historischen Tiefstwert SD-schonend auf der FAT32-Boot-Partition."""
+    path = get_voltage_log_path()
+    boot_dir = os.path.dirname(path) or "."
+    tmp_path = "/tmp/visionpi_voltage_log.json"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+    except Exception:
+        return
+
+    if boot_dir in ("/boot/firmware", "/boot"):
+        try:
+            subprocess.run(f'sudo sh -c "mount -o remount,rw {boot_dir}" >/dev/null 2>&1', shell=True)
+            subprocess.run(f'sudo sh -c "cp -f {tmp_path} {path}" >/dev/null 2>&1', shell=True)
+            subprocess.run('sudo sh -c "sync" >/dev/null 2>&1', shell=True)
+            subprocess.run(f'sudo sh -c "mount -o remount,ro {boot_dir}" >/dev/null 2>&1', shell=True)
+        except Exception:
+            pass
+    else:
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+        except Exception:
+            pass
+
+
 class ArduinoSerialProxy:
     """Zentrale serielle Schnittstelle zwischen Arduino Mega und allen Spielmodulen.
-    Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Firmware-Versionsabfrage (VER?) & Web-Remote-Tasten.
+    Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Firmware-Versionsabfrage (VER?),
+    5V-Spannungsüberwachung (VCC) & Web-Remote-Tasten.
     """
     def __init__(self, ser, display, ir_enabled=True):
         self._ser = ser
         self._display = display
+        self._io_lock = threading.Lock()
         self.ir_enabled = bool(ir_enabled)
         self.firmware_version = ""
         self.port_name = getattr(ser, "port", "") if ser is not None else ""
+
+        # 5V-Spannungstelemetrie (Sitzung im RAM + Allzeit-Minimum in voltage_log.json)
+        self.vcc_current_v = None
+        self.vcc_min_v = None
+        self.vcc_min_time = ""
+        self.vcc_last_update = 0.0
+        self.vcc_events = []
+
+        persisted = _load_persisted_vcc()
+        self.vcc_persisted_min_v = persisted.get("min_v")
+        self.vcc_persisted_min_time = persisted.get("min_time", "")
+        self.vcc_persisted_events = list(persisted.get("events") or [])[-20:]
+        self._last_vcc_disk_save = 0.0
+        self._sync_vcc_info()
 
     def _sync_arduino_info(self):
         try:
@@ -935,56 +1004,181 @@ class ArduinoSerialProxy:
         except Exception:
             pass
 
+    def _sync_vcc_info(self):
+        try:
+            pygame._vp2000_vcc_info = {
+                "current_v": self.vcc_current_v,
+                "min_v": self.vcc_min_v,
+                "min_time": self.vcc_min_time,
+                "persisted_min_v": self.vcc_persisted_min_v,
+                "persisted_min_time": self.vcc_persisted_min_time,
+                "events": list(self.vcc_events[-12:]),
+                "persisted_events": list(self.vcc_persisted_events[-12:]),
+                "last_update": self.vcc_last_update
+            }
+            pygame._vp2000_vcc_reset = self.reset_vcc_min
+            pygame._vp2000_vcc_query = self.query_vcc
+        except Exception:
+            pass
+
+    def _record_vcc_reading(self, cur_mv, ard_min_mv=0):
+        try:
+            cur_v = round(int(cur_mv) / 1000.0, 3)
+            if not (2.5 <= cur_v <= 6.5):
+                return
+            now_t = time.time()
+            ts_short = time.strftime("%H:%M:%S")
+            ts_full = time.strftime("%d.%m.%Y %H:%M:%S")
+
+            self.vcc_current_v = cur_v
+            self.vcc_last_update = now_t
+
+            cand_min_v = cur_v
+            if ard_min_mv and int(ard_min_mv) > 0:
+                amin = round(int(ard_min_mv) / 1000.0, 3)
+                if 2.5 <= amin <= cand_min_v:
+                    cand_min_v = amin
+
+            if self.vcc_min_v is None or cand_min_v < self.vcc_min_v:
+                self.vcc_min_v = cand_min_v
+                self.vcc_min_time = ts_short
+                self.vcc_events.append({"v": cand_min_v, "time": ts_short})
+                if len(self.vcc_events) > 20:
+                    self.vcc_events = self.vcc_events[-20:]
+
+            # Persistenter Tiefstwert: nur schreiben, wenn >= 0.02 V unter gespeichertem Allzeit-Minimum (SD-Schonung)
+            need_save = False
+            if self.vcc_persisted_min_v is None:
+                self.vcc_persisted_min_v = cand_min_v
+                self.vcc_persisted_min_time = ts_full
+                self.vcc_persisted_events.append({"v": cand_min_v, "time": ts_full})
+                need_save = True
+            elif cand_min_v <= (float(self.vcc_persisted_min_v) - 0.02):
+                self.vcc_persisted_min_v = cand_min_v
+                self.vcc_persisted_min_time = ts_full
+                self.vcc_persisted_events.append({"v": cand_min_v, "time": ts_full})
+                if len(self.vcc_persisted_events) > 20:
+                    self.vcc_persisted_events = self.vcc_persisted_events[-20:]
+                need_save = True
+
+            if need_save and (now_t - self._last_vcc_disk_save >= 10.0):
+                self._last_vcc_disk_save = now_t
+                payload = {
+                    "min_v": self.vcc_persisted_min_v,
+                    "min_time": self.vcc_persisted_min_time,
+                    "events": self.vcc_persisted_events[-20:]
+                }
+                threading.Thread(target=_save_persisted_vcc, args=(payload,), daemon=True).start()
+
+            self._sync_vcc_info()
+        except Exception:
+            pass
+
+    def _consume_telemetry_line(self, line):
+        """Verarbeitet interne Telemetrie-Zeilen (VER:, VCC:, STUCK:, SYSTEM:READY). Gibt True zurück, wenn konsumiert."""
+        if line.startswith("VER:"):
+            self.firmware_version = line.split(":", 1)[1].strip()
+            self._sync_arduino_info()
+            return True
+        if line.startswith("VCC:"):
+            parts = line.split(":")
+            if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+                self._record_vcc_reading(int(parts[1]), int(parts[2]))
+            elif len(parts) == 2 and parts[1].isdigit():
+                self._record_vcc_reading(int(parts[1]), int(parts[1]))
+            return True
+        if line == "SYSTEM:READY":
+            return True
+        if line == "STUCK:CLEAR":
+            if hasattr(self._display, "clear_stuck"):
+                self._display.clear_stuck()
+            return True
+        if line.startswith("STUCK:"):
+            if hasattr(self._display, "show_stuck"):
+                self._display.show_stuck(line.split(":", 1)[1])
+            return True
+        return False
+
+    def query_vcc(self):
+        """Fordert bei Bedarf eine aktuelle 5V-Messung vom Arduino an (nicht-blockierend)."""
+        if self._ser is None:
+            return
+        with self._io_lock:
+            try:
+                self._ser.write(b"VCC?\n")
+                self._ser.flush()
+            except Exception:
+                pass
+
+    def reset_vcc_min(self):
+        """Setzt Sitzungs- und gespeicherten Tiefstwert auf den aktuellen Spannungswert zurück."""
+        now_short = time.strftime("%H:%M:%S")
+        now_full = time.strftime("%d.%m.%Y %H:%M:%S")
+        if self._ser is not None:
+            with self._io_lock:
+                try:
+                    self._ser.write(b"VCC:RESET\n")
+                    self._ser.flush()
+                except Exception:
+                    pass
+        cur = self.vcc_current_v
+        self.vcc_min_v = cur
+        self.vcc_min_time = now_short if cur is not None else ""
+        self.vcc_events = [{"v": cur, "time": now_short}] if cur is not None else []
+        self.vcc_persisted_min_v = cur
+        self.vcc_persisted_min_time = now_full if cur is not None else ""
+        self.vcc_persisted_events = [{"v": cur, "time": now_full}] if cur is not None else []
+        self._last_vcc_disk_save = time.time()
+        payload = {
+            "min_v": self.vcc_persisted_min_v,
+            "min_time": self.vcc_persisted_min_time,
+            "events": self.vcc_persisted_events
+        }
+        threading.Thread(target=_save_persisted_vcc, args=(payload,), daemon=True).start()
+        self._sync_vcc_info()
+
     def query_firmware_version(self, timeout=0.35):
         """Fragt die Arduino-Firmware-Version per 'VER?' ab (rückwärtskompatibel: ältere Firmwares ignorieren VER?)."""
         if self._ser is None:
             self._sync_arduino_info()
             return ""
-        try:
-            # Eventuell beim Boot bereits gesendetes VER: zuerst auslesen
-            while getattr(self._ser, "in_waiting", 0) > 0:
-                raw = self._ser.readline()
-                if not raw:
-                    break
-                line = raw.decode("utf-8", "ignore").strip()
-                if line.startswith("VER:"):
-                    self.firmware_version = line.split(":", 1)[1].strip()
-                elif line == "STUCK:CLEAR" and hasattr(self._display, "clear_stuck"):
-                    self._display.clear_stuck()
-                elif line.startswith("STUCK:") and hasattr(self._display, "show_stuck"):
-                    self._display.show_stuck(line.split(":", 1)[1])
+        with self._io_lock:
+            try:
+                while getattr(self._ser, "in_waiting", 0) > 0:
+                    raw = self._ser.readline()
+                    if not raw:
+                        break
+                    line = raw.decode("utf-8", "ignore").strip()
+                    self._consume_telemetry_line(line)
 
-            if not self.firmware_version:
-                self._ser.write(b"VER?\n")
-                self._ser.flush()
-                deadline = time.time() + float(timeout)
-                while time.time() < deadline:
-                    if getattr(self._ser, "in_waiting", 0) > 0:
-                        raw = self._ser.readline()
-                        if raw:
-                            line = raw.decode("utf-8", "ignore").strip()
-                            if line.startswith("VER:"):
-                                self.firmware_version = line.split(":", 1)[1].strip()
-                                break
-                            elif line == "STUCK:CLEAR" and hasattr(self._display, "clear_stuck"):
-                                self._display.clear_stuck()
-                            elif line.startswith("STUCK:") and hasattr(self._display, "show_stuck"):
-                                self._display.show_stuck(line.split(":", 1)[1])
-                    else:
-                        time.sleep(0.02)
-        except Exception:
-            pass
+                if not self.firmware_version:
+                    self._ser.write(b"VER?\n")
+                    self._ser.flush()
+                    deadline = time.time() + float(timeout)
+                    while time.time() < deadline:
+                        if getattr(self._ser, "in_waiting", 0) > 0:
+                            raw = self._ser.readline()
+                            if raw:
+                                line = raw.decode("utf-8", "ignore").strip()
+                                self._consume_telemetry_line(line)
+                                if self.firmware_version:
+                                    break
+                        else:
+                            time.sleep(0.02)
+            except Exception:
+                pass
         self._sync_arduino_info()
         return self.firmware_version
 
     def set_ir_enabled(self, enabled):
         self.ir_enabled = bool(enabled)
         if self._ser is not None:
-            try:
-                self._ser.write(b"IR:ON\n" if self.ir_enabled else b"IR:OFF\n")
-                self._ser.flush()
-            except Exception:
-                pass
+            with self._io_lock:
+                try:
+                    self._ser.write(b"IR:ON\n" if self.ir_enabled else b"IR:OFF\n")
+                    self._ser.flush()
+                except Exception:
+                    pass
 
     @property
     def in_waiting(self):
@@ -1006,25 +1200,14 @@ class ArduinoSerialProxy:
         if self._ser is None:
             return b""
 
-        raw = self._ser.readline(*args, **kwargs)
+        with self._io_lock:
+            raw = self._ser.readline(*args, **kwargs)
         if raw:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
-                if line.startswith("VER:"):
-                    self.firmware_version = line.split(":", 1)[1].strip()
-                    self._sync_arduino_info()
+                if line == "IR:DETECT" and not self.ir_enabled:
                     return b""
-                elif line == "SYSTEM:READY":
-                    return b""
-                elif line == "IR:DETECT" and not self.ir_enabled:
-                    return b""
-                elif line == "STUCK:CLEAR":
-                    if hasattr(self._display, "clear_stuck"):
-                        self._display.clear_stuck()
-                    return b""
-                elif line.startswith("STUCK:"):
-                    if hasattr(self._display, "show_stuck"):
-                        self._display.show_stuck(line.split(":", 1)[1])
+                if self._consume_telemetry_line(line):
                     return b""
             except Exception:
                 pass
@@ -1032,18 +1215,21 @@ class ArduinoSerialProxy:
 
     def write(self, data):
         if self._ser is not None:
-            return self._ser.write(data)
+            with self._io_lock:
+                return self._ser.write(data)
         return 0
 
     def flush(self):
         if self._ser is not None:
-            self._ser.flush()
+            with self._io_lock:
+                self._ser.flush()
 
     def reset_input_buffer(self):
         if web_streamer and hasattr(web_streamer, "clear_remote_buttons"):
             web_streamer.clear_remote_buttons()
         if self._ser is not None:
-            self._ser.reset_input_buffer()
+            with self._io_lock:
+                self._ser.reset_input_buffer()
 
     def __getattr__(self, name):
         if self._ser is not None:
@@ -1407,7 +1593,17 @@ def main():
                     ard_col = (255, 205, 45)
                 ard_surf = info_font.render(ard_txt, True, ard_col)
                 screen.blit(ard_surf, (box_x + int(box_w * 0.08), cur_y))
-                cur_y += int(box_h * 0.055)
+                cur_y += int(box_h * 0.046)
+
+                if getattr(ser, "vcc_current_v", None) is not None:
+                    v_cur_s = f"{ser.vcc_current_v:.2f}".replace(".", ",")
+                    v_min_s = f"{ser.vcc_min_v:.2f}".replace(".", ",") if ser.vcc_min_v is not None else "--"
+                    v_col = (0, 255, 157) if (ser.vcc_min_v or 5.0) >= 4.80 else ((255, 205, 45) if (ser.vcc_min_v or 5.0) >= 4.65 else (255, 56, 76))
+                    v_surf = info_font.render(f"5V-Spannung (USB-Bus): {v_cur_s} V  (Min: {v_min_s} V)", True, v_col)
+                    screen.blit(v_surf, (box_x + int(box_w * 0.08), cur_y))
+                    cur_y += int(box_h * 0.050)
+                else:
+                    cur_y += int(box_h * 0.008)
 
                 modules_to_check = [
                     ("X01", game_x01),

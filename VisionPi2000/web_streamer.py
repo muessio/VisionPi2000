@@ -177,6 +177,12 @@ def collect_system_diagnostics():
         "arduino_port": "",
         "arduino_version": "Nicht verbunden",
         "arduino_level": "err",
+        "vcc_available": False,
+        "vcc_current_text": "--",
+        "vcc_min_text": "--",
+        "vcc_persisted_text": "--",
+        "vcc_level": "warn",
+        "vcc_events": [],
         "stream_clients": active_clients,
         "versions": {}
     }
@@ -307,6 +313,50 @@ def collect_system_diagnostics():
         else:
             diag["arduino_version"] = f"Älter als v1.7.1 ({port})" if port else "Älter als v1.7.1"
             diag["arduino_level"] = "warn"
+
+    # 8b. 5V-Versorgungsspannung & gespeicherter Tiefstwert (via Arduino Mega)
+    vcc_info = getattr(pygame, "_vp2000_vcc_info", None)
+    if isinstance(vcc_info, dict) and vcc_info.get("current_v") is not None:
+        cur_v = float(vcc_info["current_v"])
+        min_v = float(vcc_info.get("min_v") or cur_v)
+        min_t = str(vcc_info.get("min_time") or "")
+        p_min_v = vcc_info.get("persisted_min_v")
+        p_min_t = str(vcc_info.get("persisted_min_time") or "")
+
+        diag["vcc_available"] = True
+        cur_v_s = f"{cur_v:.2f} V".replace(".", ",")
+        min_v_s = f"{min_v:.2f} V".replace(".", ",")
+        diag["vcc_current_text"] = cur_v_s
+        diag["vcc_min_text"] = f"{min_v_s} ({min_t})" if min_t else min_v_s
+        if p_min_v is not None:
+            pv_s = f"{float(p_min_v):.2f} V".replace(".", ",")
+            diag["vcc_persisted_text"] = f"{pv_s} ({p_min_t})" if p_min_t else pv_s
+        else:
+            diag["vcc_persisted_text"] = diag["vcc_min_text"]
+
+        worst = min(cur_v, min_v)
+        diag["vcc_level"] = "err" if worst < 4.65 else ("warn" if worst < 4.80 else "ok")
+        evs = vcc_info.get("persisted_events") or vcc_info.get("events") or []
+        formatted_evs = []
+        for e in evs[-6:]:
+            if isinstance(e, dict) and "v" in e:
+                ev_v_s = f"{float(e['v']):.2f} V".replace(".", ",")
+                ev_t_s = str(e.get("time", "") or "")
+                formatted_evs.append(f"{ev_v_s} ({ev_t_s})" if ev_t_s else ev_v_s)
+        diag["vcc_events"] = formatted_evs
+    else:
+        q_fn = getattr(pygame, "_vp2000_vcc_query", None)
+        if callable(q_fn):
+            try:
+                q_fn()
+            except Exception:
+                pass
+        if diag["arduino_connected"]:
+            diag["vcc_current_text"] = "Arduino >= v1.8.0 nötig"
+            diag["vcc_level"] = "warn"
+        else:
+            diag["vcc_current_text"] = "Arduino nicht verbunden"
+            diag["vcc_level"] = "err"
 
     # 9. Geladene Modul-Versionen
     vers = getattr(pygame, "_vp2000_versions", None)
@@ -642,6 +692,36 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             border: 1px solid rgba(0, 255, 157, 0.35);
             color: #d8f5ea;
         }
+        .diag-row-split {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .vcc-metrics {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            align-items: baseline;
+        }
+        .vcc-sub {
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: #b8d6e8;
+        }
+        .reset-vcc-btn {
+            padding: 5px 11px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 224, 102, 0.65);
+            background: rgba(45, 36, 12, 0.85);
+            color: var(--gold-bright);
+            font-size: 0.72rem;
+            font-weight: 800;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .reset-vcc-btn:active { transform: scale(0.95); }
     </style>
 </head>
 <body class="tv-mode">
@@ -686,6 +766,20 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             <div class="diag-card"><div class="diag-lbl">CPU-Last (1 / 5 / 15 Min.)</div><div id="d-load" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">Laufzeit (Uptime)</div><div id="d-uptime" class="diag-val">--</div></div>
             <div class="diag-card wide"><div class="diag-lbl">Netzteil &amp; Takt-Status</div><div id="d-power" class="diag-val">--</div></div>
+            <div class="diag-card wide">
+                <div class="diag-row-split">
+                    <div>
+                        <div class="diag-lbl">5V-Spannung &amp; Tiefstwert (USB-Bus / voltage_log.json)</div>
+                        <div class="vcc-metrics">
+                            <span id="d-vcc-cur" class="diag-val">--</span>
+                            <span id="d-vcc-min" class="vcc-sub">Sitzung Min: --</span>
+                            <span id="d-vcc-pers" class="vcc-sub">Gespeichert Min: --</span>
+                        </div>
+                    </div>
+                    <button type="button" class="reset-vcc-btn" onclick="resetVccMin()">Min. zurücksetzen</button>
+                </div>
+                <div id="d-vcc-evs" class="ver-list" style="margin-top:6px;"></div>
+            </div>
             <div class="diag-card"><div class="diag-lbl">Arduino Mega Firmware</div><div id="d-ard" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">OverlayFS-Schreibschutz</div><div id="d-ovl" class="diag-val">--</div></div>
             <div class="diag-card wide"><div class="diag-lbl">WLAN &amp; Watchdog</div><div id="d-wifi" class="diag-val">--</div></div>
@@ -738,6 +832,21 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     setDiagVal('d-load', d.load_avg, '');
                     setDiagVal('d-uptime', d.uptime, '');
                     setDiagVal('d-power', d.power_text, d.power_level);
+                    setDiagVal('d-vcc-cur', 'Aktuell: ' + (d.vcc_current_text || '--'), d.vcc_level);
+                    const minEl = document.getElementById('d-vcc-min');
+                    if (minEl) minEl.textContent = 'Sitzung Min: ' + (d.vcc_min_text || '--');
+                    const persEl = document.getElementById('d-vcc-pers');
+                    if (persEl) persEl.textContent = 'Gespeichert Min: ' + (d.vcc_persisted_text || '--');
+                    const evWrap = document.getElementById('d-vcc-evs');
+                    if (evWrap) {
+                        evWrap.innerHTML = '';
+                        (d.vcc_events || []).forEach(evTxt => {
+                            const chip = document.createElement('span');
+                            chip.className = 'ver-chip';
+                            chip.textContent = 'Min: ' + evTxt;
+                            evWrap.appendChild(chip);
+                        });
+                    }
                     setDiagVal('d-ard', d.arduino_version, d.arduino_level);
                     setDiagVal('d-ovl', d.overlay_text, d.overlay_level);
 
@@ -777,6 +886,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 clearInterval(diagTimer);
                 diagTimer = null;
             }
+        }
+
+        function resetVccMin() {
+            fetch('/api/vcc_reset?t=' + Date.now(), { cache: 'no-store' })
+                .then(() => fetchDiag())
+                .catch(() => {});
         }
 
         try {
@@ -834,6 +949,22 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 
             elif path == "/api/status":
                 body = json.dumps(collect_system_diagnostics()).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            elif path == "/api/vcc_reset":
+                rst_fn = getattr(pygame, "_vp2000_vcc_reset", None)
+                if callable(rst_fn):
+                    try:
+                        rst_fn()
+                    except Exception:
+                        pass
+                body = b'{"ok":true}'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
