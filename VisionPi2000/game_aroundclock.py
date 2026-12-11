@@ -1,5 +1,5 @@
 # Datei: game_aroundclock.py
-# Version: 1.1.8
+# Version: 1.2.0
 # VisionPi2000 - Around the Clock - Cyber-Circuit-Design, Berry-Rahmenfarben & Fast-Load Cache
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.8"
+VERSION = "1.2.0"
 GAMES = ["Around the Clock"]
 OPTIONS = ["Standard", "Double Only"]
 
