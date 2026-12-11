@@ -176,13 +176,13 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 11.12.2026 – Wurf-Rückgängig-Funktion (Undo), 5V-Spannungsüberwachung (VCC-Telemetrie) & verfeinertes System-Info-Overlay (`v1.3.1-main`)
+### 11.12.2026 – Wurf-Rückgängig-Funktion (Undo), 5V-Spannungsüberwachung (VCC-Telemetrie) & verfeinertes System-Info-Overlay (`v1.3.1`)
 
 - **Alle Spielmodule (Wurf rückgängig machen / Undo):**
   - Neue Undo-Funktion in den Spielen: Pro Spieler lassen sich bis zu 3 Würfe je Runde rückgängig machen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
 - **Arduino-Firmware (`v1.8.0`):**
   - Integrierte 5V-Busspannungsüberwachung (VCC-Messung) mit periodischer Telemetrie (`VCC:<aktuell_mV>:<min_mV>`), direkter Abfrage (`VCC?`), Reset-Befehl (`VCC:RESET`) sowie Firmware-Versionsabfrage (`VER?`) – vollständig abwärtskompatibel zu älteren Ständen.
-- **Hauptmenü (`visionpi.py` v1.3.1-main):**
+- **Hauptmenü (`visionpi.py` v1.3.1):**
   - **`ArduinoSerialProxy`:** Verarbeitet eingehende `VCC:`-Telemetrie für Live-Spannung und Sitzungs-Minimum im RAM und protokolliert neue historische Tiefstwerte SD-schonend in `voltage_log.json` auf der Boot-Partition.
   - **Systeminformations-Overlay (Dreier-Combo ROT + BLAU + GRAU):** Zeigt bei aktueller Arduino-Firmware (`>= v1.8.0`) die 5V-Spannung inkl. Sitzungs-Minimum dynamisch farbcodiert an (Grün `>= 4,80 V`, Gelb `4,65–4,79 V`, Rot `< 4,65 V`); bei älterer Firmware ohne VCC-Telemetrie wird die Zeile absturzfrei ausgeblendet.
   - **Klarere Farbgebung im Overlay:** `Hauptmenü` und alle geladenen Module erscheinen nun einheitlich in Cyan (`(0, 216, 255)`), fehlende Module in Rot – dadurch hebt sich die dynamische Statusfarbe der 5V-Spannungszeile optisch sofort ab.
