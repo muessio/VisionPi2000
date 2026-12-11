@@ -1,5 +1,5 @@
 # Datei: game_splitscore.py
-# Version: 1.1.14
+# Version: 1.2.0
 # VisionPi2000 - Split Score - Cyber-Circuit-Design & sauberes "tr" auf Feld 15
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.14"
+VERSION = "1.2.0"
 GAMES = ["Split Score"]
 OPTIONS = ["Standard"]
 
