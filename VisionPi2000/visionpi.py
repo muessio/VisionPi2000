@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.2.5-stable
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
+# Version: 1.3.2-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
 import serial
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.5-stable"
+VERSION = "1.3.2-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -183,12 +183,14 @@ def get_settings_path():
     if os.path.exists("/boot"): return "/boot/settings.json"
     return "settings.json"
 
+
 def load_settings():
     default_settings = {
         "format": "4:3", 
         "mapper": "display_mapper_Vision_Dart", 
         "branch": "stable",
         "ir_enabled": True,
+        "piezo_threshold": 18,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -207,6 +209,7 @@ def load_settings():
     except Exception:
         pass
     return default_settings
+
 
 def _find_sys_bin(name):
     for folder in ("/usr/sbin", "/sbin", "/usr/bin", "/bin"):
@@ -388,7 +391,6 @@ def _scan_ssid_security_flags(ssid):
 def _detect_wifi_key_mgmt_order(ssid, password):
     """Ermittelt anhand des WLAN-Scans die passende Reihenfolge für WPA3 (sae) und WPA2 (wpa-psk)."""
     if _is_raw_hex_psk(password):
-        # SAE (WPA3) unterstützt technisch keinen 64-stelligen Hex-PSK, nur Klartext-Passphrasen
         return ["wpa-psk"]
 
     sec_flags = _scan_ssid_security_flags(ssid)
@@ -426,7 +428,6 @@ def _harden_active_wifi_profile(ssid="", password=""):
         sec_flags = _scan_ssid_security_flags(ssid) if ssid else set()
         ap_is_wpa3_only = ("sae" in sec_flags) and ("wpa-psk" not in sec_flags)
 
-        # NetworkManager 1.52 Auto-Reconnect-Bug: Ein wpa-psk-Profil matched keinen reinen WPA3-SAE-AP!
         if ap_is_wpa3_only and km != "sae" and password and not _is_raw_hex_psk(password):
             print(f"WLAN-Härtung: Upgrade '{con_name}' von '{km}' auf natives WPA3 (sae + pmf=3)...")
             _apply_nmcli_wifi_profile(ssid, password, "sae")
@@ -586,7 +587,6 @@ def ensure_wifi_connection(settings):
         ssid = settings.get("wifi_ssid", "").strip()
         password = settings.get("wifi_password", "").strip()
 
-        # 1. Boot-Phase: bestehendes Profil härten/auf natives SAE upgraden oder Verbindung aktiv herstellen
         if ssid and not _WIFI_BG_STOP.is_set():
             with _WIFI_BG_LOCK:
                 if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
@@ -610,7 +610,6 @@ def ensure_wifi_connection(settings):
                                     )
                                 _connect_target_wifi(ssid, password, force_disconnect=bool(current_ssid))
 
-        # 2. Dauerhafter Hintergrund-Watchdog (prüft alle 30s inkl. Router-Ping gegen Zombie-Links)
         fail_streak = 0
         last_driver_reload = 0.0
 
@@ -642,7 +641,6 @@ def ensure_wifi_connection(settings):
 
             fail_streak += 1
             if fail_streak == 1:
-                # 1 Zyklus Karenzzeit (30s) für kurzes Router-Rekeying oder Band-Steering
                 _WIFI_WATCHDOG_STATE["status_note"] = "Router kurzzeitig nicht erreichbar – prüfe erneut..."
                 continue
 
@@ -680,6 +678,8 @@ def ensure_wifi_connection(settings):
                             _WIFI_WATCHDOG_STATE["status_note"] = ""
     except Exception as e:
         print(f"WLAN Auto-Connect / Watchdog Fehler: {e}")
+
+
 def find_image_file(preferred_names):
     if isinstance(preferred_names, str):
         preferred_names = [preferred_names]
@@ -710,7 +710,6 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
         SHARED_GAME_ASSETS[f"bg_{sw}_{sh}_{is_16_9}"] = game_bg
         SHARED_GAME_ASSETS[f"bg_dark160_{sw}_{sh}_{is_16_9}"] = game_bg
 
-    # Header-Logo für Untermenüs (18% & 16% Höhe) einmalig vorab skalieren
     h_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
     if h_file:
         try:
@@ -778,7 +777,6 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
     font_ratios = [0.018, 0.020, 0.021, 0.022, 0.024, 0.025, 0.026, 0.028, 0.030, 0.032, 0.033, 0.034, 0.040, 0.044, 0.045, 0.12, 0.20]
     for r in font_ratios:
         sz = int(sh * r)
-        pygame.font.SysFont("arial", sz, bold=True)
         SHARED_GAME_ASSETS[f"font_{sz}"] = pygame.font.SysFont("arial", sz, bold=True)
 
     if not hasattr(pygame, "_vp2000_cache"):
@@ -904,6 +902,7 @@ class ScreenSaver:
                 screen.blit(av["img"], (av["x"], av["y"]))
             screen.blit(self.hint_surf, self.hint_rect)
 
+
 def init_serial():
     for port in glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*'):
         try:
@@ -914,21 +913,296 @@ def init_serial():
             continue
     return None
 
-class StuckSerialProxy:
-    """Fängt STUCK:- & (optional) IR:DETECT-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten ein."""
+
+def get_voltage_log_path():
+    if os.path.exists("/boot/firmware"):
+        return "/boot/firmware/voltage_log.json"
+    if os.path.exists("/boot"):
+        return "/boot/voltage_log.json"
+    return "voltage_log.json"
+
+
+def _load_persisted_vcc():
+    path = get_voltage_log_path()
+    if not os.path.exists(path):
+        return {"min_v": None, "min_time": "", "events": []}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {
+                "min_v": data.get("min_v"),
+                "min_time": str(data.get("min_time") or ""),
+                "events": list(data.get("events") or [])[-20:]
+            }
+    except Exception:
+        pass
+    return {"min_v": None, "min_time": "", "events": []}
+
+
+def _save_persisted_vcc(payload):
+    """Speichert den historischen Tiefstwert SD-schonend auf der FAT32-Boot-Partition."""
+    path = get_voltage_log_path()
+    boot_dir = os.path.dirname(path) or "."
+    tmp_path = "/tmp/visionpi_voltage_log.json"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+    except Exception:
+        return
+
+    if boot_dir in ("/boot/firmware", "/boot"):
+        try:
+            subprocess.run(f'sudo sh -c "mount -o remount,rw {boot_dir}" >/dev/null 2>&1', shell=True)
+            subprocess.run(f'sudo sh -c "cp -f {tmp_path} {path}" >/dev/null 2>&1', shell=True)
+            subprocess.run('sudo sh -c "sync" >/dev/null 2>&1', shell=True)
+            subprocess.run(f'sudo sh -c "mount -o remount,ro {boot_dir}" >/dev/null 2>&1', shell=True)
+        except Exception:
+            pass
+    else:
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+        except Exception:
+            pass
+
+
+class ArduinoSerialProxy:
+    """Zentrale serielle Schnittstelle zwischen Arduino Mega und allen Spielmodulen.
+    Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Piezo-Schwellwert-Synchronisation,
+    Firmware-Versionsabfrage (VER?), 5V-Spannungsüberwachung (VCC) & Web-Remote-Tasten.
+    """
     def __init__(self, ser, display, ir_enabled=True):
         self._ser = ser
         self._display = display
+        self._io_lock = threading.Lock()
         self.ir_enabled = bool(ir_enabled)
+        self.firmware_version = ""
+        self.port_name = getattr(ser, "port", "") if ser is not None else ""
+
+        self.vcc_current_v = None
+        self.vcc_min_v = None
+        self.vcc_min_time = ""
+        self.vcc_last_update = 0.0
+        self.vcc_events = []
+
+        persisted = _load_persisted_vcc()
+        self.vcc_persisted_min_v = persisted.get("min_v")
+        self.vcc_persisted_min_time = persisted.get("min_time", "")
+        self.vcc_persisted_events = list(persisted.get("events") or [])[-20:]
+        self._last_vcc_disk_save = 0.0
+        self._sync_vcc_info()
+
+    def _sync_arduino_info(self):
+        try:
+            pygame._vp2000_arduino_info = {
+                "connected": self._ser is not None,
+                "port": self.port_name,
+                "version": self.firmware_version
+            }
+        except Exception:
+            pass
+
+    def _sync_vcc_info(self):
+        try:
+            pygame._vp2000_vcc_info = {
+                "current_v": self.vcc_current_v,
+                "min_v": self.vcc_min_v,
+                "min_time": self.vcc_min_time,
+                "persisted_min_v": self.vcc_persisted_min_v,
+                "persisted_min_time": self.vcc_persisted_min_time,
+                "events": list(self.vcc_events[-12:]),
+                "persisted_events": list(self.vcc_persisted_events[-12:]),
+                "last_update": self.vcc_last_update
+            }
+            pygame._vp2000_vcc_reset = self.reset_vcc_min
+            pygame._vp2000_vcc_query = self.query_vcc
+        except Exception:
+            pass
+
+    def _record_vcc_reading(self, cur_mv, ard_min_mv=0):
+        try:
+            cur_v = round(int(cur_mv) / 1000.0, 3)
+            if not (2.5 <= cur_v <= 6.5):
+                return
+            now_t = time.time()
+            ts_short = time.strftime("%H:%M:%S")
+            ts_full = time.strftime("%d.%m.%Y %H:%M:%S")
+
+            self.vcc_current_v = cur_v
+            self.vcc_last_update = now_t
+
+            cand_min_v = cur_v
+            if ard_min_mv and int(ard_min_mv) > 0:
+                amin = round(int(ard_min_mv) / 1000.0, 3)
+                if 2.5 <= amin <= cand_min_v:
+                    cand_min_v = amin
+
+            if self.vcc_min_v is None or cand_min_v < self.vcc_min_v:
+                self.vcc_min_v = cand_min_v
+                self.vcc_min_time = ts_short
+                self.vcc_events.append({"v": cand_min_v, "time": ts_short})
+                if len(self.vcc_events) > 20:
+                    self.vcc_events = self.vcc_events[-20:]
+
+            need_save = False
+            if self.vcc_persisted_min_v is None:
+                self.vcc_persisted_min_v = cand_min_v
+                self.vcc_persisted_min_time = ts_full
+                self.vcc_persisted_events.append({"v": cand_min_v, "time": ts_full})
+                need_save = True
+            elif cand_min_v <= (float(self.vcc_persisted_min_v) - 0.02):
+                self.vcc_persisted_min_v = cand_min_v
+                self.vcc_persisted_min_time = ts_full
+                self.vcc_persisted_events.append({"v": cand_min_v, "time": ts_full})
+                if len(self.vcc_persisted_events) > 20:
+                    self.vcc_persisted_events = self.vcc_persisted_events[-20:]
+                need_save = True
+
+            if need_save and (now_t - self._last_vcc_disk_save >= 10.0):
+                self._last_vcc_disk_save = now_t
+                payload = {
+                    "min_v": self.vcc_persisted_min_v,
+                    "min_time": self.vcc_persisted_min_time,
+                    "events": self.vcc_persisted_events[-20:]
+                }
+                threading.Thread(target=_save_persisted_vcc, args=(payload,), daemon=True).start()
+
+            self._sync_vcc_info()
+        except Exception:
+            pass
+
+    def _consume_telemetry_line(self, line):
+        """Verarbeitet interne Telemetrie-Zeilen (VER:, VCC:, PIEZO:, STUCK:, SYSTEM:READY). Gibt True zurück, wenn konsumiert."""
+        if line.startswith("VER:"):
+            self.firmware_version = line.split(":", 1)[1].strip()
+            self._sync_arduino_info()
+            return True
+        if line.startswith("VCC:"):
+            parts = line.split(":")
+            if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+                self._record_vcc_reading(int(parts[1]), int(parts[2]))
+            elif len(parts) == 2 and parts[1].isdigit():
+                self._record_vcc_reading(int(parts[1]), int(parts[1]))
+            return True
+        if line.startswith("PIEZO:"):
+            return True
+        if line == "SYSTEM:READY":
+            if not hasattr(self, "_last_ready_sync_t") or (time.time() - self._last_ready_sync_t) > 5.0:
+                self._last_ready_sync_t = time.time()
+                threading.Thread(target=self.apply_piezo_threshold_from_settings, daemon=True).start()
+            return True
+        if line == "STUCK:CLEAR":
+            if hasattr(self._display, "clear_stuck"):
+                self._display.clear_stuck()
+            return True
+        if line.startswith("STUCK:"):
+            if hasattr(self._display, "show_stuck"):
+                self._display.show_stuck(line.split(":", 1)[1])
+            return True
+        return False
+
+    def query_vcc(self):
+        """Fordert bei Bedarf eine aktuelle 5V-Messung vom Arduino an (nicht-blockierend)."""
+        if self._ser is None:
+            return
+        with self._io_lock:
+            try:
+                self._ser.write(b"VCC?\n")
+                self._ser.flush()
+            except Exception:
+                pass
+
+    def reset_vcc_min(self):
+        """Setzt Sitzungs- und gespeicherten Tiefstwert auf den aktuellen Spannungswert zurück."""
+        now_short = time.strftime("%H:%M:%S")
+        now_full = time.strftime("%d.%m.%Y %H:%M:%S")
+        if self._ser is not None:
+            with self._io_lock:
+                try:
+                    self._ser.write(b"VCC:RESET\n")
+                    self._ser.flush()
+                except Exception:
+                    pass
+        cur = self.vcc_current_v
+        self.vcc_min_v = cur
+        self.vcc_min_time = now_short if cur is not None else ""
+        self.vcc_events = [{"v": cur, "time": now_short}] if cur is not None else []
+        self.vcc_persisted_min_v = cur
+        self.vcc_persisted_min_time = now_full if cur is not None else ""
+        self.vcc_persisted_events = [{"v": cur, "time": now_full}] if cur is not None else []
+        self._last_vcc_disk_save = time.time()
+        payload = {
+            "min_v": self.vcc_persisted_min_v,
+            "min_time": self.vcc_persisted_min_time,
+            "events": self.vcc_persisted_events
+        }
+        threading.Thread(target=_save_persisted_vcc, args=(payload,), daemon=True).start()
+        self._sync_vcc_info()
+
+    def query_firmware_version(self, timeout=0.35):
+        """Fragt die Arduino-Firmware-Version per 'VER?' ab (rückwärtskompatibel: ältere Firmwares ignorieren VER?)."""
+        if self._ser is None:
+            self._sync_arduino_info()
+            return ""
+        with self._io_lock:
+            try:
+                while getattr(self._ser, "in_waiting", 0) > 0:
+                    raw = self._ser.readline()
+                    if not raw:
+                        break
+                    line = raw.decode("utf-8", "ignore").strip()
+                    self._consume_telemetry_line(line)
+
+                if not self.firmware_version:
+                    self._ser.write(b"VER?\n")
+                    self._ser.flush()
+                    deadline = time.time() + float(timeout)
+                    while time.time() < deadline:
+                        if getattr(self._ser, "in_waiting", 0) > 0:
+                            raw = self._ser.readline()
+                            if raw:
+                                line = raw.decode("utf-8", "ignore").strip()
+                                self._consume_telemetry_line(line)
+                                if self.firmware_version:
+                                    break
+                        else:
+                            time.sleep(0.02)
+            except Exception:
+                pass
+        self._sync_arduino_info()
+        return self.firmware_version
 
     def set_ir_enabled(self, enabled):
         self.ir_enabled = bool(enabled)
         if self._ser is not None:
+            with self._io_lock:
+                try:
+                    self._ser.write(b"IR:ON\n" if self.ir_enabled else b"IR:OFF\n")
+                    self._ser.flush()
+                except Exception:
+                    pass
+
+    def set_piezo_threshold(self, threshold):
+        try:
+            val = max(1, min(100, int(threshold)))
+        except Exception:
+            val = 18
+        if self._ser is not None:
+            acquired = self._io_lock.acquire(timeout=0.5)
             try:
-                self._ser.write(b"IR:ON\n" if self.ir_enabled else b"IR:OFF\n")
+                self._ser.write(f"PIEZO:{val}\n".encode("utf-8"))
                 self._ser.flush()
             except Exception:
                 pass
+            finally:
+                if acquired:
+                    self._io_lock.release()
+        return val
+
+    def apply_piezo_threshold_from_settings(self):
+        cur_settings = load_settings()
+        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 18))
 
     @property
     def in_waiting(self):
@@ -950,19 +1224,14 @@ class StuckSerialProxy:
         if self._ser is None:
             return b""
 
-        raw = self._ser.readline(*args, **kwargs)
+        with self._io_lock:
+            raw = self._ser.readline(*args, **kwargs)
         if raw:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
                 if line == "IR:DETECT" and not self.ir_enabled:
                     return b""
-                elif line == "STUCK:CLEAR":
-                    if hasattr(self._display, "clear_stuck"):
-                        self._display.clear_stuck()
-                    return b""
-                elif line.startswith("STUCK:"):
-                    if hasattr(self._display, "show_stuck"):
-                        self._display.show_stuck(line.split(":", 1)[1])
+                if self._consume_telemetry_line(line):
                     return b""
             except Exception:
                 pass
@@ -970,23 +1239,27 @@ class StuckSerialProxy:
 
     def write(self, data):
         if self._ser is not None:
-            return self._ser.write(data)
+            with self._io_lock:
+                return self._ser.write(data)
         return 0
 
     def flush(self):
         if self._ser is not None:
-            self._ser.flush()
+            with self._io_lock:
+                self._ser.flush()
 
     def reset_input_buffer(self):
         if web_streamer and hasattr(web_streamer, "clear_remote_buttons"):
             web_streamer.clear_remote_buttons()
         if self._ser is not None:
-            self._ser.reset_input_buffer()
+            with self._io_lock:
+                self._ser.reset_input_buffer()
 
     def __getattr__(self, name):
         if self._ser is not None:
             return getattr(self._ser, name)
         raise AttributeError(name)
+
 
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
@@ -1017,6 +1290,7 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
         prefix = "▶  " if is_sel else "    "
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
+
 
 def main():
     global _orig_sound
@@ -1074,8 +1348,26 @@ def main():
     ir_enabled = bool(settings.get("ir_enabled", True))
     raw_ser = init_serial()
     display = LoewenDisplay(raw_ser)
-    ser = StuckSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
+    ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
     ser.set_ir_enabled(ir_enabled)
+    ser.set_piezo_threshold(settings.get("piezo_threshold", 18))
+    ser.query_firmware_version(timeout=0.45)
+    pygame._vp2000_versions = {
+        "Hauptmenü (visionpi.py)": VERSION,
+        "X01": getattr(game_x01, "VERSION", "-") if game_x01 else "-",
+        "Cricket": getattr(game_cricket, "VERSION", "-") if game_cricket else "-",
+        "Elimination": getattr(game_elimination, "VERSION", "-") if game_elimination else "-",
+        "Split Score": getattr(game_splitscore, "VERSION", "-") if game_splitscore else "-",
+        "Shanghai": getattr(game_shanghai, "VERSION", "-") if game_shanghai else "-",
+        "Around the Clock": getattr(game_aroundclock, "VERSION", "-") if game_aroundclock else "-",
+        "Fruit Splasher": getattr(game_fruit_splasher, "VERSION", "-") if game_fruit_splasher else "-",
+        "Cyber Rallye": getattr(game_cyber_rallye, "VERSION", "-") if game_cyber_rallye else "-",
+        "Online-Engine": getattr(online_manager, "VERSION", "-") if online_manager else "-",
+        "Web-Streamer": getattr(web_streamer, "VERSION", "-") if web_streamer else "-",
+        "Service-Menü": getattr(game_service, "VERSION", "-") if game_service else "-",
+        "Spieleanleitung": getattr(game_spieleanleitung, "VERSION", "-") if game_spieleanleitung else "-",
+        "Über das Projekt": getattr(game_about, "VERSION", "-") if game_about else "-"
+    }
     display.set_light(True)      
     display.clear_all()
 
@@ -1124,15 +1416,28 @@ def main():
                 try: ser.reset_input_buffer()
                 except Exception: pass
             waiting = True
+            splash_clock = pygame.time.Clock()
             while waiting:
-                if pygame.time.get_ticks() - splash_start > 7000: waiting = False
+                if pygame.time.get_ticks() - splash_start > 7000:
+                    waiting = False
+                    break
                 if ser and ser.in_waiting > 0:
                     try:
-                        if ser.readline().decode('utf-8','ignore').strip() == "BTN:START": waiting = False
-                    except Exception: pass
+                        line = ser.readline().decode('utf-8', 'ignore').strip()
+                        if line == "BTN:START":
+                            waiting = False
+                            break
+                    except Exception:
+                        pass
                 for e in pygame.event.get():
-                    if e.type == pygame.KEYDOWN and e.key in [pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_RETURN]: waiting = False 
-                time.sleep(0.02)
+                    if e.type == pygame.QUIT:
+                        waiting = False
+                        running = False
+                        break
+                    if e.type == pygame.KEYDOWN and e.key in [pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_RETURN]:
+                        waiting = False
+                        break
+                splash_clock.tick(30)
         except Exception:
             pass
 
@@ -1294,26 +1599,51 @@ def main():
             if ser:
                 try: ser.reset_input_buffer()
                 except Exception: pass
+                if getattr(ser, "_ser", None) is not None and not getattr(ser, "firmware_version", ""):
+                    ser.query_firmware_version(timeout=0.35)
             while showing_info:
                 if bg_img: screen.blit(bg_img, (0, 0))
                 else: screen.fill((0,0,0))
                 
-                box_w = int(TARGET_WIDTH * 0.75)
-                box_h = int(TARGET_HEIGHT * 0.85)
+                box_w = int(TARGET_WIDTH * 0.78)
+                box_h = int(TARGET_HEIGHT * 0.87)
                 box_x = (TARGET_WIDTH - box_w) // 2
                 box_y = (TARGET_HEIGHT - box_h) // 2
                 
                 draw_cyber_frame(screen, box_x, box_y, box_w, box_h, cut=22)
 
-                cur_y = box_y + int(box_h * 0.04)
+                cur_y = box_y + int(box_h * 0.035)
                 
                 t_surf = info_title_font.render("SYSTEM-INFORMATIONEN & SOFTWARE-STÄNDE", True, (255,205,45))
                 screen.blit(t_surf, (box_x + (box_w - t_surf.get_width()) // 2, cur_y))
-                cur_y += int(box_h * 0.08)
+                cur_y += int(box_h * 0.072)
 
-                main_surf = info_font.render(f"Hauptmenü (visionpi.py): v{VERSION}", True, (255,255,255))
+                main_surf = info_font.render(f"Hauptmenü (visionpi.py): v{VERSION}", True, (0,216,255))
                 screen.blit(main_surf, (box_x + int(box_w * 0.08), cur_y))
-                cur_y += int(box_h * 0.055)
+                cur_y += int(box_h * 0.048)
+
+                if getattr(ser, "_ser", None) is None:
+                    ard_txt = "Arduino Mega Firmware: Nicht verbunden"
+                    ard_col = (255, 56, 76)
+                elif getattr(ser, "firmware_version", ""):
+                    ard_txt = f"Arduino Mega Firmware: v{ser.firmware_version} ({ser.port_name})"
+                    ard_col = (0, 216, 255)
+                else:
+                    ard_txt = f"Arduino Mega Firmware: Älter als v1.7.1 ({ser.port_name})"
+                    ard_col = (255, 205, 45)
+                ard_surf = info_font.render(ard_txt, True, ard_col)
+                screen.blit(ard_surf, (box_x + int(box_w * 0.08), cur_y))
+                cur_y += int(box_h * 0.046)
+
+                if getattr(ser, "vcc_current_v", None) is not None:
+                    v_cur_s = f"{ser.vcc_current_v:.2f}".replace(".", ",")
+                    v_min_s = f"{ser.vcc_min_v:.2f}".replace(".", ",") if ser.vcc_min_v is not None else "--"
+                    v_col = (0, 255, 157) if (ser.vcc_min_v or 5.0) >= 4.80 else ((255, 205, 45) if (ser.vcc_min_v or 5.0) >= 4.65 else (255, 56, 76))
+                    v_surf = info_font.render(f"5V-Spannung (USB-Bus): {v_cur_s} V  (Min: {v_min_s} V)", True, v_col)
+                    screen.blit(v_surf, (box_x + int(box_w * 0.08), cur_y))
+                    cur_y += int(box_h * 0.050)
+                else:
+                    cur_y += int(box_h * 0.008)
 
                 modules_to_check = [
                     ("X01", game_x01),
@@ -1333,11 +1663,11 @@ def main():
 
                 for mod_name, mod_obj in modules_to_check:
                     mod_ver = getattr(mod_obj, 'VERSION', 'Unbekannt') if mod_obj else 'Nicht geladen'
-                    color = (0, 255, 157) if mod_obj else (255, 56, 76)
+                    color = (0, 216, 255) if mod_obj else (255, 56, 76)
                     text_str = f"• {mod_name}: v{mod_ver}" if mod_obj else f"• {mod_name}: Modul fehlt"
                     mod_surf = info_font.render(text_str, True, color)
                     screen.blit(mod_surf, (box_x + int(box_w * 0.12), cur_y))
-                    cur_y += int(box_h * 0.045)
+                    cur_y += int(box_h * 0.043)
 
                 hint_surf = info_hint_font.render("Zum Schließen: Spielerwechsel-Taste drücken", True, (255, 205, 45))
                 screen.blit(hint_surf, (box_x + (box_w - hint_surf.get_width()) // 2, box_y + box_h - int(box_h * 0.08)))
@@ -1413,6 +1743,7 @@ def main():
                     _WIFI_BG_STOP.clear()
                     settings = load_settings()
                     ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
+                    ser.set_piezo_threshold(settings.get("piezo_threshold", 18))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()
@@ -1467,12 +1798,19 @@ def main():
             draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
 
             if current_game_name == "System & Hilfe":
-                screen.blit(big_font.render("System & Hilfe", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-                screen.blit(font.render("Blau: Bereich wählen   |   Grau: Unterpunkt wählen   |   START: Öffnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+                footer_title_txt = "System & Hilfe"
+                footer_hint_txt = "Blau: Bereich wählen   |   Grau: Unterpunkt wählen   |   START: Öffnen"
             else:
                 berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
-                screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-                screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl   |   Spielerwechsel für Spieleranzahl   |   START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+                footer_title_txt = f"Spieleranzahl: {players}{berry_suffix}"
+                footer_hint_txt = "Tasten Rot, Blau, Grau zur Auswahl   |   Spielerwechsel für Spieleranzahl   |   START zum Beginnen"
+
+            footer_title_surf = big_font.render(footer_title_txt, True, (255, 255, 255))
+            footer_hint_surf = font.render(footer_hint_txt, True, (150, 150, 150))
+            footer_title_y = sy + ch + int(TARGET_HEIGHT * 0.018)
+            footer_hint_y = footer_title_y + footer_title_surf.get_height() + int(TARGET_HEIGHT * 0.014)
+            screen.blit(footer_title_surf, (sx, footer_title_y))
+            screen.blit(footer_hint_surf, (sx, footer_hint_y))
 
             if web_streamer:
                 web_streamer._force_next_frame = True

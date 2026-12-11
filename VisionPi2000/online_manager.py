@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.2.6
+# Version: 1.2.7
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.2.6"
+VERSION = "1.2.7"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
@@ -885,7 +885,7 @@ class OnlineSerialProxy:
                             self._session.publish_room({"type": "game_event", "cmd": raw_line})
                             self._ready_queue.put(raw_line)
 
-                        elif raw_line in ["BTN:PLAYER", "BTN:START"]:
+                        elif raw_line in ["BTN:PLAYER", "BTN:START", "BTN:RED", "BTN:GREY", "BTN:BLUE"]:
                             self._session.publish_room({"type": "game_event", "cmd": raw_line})
                             self._ready_queue.put(raw_line)
 

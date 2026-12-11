@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.4
+# Version: 1.5.5
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.4"
+VERSION = "1.5.5"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -30,6 +30,7 @@ DEFAULT_SETTINGS = {
     "mapper": "display_mapper_Vision_Dart", 
     "branch": "stable",
     "ir_enabled": True,
+    "piezo_threshold": 18,
     "wifi_ssid": "",
     "wifi_password": "",
     "mqtt_broker": "broker.emqx.io",
@@ -2315,6 +2316,23 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             "MISS:1": "Fehlwurf (Piezo)", 
             "IR:DETECT": "Infrarot-Sensor"
         }
+        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 1, 100, 18
+        try:
+            piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(current_settings.get("piezo_threshold", PIEZO_DEFAULT))))
+        except Exception:
+            piezo_threshold = PIEZO_DEFAULT
+        old_piezo_threshold = piezo_threshold
+
+        def _send_piezo_threshold(val):
+            if ser:
+                try:
+                    ser.write(f"PIEZO:{val}\n".encode("utf-8"))
+                    ser.flush()
+                except Exception:
+                    pass
+
+        if option_name == "Sensoren":
+            _send_piezo_threshold(piezo_threshold)
 
         if option_name == "Display & Lampen":
             if display:
@@ -2365,7 +2383,19 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 elif option_name == "Sensoren":
                     if raw_data in sensor_timers:
                         sensor_timers[raw_data] = pygame.time.get_ticks() + 1000
-                    if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
+                    if raw_data == "BTN:RED":
+                        if piezo_threshold > PIEZO_MIN:
+                            piezo_threshold -= 1
+                            _send_piezo_threshold(piezo_threshold)
+                    elif raw_data == "BTN:GREY":
+                        if piezo_threshold < PIEZO_MAX:
+                            piezo_threshold += 1
+                            _send_piezo_threshold(piezo_threshold)
+                    elif raw_data == "BTN:BLUE":
+                        if piezo_threshold != PIEZO_DEFAULT:
+                            piezo_threshold = PIEZO_DEFAULT
+                            _send_piezo_threshold(piezo_threshold)
+                    elif raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
                         running = False
                 else:
                     if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
@@ -2394,10 +2424,10 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
 
             elif option_name == "Sensoren":
                 ir_enabled = bool(current_settings.get("ir_enabled", True))
-                card_w = int(box_w * 0.78)
+                card_w = int(box_w * 0.80)
                 card_x = box_x + (box_w - card_w) // 2
-                y_sens = box_y + int(box_h * 0.16)
-                slot_h = int(box_h * 0.098)
+                y_sens = box_y + int(box_h * 0.145)
+                slot_h = int(box_h * 0.083)
                 for key, name in sensor_names.items():
                     if key == "IR:DETECT" and not ir_enabled:
                         bg_c = (42, 16, 22)
@@ -2410,15 +2440,37 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                         bd_c = NEON_GREEN if is_active else (35, 65, 80)
                         txt_c = NEON_GREEN if is_active else (150, 165, 175)
                         state_text = "AUSGELÖST / AKTIV" if is_active else "Bereit (Inaktiv)"
-                    pygame.draw.rect(screen, bg_c, (card_x, y_sens, card_w, slot_h - 6), border_radius=8)
-                    pygame.draw.rect(screen, bd_c, (card_x, y_sens, card_w, slot_h - 6), width=2, border_radius=8)
-                    s_lbl = font.render(f"{name} ({key})  •  {state_text}", True, txt_c)
-                    screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, y_sens + (slot_h - 6 - s_lbl.get_height()) // 2))
+                    pygame.draw.rect(screen, bg_c, (card_x, y_sens, card_w, slot_h - 5), border_radius=8)
+                    pygame.draw.rect(screen, bd_c, (card_x, y_sens, card_w, slot_h - 5), width=2, border_radius=8)
+                    s_lbl = sub_font.render(f"{name} ({key})  •  {state_text}", True, txt_c)
+                    screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, y_sens + (slot_h - 5 - s_lbl.get_height()) // 2))
                     y_sens += slot_h
-                draw_centered(sub_font.render("SPIELERWECHSEL drücken: Sensor-Diagnose beenden", True, GOLD), box_y + box_h - int(box_h * 0.075))
+
+                # Piezo-Empfindlichkeit Live-Steuerung
+                pz_y = y_sens + int(box_h * 0.015)
+                pz_h = int(box_h * 0.125)
+                pygame.draw.rect(screen, (14, 34, 48), (card_x, pz_y, card_w, pz_h), border_radius=10)
+                pygame.draw.rect(screen, GOLD, (card_x, pz_y, card_w, pz_h), width=2, border_radius=10)
+                pz_title = font.render(
+                    f"PIEZO-SCHWELLWERT:  {piezo_threshold}   (Standard: {PIEZO_DEFAULT}  |  kleiner = empfindlicher)",
+                    True, GOLD
+                )
+                pz_ctrl = small_font.render(
+                    "ROT: -1 (empfindlicher)   |   GRAU: +1 (unempfindlicher)   |   BLAU: Reset (18)",
+                    True, NEON_CYAN
+                )
+                screen.blit(pz_title, ((sw - pz_title.get_width()) // 2, pz_y + int(pz_h * 0.16)))
+                screen.blit(pz_ctrl, ((sw - pz_ctrl.get_width()) // 2, pz_y + int(pz_h * 0.58)))
+
+                draw_centered(small_font.render("SPIELERWECHSEL drücken: Speichern & Sensor-Diagnose beenden", True, GOLD), box_y + box_h - int(box_h * 0.068))
 
             pygame.display.flip()
             clock.tick(30)
+
+        if option_name == "Sensoren" and piezo_threshold != old_piezo_threshold:
+            updated_settings = load_settings()
+            updated_settings["piezo_threshold"] = piezo_threshold
+            save_settings(updated_settings)
 
         if display:
             try:
