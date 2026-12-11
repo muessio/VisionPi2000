@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.7.1 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF + VER?)
+// Version 1.8.0 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + VER? + 5V VCC-Monitor)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.7.1";
+const char* FIRMWARE_VERSION = "1.8.0";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -235,6 +235,44 @@ void scanInitialMatrixState() {
   }
 }
 
+// --- 5V Versorgungsspannungs-Überwachung (interne 1,1V-Bandgap-Referenz, ohne Zusatzbeschaltung) ---
+uint16_t currentVccMv = 0;
+uint16_t minVccMv = 0;
+unsigned long lastVccStartMs = 0;
+unsigned long lastVccReportMs = 0;
+unsigned long vccMuxSetMicros = 0;
+byte vccMeasurePhase = 0; // 0 = warten, 1 = Bandgap schwingt ein (2 ms)
+const unsigned long vccSampleIntervalMs = 250;
+const unsigned long vccReportIntervalMs = 3000;
+
+uint16_t readVccMillivoltsBlocking() {
+#if defined(__AVR_ATmega2560__) || defined(__AVR_ATmega328P__)
+  uint8_t oldAdcsrb = ADCSRB;
+  uint8_t oldAdmux = ADMUX;
+  ADCSRB &= ~_BV(MUX5);
+  ADMUX = _BV(REFS0) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
+  delayMicroseconds(2000);
+  ADCSRA |= _BV(ADSC);
+  while (bit_is_set(ADCSRA, ADSC));
+  uint16_t adc = ADC;
+  ADCSRB = oldAdcsrb;
+  ADMUX = oldAdmux;
+  analogRead(piezoPin); // Dummy-Read stellt Kanal A0 für Piezo sauber wieder her
+  if (adc == 0) return 0;
+  return (uint16_t)(1126400UL / (uint32_t)adc);
+#else
+  return 5000;
+#endif
+}
+
+void sendVccReport() {
+  Serial.print("VCC:");
+  Serial.print(currentVccMv);
+  Serial.print(":");
+  Serial.println(minVccMv);
+}
+// ------------------------------------------------------------------------------------------------
+
 void processSerialCommand(String command) {
   command.trim();
   if (command.length() == 0) return;
@@ -285,6 +323,26 @@ void processSerialCommand(String command) {
   else if (command == "VER?") {
     Serial.print("VER:");
     Serial.println(FIRMWARE_VERSION);
+  }
+  else if (command == "VCC?") {
+    if (currentVccMv == 0) {
+      currentVccMv = readVccMillivoltsBlocking();
+      if (currentVccMv > 0 && (minVccMv == 0 || currentVccMv < minVccMv)) {
+        minVccMv = currentVccMv;
+      }
+    }
+    sendVccReport();
+  }
+  else if (command == "VCC:RESET") {
+    uint16_t freshMv = readVccMillivoltsBlocking();
+    if (freshMv > 0) {
+      currentVccMv = freshMv;
+      minVccMv = freshMv;
+    } else {
+      minVccMv = currentVccMv;
+    }
+    lastVccReportMs = millis();
+    sendVccReport();
   }
   else if (command.startsWith("RAW:")) {
     int firstColon = command.indexOf(':');
@@ -347,8 +405,15 @@ void setup() {
   initDisplaysClean();
 
   scanInitialMatrixState();
+  currentVccMv = readVccMillivoltsBlocking();
+  minVccMv = currentVccMv;
+  lastVccStartMs = millis();
+  lastVccReportMs = lastVccStartMs;
   Serial.print("VER:");
   Serial.println(FIRMWARE_VERSION);
+  if (currentVccMv > 0) {
+    sendVccReport();
+  }
   Serial.println("SYSTEM:READY"); 
 }
 
@@ -461,8 +526,8 @@ void loop() {
     reportCurrentStuckState();
   }
 
-  // 2. Piezo-Auswertung mit Einschlag-Bestätigung (während Stuck komplett pausiert)
-  if (!anyStuckActive && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
+  // 2. Piezo-Auswertung mit Einschlag-Bestätigung (während Stuck & Bandgap-Messung pausiert)
+  if (!anyStuckActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
     int piezoValue = analogRead(piezoPin);
     if (!piezoTriggered) {
       if (piezoValue >= piezoThreshold) {
@@ -544,4 +609,40 @@ void loop() {
     comboTimer = 0;
     comboTriggered = false;
   }
+
+  // 4. Nicht-blockierende 5V-Spannungsmessung (fängt auch kurze Last-Einbrüche ab)
+#if defined(__AVR_ATmega2560__) || defined(__AVR_ATmega328P__)
+  if (vccMeasurePhase == 0) {
+    if (currentMillis - lastVccStartMs >= vccSampleIntervalMs) {
+      ADCSRB &= ~_BV(MUX5);
+      ADMUX = _BV(REFS0) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
+      vccMuxSetMicros = micros();
+      vccMeasurePhase = 1;
+    }
+  } else if (vccMeasurePhase == 1) {
+    if (micros() - vccMuxSetMicros >= 2000UL) {
+      ADCSRA |= _BV(ADSC);
+      while (bit_is_set(ADCSRA, ADSC));
+      uint16_t adc = ADC;
+      analogRead(piezoPin); // ADMUX sofort auf A0 zurücksetzen
+      vccMeasurePhase = 0;
+      lastVccStartMs = currentMillis;
+
+      if (adc > 0) {
+        uint16_t mv = (uint16_t)(1126400UL / (uint32_t)adc);
+        if (mv >= 3000 && mv <= 6000) {
+          currentVccMv = mv;
+          bool isNewMin = (minVccMv == 0 || mv < minVccMv);
+          if (isNewMin) {
+            minVccMv = mv;
+          }
+          if (isNewMin || (currentMillis - lastVccReportMs >= vccReportIntervalMs)) {
+            lastVccReportMs = currentMillis;
+            sendVccReport();
+          }
+        }
+      }
+    }
+  }
+#endif
 }
