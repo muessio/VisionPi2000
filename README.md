@@ -176,18 +176,15 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 11.12.2026 – Wurf-Rückgängig-Funktion (Undo), 5V-Spannungsüberwachung (VCC-Telemetrie) & verfeinertes System-Info-Overlay (`v1.3.1`)
+### 11.12.26 – Piezo-Empfindlichkeit (`1,1 V` & Baseline), `settings.json`-Sync, Undo & 5V-VCC-Monitor
 
-- **Alle Spielmodule (Wurf rückgängig machen / Undo):**
-  - Neue Undo-Funktion in den Spielen: Pro Spieler lassen sich bis zu 3 Würfe je Runde rückgängig machen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
-- **Arduino-Firmware (`v1.8.0`):**
-  - Integrierte 5V-Busspannungsüberwachung (VCC-Messung) mit periodischer Telemetrie (`VCC:<aktuell_mV>:<min_mV>`), direkter Abfrage (`VCC?`), Reset-Befehl (`VCC:RESET`) sowie Firmware-Versionsabfrage (`VER?`) – vollständig abwärtskompatibel zu älteren Ständen.
-- **Hauptmenü (`visionpi.py` v1.3.1):**
-  - **`ArduinoSerialProxy`:** Verarbeitet eingehende `VCC:`-Telemetrie für Live-Spannung und Sitzungs-Minimum im RAM und protokolliert neue historische Tiefstwerte SD-schonend in `voltage_log.json` auf der Boot-Partition.
-  - **Systeminformations-Overlay (Dreier-Combo ROT + BLAU + GRAU):** Zeigt bei aktueller Arduino-Firmware (`>= v1.8.0`) die 5V-Spannung inkl. Sitzungs-Minimum dynamisch farbcodiert an (Grün `>= 4,80 V`, Gelb `4,65–4,79 V`, Rot `< 4,65 V`); bei älterer Firmware ohne VCC-Telemetrie wird die Zeile absturzfrei ausgeblendet.
-  - **Klarere Farbgebung im Overlay:** `Hauptmenü` und alle geladenen Module erscheinen nun einheitlich in Cyan (`(0, 216, 255)`), fehlende Module in Rot – dadurch hebt sich die dynamische Statusfarbe der 5V-Spannungszeile optisch sofort ab.
-- **Web-Streamer (`web_streamer.py` v1.2.0):**
-  - Integrierte 5V-Spannungsdiagnose in der Web-Oberfläche (aktueller Wert, Sitzungs-Minimum, gespeicherter Allzeit-Tiefstwert mit Reset-Funktion sowie Fallback-Hinweis `Arduino >= v1.8.0 nötig` bei älterer Firmware).
+- **11.12.26:** **Arduino-Firmware (`v1.8.3`):** Piezo-Auswertung auf interne `1,1 V`-Referenz (`INTERNAL1V1`) mit `~1,07 mV`/Schritt (unabhängig von der 5-V-Versorgungsspannung), automatischem Ruhepegel-Abzug (`Baseline`), schnellem Burst-Check ohne Matrix-Blindzeit sowie `GND`-Entladung und `30 ms` `AREF`-Einschwingzeit nach der `VCC`-Messung; neue Befehle `PIEZO:<Wert>` (`1..100`, Standard `18`) und `PIEZO?`.
+- **11.12.26:** **Hauptmenü (`visionpi.py` v1.3.2):** `ArduinoSerialProxy` synchronisiert `piezo_threshold` aus `settings.json` per `PIEZO:<Wert>` beim Start, nach Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY`; Boot-Initialisierung mit Timeout-gesichertem Lock und `Clock`-gesteuertem Splash-Loop abgesichert.
+- **11.12.26:** **Service-Menü (`game_service.py` v1.5.6):** In der Sensoren-Diagnose lässt sich der Piezo-Schwellwert (`1..100`) live mit ROT (`-1`), GRAU (`+1`) und BLAU (Reset auf `18`) anpassen und per SPIELERWECHSEL dauerhaft in `settings.json` speichern.
+- **11.12.26:** **Alle Spielmodule (Wurf rückgängig machen / Undo):** Pro Spieler lassen sich bis zu 3 Würfe je Runde rückgängig machen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
+- **11.12.26:** **Arduino-Firmware (`v1.8.0`):** Integrierte 5V-Busspannungsüberwachung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Versionsabfrage (`VER?`).
+- **11.12.26:** **Hauptmenü (`visionpi.py` v1.3.1):** `ArduinoSerialProxy` verarbeitet `VCC:`-Telemetrie für Live-Spannung und Sitzungs-Minimum im RAM und sichert historische Tiefstwerte in `voltage_log.json` auf der Boot-Partition; das Systeminformations-Overlay (ROT + BLAU + GRAU) zeigt die 5V-Spannung farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
+- **11.12.26:** **Web-Streamer (`web_streamer.py` v1.2.0):** 5V-Spannungsdiagnose in der Web-Oberfläche inklusive Sitzungs-Minimum, gespeichertem Tiefstwert mit Reset-Funktion und Fallback-Hinweis bei älterer Arduino-Firmware.
 
 ### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.5`)
 
