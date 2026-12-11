@@ -1,5 +1,5 @@
 # Datei: game_elimination.py
-# Version: 1.1.10
+# Version: 1.2.0
 # VisionPi2000 - Elimination - Cyber-Circuit-Design, Berry-Rahmenfarben, Fast-Load Cache & 301-Checkout-Hilfe
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.10"
+VERSION = "1.2.0"
 GAMES = ["Elimination"]
 OPTIONS = ["Standard", "3 Leben"]
 
