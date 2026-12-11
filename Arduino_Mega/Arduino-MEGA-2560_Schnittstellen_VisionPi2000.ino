@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.0 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + VER? + 5V VCC-Monitor)
+// Version 1.8.1 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:<Wert> + VER? + 5V VCC-Monitor)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.0";
+const char* FIRMWARE_VERSION = "1.8.1";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -62,7 +62,9 @@ unsigned long piezoHitTime = 0;
 unsigned long piezoFirstSpikeTime = 0;
 int piezoSpikeCounter = 0;
 bool piezoTriggered = false;
-const int piezoThreshold = 18;          // Vorsichtig angepasst für passive Piezo-Schaltung (vorher 15)
+int piezoThreshold = 18;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 18, Bereich: 5..100)
+const int PIEZO_THRESHOLD_MIN = 5;
+const int PIEZO_THRESHOLD_MAX = 100;
 const int piezoConfirmCount = 2;        // Mind. 2 Messungen >= piezoThreshold (filtert Einzel-Spikes)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
 
@@ -319,6 +321,23 @@ void processSerialCommand(String command) {
   }
   else if (command == "IR:ON") {
     irSensorEnabled = true;
+  }
+  else if (command == "PIEZO?") {
+    Serial.print("PIEZO:");
+    Serial.println(piezoThreshold);
+  }
+  else if (command.startsWith("PIEZO:")) {
+    int val = command.substring(6).toInt();
+    if (val >= PIEZO_THRESHOLD_MIN && val <= PIEZO_THRESHOLD_MAX) {
+      piezoThreshold = val;
+    } else if (val > 0) {
+      piezoThreshold = constrain(val, PIEZO_THRESHOLD_MIN, PIEZO_THRESHOLD_MAX);
+    }
+    piezoTriggered = false;
+    piezoSpikeCounter = 0;
+    piezoHitTime = 0;
+    Serial.print("PIEZO:");
+    Serial.println(piezoThreshold);
   }
   else if (command == "VER?") {
     Serial.print("VER:");
