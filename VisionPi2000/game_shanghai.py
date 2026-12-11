@@ -1,5 +1,5 @@
 # Datei: game_shanghai.py
-# Version: 1.1.8
+# Version: 1.2.0
 # VisionPi2000 - Shanghai - Cyber-Circuit-Design, Berry-Rahmenfarben & Fast-Load Cache
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.8"
+VERSION = "1.2.0"
 GAMES = ["Shanghai"]
 OPTIONS = ["Standard"]
 
