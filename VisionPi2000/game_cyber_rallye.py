@@ -1,5 +1,5 @@
 # Datei: game_cyber_rallye.py
-# Version: 1.1.1
+# Version: 1.2.0
 # VisionPi2000 - Cyber Rallye (Static-Layer-Compositing, LRU-Caching, Wurfkorrektur ROT/GRAU & Non-Blocking Win-Refresh)
 
 import pygame
@@ -9,7 +9,7 @@ import random
 import time
 from collections import OrderedDict
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 GAMES = ["Cyber Rallye"]
 OPTIONS = [
     "Sprint (500 km)",
