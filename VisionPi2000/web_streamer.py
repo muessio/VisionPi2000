@@ -1,19 +1,22 @@
 # Datei: web_streamer.py
-# Version: 1.1.14
-# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Keep-Alive & Dynamische Web-Remote-Priorität)
+# Version: 1.1.15
+# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
 import socketserver
 import socket
+import subprocess
 import threading
 import time
+import json
+import re
 import io
 import os
 from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.14"
+VERSION = "1.1.15"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -43,8 +46,8 @@ VALID_REMOTE_BUTTONS = {"RED", "BLUE", "GREY", "START", "PLAYER", "COMBO"}
 _remote_btn_queue = deque(maxlen=16)
 _remote_btn_lock = threading.Lock()
 
-
 REMOTE_BTN_DEBOUNCE_SEC = 0.22  # Serverseitige Entprellung gegen Doppel-Auslösung
+
 
 def push_remote_button(key_name):
     global _last_remote_press_time, _force_next_frame
@@ -99,6 +102,218 @@ def get_header_bytes():
     except Exception:
         pass
     return None
+
+
+def _find_sys_bin(name):
+    for folder in ("/usr/bin", "/usr/sbin", "/bin", "/sbin"):
+        cand = os.path.join(folder, name)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return name
+
+
+def _format_uptime(seconds):
+    sec = max(0, int(seconds))
+    days, rem = divmod(sec, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins, _ = divmod(rem, 60)
+    if days > 0:
+        return f"{days} T {hours} Std. {mins} Min."
+    if hours > 0:
+        return f"{hours} Std. {mins} Min."
+    return f"{mins} Min."
+
+
+def _decode_throttled(hex_val):
+    try:
+        flags = int(hex_val, 16)
+    except Exception:
+        return "Unbekannt", "warn"
+    if flags == 0:
+        return "OK (Spannung & Takt stabil)", "ok"
+    issues = []
+    if flags & (1 << 0):
+        issues.append("Unterspannung AKTIV")
+    elif flags & (1 << 16):
+        issues.append("Unterspannung aufgetreten")
+    if flags & (1 << 2):
+        issues.append("CPU gedrosselt AKTIV")
+    elif flags & (1 << 18):
+        issues.append("CPU zeitweise gedrosselt")
+    if flags & (1 << 3):
+        issues.append("Temperaturlimit AKTIV")
+    elif flags & (1 << 19):
+        issues.append("Temperaturlimit erreicht")
+    if not issues:
+        issues.append(f"Flags {hex_val}")
+    lvl = "err" if (flags & 0xF) else "warn"
+    return " • ".join(issues), lvl
+
+
+def collect_system_diagnostics():
+    """Sammelt reine Live-Telemetrie des Raspberry Pi & Automaten (100% Read-Only, 0 SD-Schreibzugriffe)."""
+    diag = {
+        "cpu_temp_c": None,
+        "cpu_temp_text": "--",
+        "cpu_temp_level": "ok",
+        "load_avg": "--",
+        "uptime": "--",
+        "ram_used_mb": 0,
+        "ram_total_mb": 0,
+        "ram_pct": 0,
+        "ram_text": "--",
+        "ram_level": "ok",
+        "power_text": "Nicht verfügbar",
+        "power_level": "ok",
+        "overlay_text": "Unbekannt",
+        "overlay_level": "warn",
+        "wifi_ssid": "",
+        "wifi_signal": "--",
+        "wifi_freq": "--",
+        "wifi_link": "--",
+        "wifi_gw_ok": None,
+        "wifi_restarts": 0,
+        "arduino_connected": False,
+        "arduino_port": "",
+        "arduino_version": "Nicht verbunden",
+        "arduino_level": "err",
+        "stream_clients": active_clients,
+        "versions": {}
+    }
+
+    # 1. CPU-Temperatur
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp", "r") as f:
+            temp_c = round(int(f.read().strip()) / 1000.0, 1)
+        diag["cpu_temp_c"] = temp_c
+        diag["cpu_temp_text"] = f"{temp_c:.1f} °C".replace(".", ",")
+        diag["cpu_temp_level"] = "err" if temp_c >= 78.0 else ("warn" if temp_c >= 65.0 else "ok")
+    except Exception:
+        pass
+
+    # 2. CPU-Last
+    try:
+        with open("/proc/loadavg", "r") as f:
+            parts = f.read().split()
+            if len(parts) >= 3:
+                diag["load_avg"] = f"{parts[0]} / {parts[1]} / {parts[2]}"
+    except Exception:
+        pass
+
+    # 3. Laufzeit (Uptime)
+    try:
+        with open("/proc/uptime", "r") as f:
+            up_sec = float(f.read().split()[0])
+            diag["uptime"] = _format_uptime(up_sec)
+    except Exception:
+        pass
+
+    # 4. RAM-Auslastung
+    try:
+        mem_info = {}
+        with open("/proc/meminfo", "r") as f:
+            for line in f:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    nums = v.strip().split()
+                    if nums and nums[0].isdigit():
+                        mem_info[k.strip()] = int(nums[0])
+        total_kb = mem_info.get("MemTotal", 0)
+        avail_kb = mem_info.get("MemAvailable", mem_info.get("MemFree", 0))
+        if total_kb > 0:
+            used_kb = max(0, total_kb - avail_kb)
+            total_mb = int(round(total_kb / 1024.0))
+            used_mb = int(round(used_kb / 1024.0))
+            pct = int(round((used_kb / float(total_kb)) * 100.0))
+            diag["ram_used_mb"] = used_mb
+            diag["ram_total_mb"] = total_mb
+            diag["ram_pct"] = pct
+            diag["ram_text"] = f"{used_mb} / {total_mb} MB ({pct} %)"
+            diag["ram_level"] = "err" if pct >= 88 else ("warn" if pct >= 72 else "ok")
+    except Exception:
+        pass
+
+    # 5. Netzteil & Throttling (vcgencmd)
+    try:
+        vc = subprocess.run(
+            [_find_sys_bin("vcgencmd"), "get_throttled"],
+            capture_output=True, text=True, timeout=2
+        )
+        m = re.search(r'throttled=(0x[0-9a-fA-F]+)', vc.stdout or "")
+        if m:
+            txt, lvl = _decode_throttled(m.group(1))
+            diag["power_text"] = txt
+            diag["power_level"] = lvl
+    except Exception:
+        pass
+
+    # 6. OverlayFS-Schreibschutz
+    try:
+        with open("/proc/mounts", "r") as f:
+            mounts_txt = f.read()
+        if re.search(r'^(overlay|overlayroot)\s+/\s+overlay', mounts_txt, re.MULTILINE):
+            diag["overlay_text"] = "Aktiv (Read-Only geschützt)"
+            diag["overlay_level"] = "ok"
+        else:
+            diag["overlay_text"] = "Inaktiv (Dateisystem schreibbar)"
+            diag["overlay_level"] = "warn"
+    except Exception:
+        pass
+
+    # 7. WLAN-Live-Werte & Watchdog
+    try:
+        iw_res = subprocess.run(
+            [_find_sys_bin("iw"), "dev", "wlan0", "link"],
+            capture_output=True, text=True, timeout=2
+        )
+        out = iw_res.stdout or ""
+        if "Connected to " in out:
+            m_ssid = re.search(r'^\s*SSID:\s*(.+)$', out, re.MULTILINE)
+            if m_ssid:
+                diag["wifi_ssid"] = m_ssid.group(1).strip()
+            m_sig = re.search(r'signal:\s*(-?[0-9]+)\s*dBm', out)
+            if m_sig:
+                diag["wifi_signal"] = f"{m_sig.group(1)} dBm"
+            m_freq = re.search(r'freq:\s*([0-9]+)', out)
+            if m_freq:
+                fmhz = int(m_freq.group(1))
+                band = "5 GHz" if fmhz >= 5000 else "2,4 GHz"
+                diag["wifi_freq"] = f"{band} ({fmhz} MHz)"
+            m_tx = re.search(r'tx bitrate:\s*([0-9]+(?:\.[0-9]+)?\s*[kMG]?Bit/s)', out, re.IGNORECASE)
+            if m_tx:
+                diag["wifi_link"] = m_tx.group(1)
+    except Exception:
+        pass
+
+    wd_state = getattr(pygame, "_vp2000_wifi_state", None)
+    if isinstance(wd_state, dict):
+        diag["wifi_gw_ok"] = wd_state.get("gw_ok")
+        diag["wifi_restarts"] = int(wd_state.get("restarts", 0) or 0)
+
+    # 8. Arduino-Firmware & Verbindung
+    ard_info = getattr(pygame, "_vp2000_arduino_info", None)
+    if isinstance(ard_info, dict):
+        conn = bool(ard_info.get("connected"))
+        port = str(ard_info.get("port") or "")
+        ver = str(ard_info.get("version") or "")
+        diag["arduino_connected"] = conn
+        diag["arduino_port"] = port
+        if not conn:
+            diag["arduino_version"] = "Nicht verbunden"
+            diag["arduino_level"] = "err"
+        elif ver:
+            diag["arduino_version"] = f"v{ver} ({port})" if port else f"v{ver}"
+            diag["arduino_level"] = "ok"
+        else:
+            diag["arduino_version"] = f"Älter als v1.7.1 ({port})" if port else "Älter als v1.7.1"
+            diag["arduino_level"] = "warn"
+
+    # 9. Geladene Modul-Versionen
+    vers = getattr(pygame, "_vp2000_versions", None)
+    if isinstance(vers, dict):
+        diag["versions"] = dict(vers)
+
+    return diag
 
 
 def _encoder_worker():
@@ -178,7 +393,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <title>VisionPi2000 • Live &amp; Web-Remote</title>
+    <title>VisionPi2000 • Live, Remote &amp; Diagnose</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <style>
         :root {
@@ -198,7 +413,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             color: #ffffff;
             font-family: 'Segoe UI', Arial, sans-serif;
             margin: 0;
-            padding: 10px 14px 20px 14px;
+            padding: 10px 14px 24px 14px;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
@@ -293,32 +508,49 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         body.tv-mode .remote-panel {
             display: none;
         }
-        .toggle-remote-btn {
+        .toggle-bar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
             margin-top: 10px;
-            padding: 6px 16px;
+        }
+        .toggle-remote-btn {
+            padding: 6px 15px;
             border-radius: 999px;
             border: 1px solid rgba(0, 216, 255, 0.65);
             background: rgba(8, 28, 44, 0.88);
             color: var(--neon-cyan);
             font-size: 0.76rem;
             font-weight: 800;
-            letter-spacing: 0.8px;
+            letter-spacing: 0.7px;
             cursor: pointer;
             touch-action: manipulation;
             transition: background 0.12s ease, transform 0.08s ease;
         }
+        .toggle-diag-btn {
+            border-color: rgba(0, 255, 157, 0.65);
+            color: var(--neon-green);
+        }
         .toggle-remote-btn:active {
             transform: scale(0.96);
         }
-        .remote-panel {
+        .remote-panel, .diag-panel {
             width: 100%;
             max-width: 640px;
             margin-top: 14px;
             padding: 12px;
-            background: rgba(8, 22, 36, 0.90);
+            background: rgba(8, 22, 36, 0.92);
             border: 2px solid rgba(0, 255, 157, 0.55);
             border-radius: 14px;
             box-shadow: 0 0 20px rgba(0, 216, 255, 0.18);
+        }
+        .diag-panel {
+            border-color: rgba(0, 216, 255, 0.60);
+            display: none;
+        }
+        .diag-panel.open {
+            display: block;
         }
         .remote-title {
             text-align: center;
@@ -328,17 +560,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             color: var(--gold-bright);
             margin-bottom: 10px;
         }
-        .btn-grid-top {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 10px;
-            margin-bottom: 10px;
-        }
-        .btn-grid-bottom {
+        .btn-grid-top, .btn-grid-bottom {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
             gap: 10px;
         }
+        .btn-grid-top { margin-bottom: 10px; }
         .arc-btn {
             border: 2px solid rgba(255, 255, 255, 0.25);
             border-radius: 10px;
@@ -359,9 +586,9 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             line-height: 1.15;
         }
         .arc-btn small {
-            font-size: 0.65rem;
+            font-size: 0.63rem;
             font-weight: 600;
-            opacity: 0.88;
+            opacity: 0.90;
             margin-top: 3px;
             text-transform: none;
         }
@@ -382,6 +609,55 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             color: var(--neon-cyan);
             min-height: 16px;
         }
+        .diag-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+        @media (max-width: 480px) {
+            .diag-grid { grid-template-columns: 1fr; }
+        }
+        .diag-card {
+            background: rgba(5, 14, 24, 0.90);
+            border: 1px solid rgba(0, 216, 255, 0.30);
+            border-radius: 9px;
+            padding: 8px 10px;
+        }
+        .diag-card.wide {
+            grid-column: 1 / -1;
+        }
+        .diag-lbl {
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: #9ec0d4;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+        }
+        .diag-val {
+            font-size: 0.88rem;
+            font-weight: 800;
+            color: #ffffff;
+            word-break: break-word;
+        }
+        .lvl-ok   { color: var(--neon-green); }
+        .lvl-warn { color: var(--gold-bright); }
+        .lvl-err  { color: var(--neon-red); }
+        .ver-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 4px;
+        }
+        .ver-chip {
+            font-size: 0.70rem;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: rgba(14, 38, 56, 0.90);
+            border: 1px solid rgba(0, 255, 157, 0.35);
+            color: #d8f5ea;
+        }
     </style>
 </head>
 <body class="tv-mode">
@@ -391,7 +667,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         <div id="fb-title" class="header-fallback">VisionPi2000 • Live &amp; Remote</div>
         <div class="live-pill">
             <span class="live-dot"></span>
-            <span>LIVE-STREAM &amp; FERNBEDIENUNG</span>
+            <span>LIVE-STREAM, FERNBEDIENUNG &amp; DIAGNOSE</span>
         </div>
     </header>
 
@@ -401,25 +677,47 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         </div>
     </main>
 
-    <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung einblenden (Steuerung)</button>
+    <div class="toggle-bar">
+        <button id="toggle-remote-btn" class="toggle-remote-btn" onclick="toggleRemote()">Fernbedienung einblenden (Steuerung)</button>
+        <button id="toggle-diag-btn" class="toggle-remote-btn toggle-diag-btn" onclick="toggleDiag()">System-Diagnose einblenden</button>
+    </div>
 
     <section class="remote-panel">
         <div class="remote-title">AUTOMATEN-TASTEN (WEB-REMOTE)</div>
         <div class="btn-grid-top">
-            <button class="arc-btn btn-red" onpointerdown="sendBtn('RED', this, event)">Rot<small>Spiel</small></button>
+            <button class="arc-btn btn-red" onpointerdown="sendBtn('RED', this, event)">Rot<small>Spiel / ◀ Zurück</small></button>
             <button class="arc-btn btn-blue" onpointerdown="sendBtn('BLUE', this, event)">Blau<small>Option</small></button>
-            <button class="arc-btn btn-grey" onpointerdown="sendBtn('GREY', this, event)">Grau<small>Modus</small></button>
+            <button class="arc-btn btn-grey" onpointerdown="sendBtn('GREY', this, event)">Grau<small>Modus / Vor ▶</small></button>
         </div>
         <div class="btn-grid-bottom">
             <button class="arc-btn btn-start" onpointerdown="sendBtn('START', this, event)">Start<small>Bestätigen</small></button>
             <button class="arc-btn btn-player" onpointerdown="sendBtn('PLAYER', this, event)">Spieler<small>Wechsel / Zurück</small></button>
             <button class="arc-btn btn-combo" onpointerdown="sendBtn('COMBO', this, event)">Menü<small>3er-Kombi</small></button>
         </div>
-        <div id="remote-status" class="remote-status">Bereit</div>
+        <div id="remote-status" class="remote-status">Im Spiel: Rot = Wurf zurück (max. 3) • Grau = Wurf vor</div>
+    </section>
+
+    <section id="diag-panel" class="diag-panel">
+        <div class="remote-title">RASPBERRY PI &amp; AUTOMATEN-DIAGNOSE (LIVE)</div>
+        <div class="diag-grid">
+            <div class="diag-card"><div class="diag-lbl">CPU-Temperatur</div><div id="d-temp" class="diag-val">--</div></div>
+            <div class="diag-card"><div class="diag-lbl">RAM-Auslastung</div><div id="d-ram" class="diag-val">--</div></div>
+            <div class="diag-card"><div class="diag-lbl">CPU-Last (1 / 5 / 15 Min.)</div><div id="d-load" class="diag-val">--</div></div>
+            <div class="diag-card"><div class="diag-lbl">Laufzeit (Uptime)</div><div id="d-uptime" class="diag-val">--</div></div>
+            <div class="diag-card wide"><div class="diag-lbl">Netzteil &amp; Takt-Status</div><div id="d-power" class="diag-val">--</div></div>
+            <div class="diag-card"><div class="diag-lbl">Arduino Mega Firmware</div><div id="d-ard" class="diag-val">--</div></div>
+            <div class="diag-card"><div class="diag-lbl">OverlayFS-Schreibschutz</div><div id="d-ovl" class="diag-val">--</div></div>
+            <div class="diag-card wide"><div class="diag-lbl">WLAN &amp; Watchdog</div><div id="d-wifi" class="diag-val">--</div></div>
+            <div class="diag-card wide">
+                <div class="diag-lbl">Software-Stände</div>
+                <div id="d-vers" class="ver-list"></div>
+            </div>
+        </div>
     </section>
 
     <script>
         const img = document.getElementById('stream-img');
+        let diagTimer = null;
 
         function updateRemoteToggleUi() {
             const hidden = document.body.classList.contains('tv-mode');
@@ -434,6 +732,62 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             const hidden = document.body.classList.toggle('tv-mode');
             updateRemoteToggleUi();
             try { localStorage.setItem('vp2000_remote_open', hidden ? '0' : '1'); } catch (e) {}
+        }
+
+        function setDiagVal(id, txt, lvl) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = txt || '--';
+            el.className = 'diag-val' + (lvl ? (' lvl-' + lvl) : '');
+        }
+
+        function fetchDiag() {
+            fetch('/api/status?t=' + Date.now(), { cache: 'no-store' })
+                .then(r => r.json())
+                .then(d => {
+                    setDiagVal('d-temp', d.cpu_temp_text, d.cpu_temp_level);
+                    setDiagVal('d-ram', d.ram_text, d.ram_level);
+                    setDiagVal('d-load', d.load_avg, '');
+                    setDiagVal('d-uptime', d.uptime, '');
+                    setDiagVal('d-power', d.power_text, d.power_level);
+                    setDiagVal('d-ard', d.arduino_version, d.arduino_level);
+                    setDiagVal('d-ovl', d.overlay_text, d.overlay_level);
+
+                    const wifiParts = [];
+                    if (d.wifi_ssid) wifiParts.push(d.wifi_ssid);
+                    if (d.wifi_freq && d.wifi_freq !== '--') wifiParts.push(d.wifi_freq);
+                    if (d.wifi_signal && d.wifi_signal !== '--') wifiParts.push(d.wifi_signal);
+                    if (d.wifi_link && d.wifi_link !== '--') wifiParts.push(d.wifi_link);
+                    wifiParts.push('Watchdog-Reconnects: ' + (d.wifi_restarts || 0));
+                    const wifiLvl = d.wifi_gw_ok === false ? 'warn' : (d.wifi_ssid ? 'ok' : '');
+                    setDiagVal('d-wifi', wifiParts.join('  •  ') || 'LAN / Nicht verbunden', wifiLvl);
+
+                    const vWrap = document.getElementById('d-vers');
+                    if (vWrap && d.versions) {
+                        vWrap.innerHTML = '';
+                        Object.keys(d.versions).forEach(k => {
+                            const chip = document.createElement('span');
+                            chip.className = 'ver-chip';
+                            chip.textContent = k + ': v' + d.versions[k];
+                            vWrap.appendChild(chip);
+                        });
+                    }
+                })
+                .catch(() => {});
+        }
+
+        function toggleDiag() {
+            const panel = document.getElementById('diag-panel');
+            const btn = document.getElementById('toggle-diag-btn');
+            const isOpen = panel.classList.toggle('open');
+            btn.textContent = isOpen ? 'System-Diagnose ausblenden' : 'System-Diagnose einblenden';
+            if (isOpen) {
+                fetchDiag();
+                if (!diagTimer) diagTimer = setInterval(fetchDiag, 3000);
+            } else if (diagTimer) {
+                clearInterval(diagTimer);
+                diagTimer = null;
+            }
         }
 
         try {
@@ -477,7 +831,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     st.textContent = 'Keine Verbindung zum Automaten';
                 });
             if (statusTimer) clearTimeout(statusTimer);
-            statusTimer = setTimeout(() => { st.textContent = 'Bereit'; }, 1200);
+            statusTimer = setTimeout(() => { st.textContent = 'Im Spiel: Rot = Wurf zurück (max. 3) • Grau = Wurf vor'; }, 1400);
         }
     </script>
 </body>
@@ -488,6 +842,16 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(html.encode("utf-8"))
+
+            elif path == "/api/status":
+                body = json.dumps(collect_system_diagnostics()).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
             elif path == "/api/btn":
                 qs = parse_qs(parsed.query)

@@ -1,14 +1,15 @@
 # Datei: game_cyber_rallye.py
-# Version: 1.0.5
-# VisionPi2000 - Cyber Rallye (Etappen-Rennen mit Checkpoints & Cyber-Slot im Cyber-Circuit-Design)
+# Version: 1.1.0
+# VisionPi2000 - Cyber Rallye (Static-Layer-Compositing, LRU-Caching, Wurfkorrektur ROT/GRAU & Non-Blocking Win-Refresh)
 
 import pygame
 import math
 import os
 import random
 import time
+from collections import OrderedDict
 
-VERSION = "1.0.5"
+VERSION = "1.1.0"
 GAMES = ["Cyber Rallye"]
 OPTIONS = [
     "Sprint (500 km)",
@@ -45,14 +46,49 @@ SLOT_SYMBOLS = [
 if not hasattr(pygame, "_vp2000_cache"):
     pygame._vp2000_cache = {}
 _ASSET_CACHE = pygame._vp2000_cache
-_frame_cache = {}
+_frame_cache = OrderedDict()
+_text_cache = OrderedDict()
+_overlay_cache = OrderedDict()
+_banner_cache = OrderedDict()
 
 
-def draw_cyber_frame(surface, x, y, w, h, cut=22):
+def _lru_get(cache, key):
+    val = cache.get(key)
+    if val is not None:
+        cache.move_to_end(key)
+    return val
+
+
+def _lru_put(cache, key, val, max_items):
+    cache[key] = val
+    cache.move_to_end(key)
+    while len(cache) > max_items:
+        cache.popitem(last=False)
+    return val
+
+
+def _to_display_alpha(surf):
+    try:
+        if pygame.display.get_surface() is not None:
+            return surf.convert_alpha()
+    except Exception:
+        pass
+    return surf
+
+
+def _to_display_opaque(surf):
+    try:
+        if pygame.display.get_surface() is not None:
+            return surf.convert()
+    except Exception:
+        pass
+    return surf
+
+
+def _get_cyber_frame_surface(w, h, cut=22):
     key = ("cyber_frame_v2", w, h, cut)
-    if key not in _frame_cache:
-        if len(_frame_cache) > 16:
-            _frame_cache.clear()
+    panel_surf = _lru_get(_frame_cache, key)
+    if panel_surf is None:
         NEON_GREEN = (0, 255, 157)
         NEON_CYAN = (0, 216, 255)
         NEON_RED = (255, 56, 76)
@@ -95,16 +131,19 @@ def draw_cyber_frame(surface, x, y, w, h, cut=22):
         for cx, cy in [(cut + 10, 8), (r - cut - 10, 8), (cut + 10, b - 8), (r - cut - 10, b - 8)]:
             pygame.draw.circle(panel_surf, GOLD_TRACE, (cx, cy), 4)
 
-        _frame_cache[key] = panel_surf
+        panel_surf = _to_display_alpha(panel_surf)
+        _lru_put(_frame_cache, key, panel_surf, 96)
+    return panel_surf
 
-    surface.blit(_frame_cache[key], (x, y))
+
+def draw_cyber_frame(surface, x, y, w, h, cut=22):
+    surface.blit(_get_cyber_frame_surface(w, h, cut=cut), (x, y))
 
 
-def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio=0.30):
+def _get_cyber_player_card_surface(w, h, p_col, is_act, cut=12, div_ratio=0.30):
     key = ("cyber_card_v3", w, h, p_col, is_act, cut, div_ratio)
-    if key not in _frame_cache:
-        if len(_frame_cache) > 48:
-            _frame_cache.clear()
+    card_surf = _lru_get(_frame_cache, key)
+    if card_surf is None:
         card_surf = pygame.Surface((w, h), pygame.SRCALPHA)
         bg_col = (18, 42, 62, 235) if is_act else (8, 20, 32, 220)
 
@@ -131,9 +170,13 @@ def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio
         for cx, cy in [(cut + 6, 8), (r - cut - 6, 8), (cut + 6, b - 6), (r - cut - 6, b - 6)]:
             pygame.draw.circle(card_surf, dot_col, (cx, cy), 3)
 
-        _frame_cache[key] = card_surf
+        card_surf = _to_display_alpha(card_surf)
+        _lru_put(_frame_cache, key, card_surf, 96)
+    return card_surf
 
-    surface.blit(_frame_cache[key], (x, y))
+
+def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio=0.30):
+    surface.blit(_get_cyber_player_card_surface(w, h, p_col, is_act, cut=cut, div_ratio=div_ratio), (x, y))
 
 
 def _get_cached_sound(path):
@@ -156,6 +199,47 @@ def _get_cached_font(size):
     return _ASSET_CACHE[key]
 
 
+def _render_text_cached(font, text, color, max_width=None):
+    key = (id(font), text, color, max_width)
+    surf = _lru_get(_text_cache, key)
+    if surf is None:
+        surf = font.render(text, True, color)
+        if max_width is not None and surf.get_width() > max_width:
+            new_h = max(12, int(surf.get_height() * (max_width / float(surf.get_width()))))
+            surf = pygame.transform.smoothscale(surf, (max_width, new_h))
+        surf = _to_display_alpha(surf)
+        _lru_put(_text_cache, key, surf, 240)
+    return surf
+
+
+def _get_cached_banner(font, text, color):
+    key = (id(font), text, color)
+    surf = _lru_get(_banner_cache, key)
+    if surf is None:
+        txt_surf = _render_text_cached(font, text, color)
+        bw = txt_surf.get_width() + 40
+        bh = txt_surf.get_height() + 16
+        surf = pygame.Surface((bw, bh), pygame.SRCALPHA)
+        pygame.draw.rect(surf, (0, 0, 0, 235), (0, 0, bw, bh), border_radius=12)
+        pygame.draw.rect(surf, color, (0, 0, bw, bh), 3, border_radius=12)
+        surf.blit(txt_surf, (20, 8))
+        surf = _to_display_alpha(surf)
+        _lru_put(_banner_cache, key, surf, 64)
+    return surf
+
+
+def _get_cached_overlay(sw, sh, alpha):
+    key = (sw, sh, alpha)
+    surf = _lru_get(_overlay_cache, key)
+    if surf is None:
+        surf = pygame.Surface((sw, sh))
+        surf.fill((4, 10, 18))
+        surf = _to_display_opaque(surf)
+        surf.set_alpha(alpha)
+        _lru_put(_overlay_cache, key, surf, 4)
+    return surf
+
+
 def _get_cached_bg(sw, sh, is_16_9):
     key = f"bg_{sw}_{sh}_{is_16_9}"
     if key not in _ASSET_CACHE:
@@ -170,45 +254,12 @@ def _get_cached_bg(sw, sh, is_16_9):
                     darker_overlay.set_alpha(165)
                     darker_overlay.fill((4, 12, 20))
                     bg_img.blit(darker_overlay, (0, 0))
+                    bg_img = _to_display_opaque(bg_img)
                     break
                 except Exception:
                     pass
         _ASSET_CACHE[key] = bg_img
     return _ASSET_CACHE[key]
-
-
-def trigger_victory(ser, display=None):
-    snd_vic = _get_cached_sound("sounds/victory.wav")
-    if snd_vic:
-        try:
-            snd_vic.play()
-        except Exception:
-            pass
-    if ser or display:
-        try:
-            for _ in range(6):
-                if display:
-                    display.set_light(True)
-                if ser:
-                    ser.write(b"TEST:ON\n")
-                    ser.flush()
-                time.sleep(0.25)
-
-                if display:
-                    display.set_light(False)
-                if ser:
-                    ser.write(b"TEST:OFF\n")
-                    ser.flush()
-                time.sleep(0.25)
-
-            if display:
-                display.set_light(True)
-            if ser:
-                ser.write(b"LAMP:PLAYER:2\n")
-                ser.write(b"LAMP:START:0\n")
-                ser.flush()
-        except Exception:
-            pass
 
 
 def check_task_fulfilled(task_id, seg, mult):
@@ -310,7 +361,7 @@ class ScreenSaver:
             if av["y"] <= 0 or av["y"] >= self.height - 100:
                 av["vy"] *= -1
             screen.blit(av["img"], (av["x"], av["y"]))
-        hint_surf = font.render("STANDBY – Beliebige Taste drücken zum Fortfahren", True, (120, 120, 120))
+        hint_surf = _render_text_cached(font, "STANDBY – Beliebige Taste drücken zum Fortfahren", (120, 120, 120))
         screen.blit(hint_surf, hint_surf.get_rect(center=(self.width // 2, self.height - 40)))
 
 
@@ -355,6 +406,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         _ASSET_CACHE[av_key] = frames
     avatar_frames = _ASSET_CACHE.get(av_key, [])
 
+    sound_click = _get_cached_sound("sounds/click.wav")
     sound_champ = _get_cached_sound("sounds/champ.wav")
     sound_single = _get_cached_sound("sounds/hit_single.wav")
     sound_double = _get_cached_sound("sounds/hit_double.wav")
@@ -362,7 +414,9 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     sound_switch = _get_cached_sound("sounds/switch_player.wav")
     sound_miss = _get_cached_sound("sounds/miss.wav")
     sound_bust = _get_cached_sound("sounds/bust.wav")
+    sound_victory = _get_cached_sound("sounds/victory.wav")
 
+    hint_font = _get_cached_font(int(sh * 0.017))
     tiny_font = _get_cached_font(int(sh * 0.018))
     small_font = _get_cached_font(int(sh * 0.022))
     sb_font_size = int(sh * 0.028) if total_players <= 4 else int(sh * 0.021)
@@ -372,6 +426,45 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     win_font = _get_cached_font(int(sh * 0.12) if sh <= 768 else int(sh * 0.15))
 
     HIGHLIGHT, WHITE, RED_COL, NEON_GREEN, NEON_CYAN = (255, 205, 45), (255, 255, 255), (255, 56, 76), (0, 255, 157), (0, 216, 255)
+
+    # Layout-Konstanten einmalig berechnen & Assets vorwärmen
+    top_w = int(sw * 0.90)
+    top_x = (sw - top_w) // 2
+    top_y = int(sh * 0.015)
+    top_h = int(sh * 0.18)
+
+    track_y = int(sh * 0.215)
+    track_h = int(sh * 0.30)
+    road_x = top_x + int(top_w * 0.06)
+    road_w = int(top_w * 0.88)
+    road_cy = track_y + int(track_h * 0.56)
+    road_h = int(track_h * 0.26)
+
+    cols = min(4, total_players)
+    rows = math.ceil(total_players / float(cols))
+    gap_c = 12
+    card_w = (top_w - (cols - 1) * gap_c) // cols if cols > 1 else top_w
+    grid_y = int(sh * 0.54)
+    card_h = int(sh * (0.35 if rows == 1 else 0.19))
+
+    sw_box, sh_box = int(sw * 0.56), int(sh * 0.28)
+    sx_box, sy_box = (sw - sw_box) // 2, (sh - sh_box) // 2
+
+    # Alle Rahmen & Spielerkarten beim Start vorwärmen (0 Cache-Misses im Rennen!)
+    _get_cyber_frame_surface(top_w, top_h, cut=16)
+    _get_cyber_frame_surface(top_w, track_h, cut=16)
+    _get_cyber_frame_surface(sw_box, sh_box, cut=18)
+    for i in range(total_players):
+        c_idx = i % cols
+        cx = top_x + c_idx * (card_w + gap_c)
+        cur_cw = (top_x + top_w - cx) if (c_idx == cols - 1) else card_w
+        p_col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else RACER_COLORS[i % len(RACER_COLORS)]
+        _get_cyber_player_card_surface(cur_cw, card_h, p_col, True, cut=12, div_ratio=0.26)
+        _get_cyber_player_card_surface(cur_cw, card_h, p_col, False, cut=12, div_ratio=0.26)
+
+    # Opaker Hintergrund-Composite-Buffer (verhindert per-Frame Alpha-Overdraw auf dem Pi 4B)
+    scene_surf = _to_display_opaque(pygame.Surface((sw, sh)))
+    scene_dirty = True
 
     def reset_match_state():
         return (
@@ -386,10 +479,50 @@ def run_game(screen, ser, display, players, game_name, option, mode):
      darts_thrown, active_player, round_num, round_points,
      switch_delay_timer, piezo_block_until, winner_idx) = reset_match_state()
 
+    undo_stack = []
+    redo_stack = []
+    pending_undo_cmd = None
+    pending_undo_at = 0
+    combo_guard_until = 0
+
     banner_text, banner_col, banner_until = "", HIGHLIGHT, 0
     slot_anim_start, slot_anim_until = 0, 0
     slot_result_sym = None
     slot_result_text = ""
+
+    win_blink_step = -1
+    win_blink_next_ms = 0
+
+    def _capture_turn_snapshot():
+        return (
+            km_scores[:],
+            stages_cleared[:],
+            [dict(t) if t is not None else None for t in cp_tasks],
+            turbo_active[:],
+            darts_thrown,
+            round_points
+        )
+
+    def _restore_turn_snapshot(snap):
+        nonlocal km_scores, stages_cleared, cp_tasks, turbo_active, darts_thrown, round_points
+        nonlocal switch_delay_timer, slot_anim_until, banner_until, scene_dirty
+        km_scores = snap[0][:]
+        stages_cleared = snap[1][:]
+        cp_tasks = [dict(t) if t is not None else None for t in snap[2]]
+        turbo_active = snap[3][:]
+        darts_thrown = snap[4]
+        round_points = snap[5]
+        switch_delay_timer = 0
+        slot_anim_until = 0
+        banner_until = 0
+        scene_dirty = True
+        if ser:
+            try:
+                ser.write(b"LAMP:PLAYER:2\n" if darts_thrown >= 3 else b"LAMP:PLAYER:1\n")
+                ser.flush()
+            except Exception:
+                pass
+        sync_hw_display()
 
     def set_banner(text, col, duration=2000):
         nonlocal banner_text, banner_col, banner_until
@@ -404,12 +537,26 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         except Exception:
             pass
 
-    def sync_hw_display():
+    def sync_hw_display(force_full=False, show_winner=False):
+        if not display:
+            return
         try:
+            if force_full:
+                if hasattr(display, 'clear_all'):
+                    display.clear_all()
+                for attr in ('last_buffer', 'prev_buffer', '_last_sent', 'sent_buffer'):
+                    if hasattr(display, attr):
+                        val = getattr(display, attr)
+                        if isinstance(val, list):
+                            setattr(display, attr, [[-1] * len(row) if isinstance(row, list) else -1 for row in val])
+                        elif isinstance(val, dict):
+                            val.clear()
+
             display.clear_buffer()
-            display.set_active_player(active_player - 1)
+            act_disp_idx = winner_idx if show_winner else (active_player - 1)
+            display.set_active_player(act_disp_idx)
             if hasattr(display, 'set_cricket_active_player'):
-                display.set_cricket_active_player(active_player - 1)
+                display.set_cricket_active_player(act_disp_idx)
             display.set_bullseye_icon(False)
 
             for i in range(8):
@@ -453,17 +600,146 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
             display.set_temp_score(round_points)
             display.set_turn(round_num)
-            display.set_dart_arrows(3 - darts_thrown)
+            display.set_dart_arrows(0 if show_winner else (3 - darts_thrown))
             display.update()
         except Exception:
             pass
+
+    def start_win_sequence():
+        nonlocal current_state, win_blink_step, win_blink_next_ms, scene_dirty
+        current_state = "WIN"
+        scene_dirty = True
+        if sound_victory:
+            try:
+                sound_victory.play()
+            except Exception:
+                pass
+        if ser or display:
+            win_blink_step = 0
+            win_blink_next_ms = pygame.time.get_ticks()
+        else:
+            sync_hw_display(force_full=True, show_winner=True)
+
+    def rebuild_static_scene(is_berry_turn_flag):
+        """Zeichnet Hintergrund, Kopfzeile, Neon-Highway, Spieler-Karten & Hinweise genau einmal bei Zustandsänderung."""
+        if bg_img:
+            scene_surf.blit(bg_img, (0, 0))
+        else:
+            scene_surf.fill((0, 0, 0))
+
+        # --- 1. TOP HEADER (90% BREITE) ---
+        draw_cyber_frame(scene_surf, top_x, top_y, top_w, top_h, cut=16)
+
+        head_str = f"CYBER RALLYE   •   {option.upper()}   •   RUNDE {round_num}"
+        head_surf = _render_text_cached(title_font, head_str, HIGHLIGHT, max_width=top_w - 56)
+        scene_surf.blit(head_surf, ((sw - head_surf.get_width()) // 2, top_y + int(sh * 0.012)))
+
+        line_y = top_y + int(sh * 0.050)
+        pygame.draw.line(scene_surf, NEON_GREEN, (top_x + 30, line_y), (top_x + top_w - 30, line_y), 2)
+        pygame.draw.circle(scene_surf, HIGHLIGHT, (sw // 2, line_y), 4)
+
+        act_idx = active_player - 1
+        act_col = BERRY_COLOR if is_berry_turn_flag else RACER_COLORS[act_idx % len(RACER_COLORS)]
+        p_title = "Bullseye-Berry" if is_berry_turn_flag else f"Spieler {active_player}"
+        name_surf = _render_text_cached(big_font, f"▶  {p_title}  ◀", act_col)
+        scene_surf.blit(name_surf, ((sw - name_surf.get_width()) // 2, top_y + int(sh * 0.060)))
+
+        if cp_tasks[act_idx] is not None:
+            sub_str = f"CHECKPOINT-AUFGABE: {cp_tasks[act_idx]['label']}   •   BULL = Cyber-Slot   •   Pfeile: {darts_thrown}/3"
+            sub_col = RED_COL
+        else:
+            turbo_txt = "  [TURBO 2x AKTIV!]" if turbo_active[act_idx] else ""
+            sub_str = f"Strecke frei! Punkte = km{turbo_txt}   •   BULL = Cyber-Slot   •   Pfeile: {darts_thrown}/3"
+            sub_col = NEON_CYAN
+        sub_surf = _render_text_cached(small_font, sub_str, sub_col, max_width=top_w - 40)
+        scene_surf.blit(sub_surf, ((sw - sub_surf.get_width()) // 2, top_y + int(sh * 0.128)))
+
+        # --- 2. NEON HIGHWAY STRECKENKARTE ---
+        draw_cyber_frame(scene_surf, top_x, track_y, top_w, track_h, cut=16)
+
+        pygame.draw.rect(scene_surf, (14, 28, 44), (road_x, road_cy - road_h // 2, road_w, road_h), border_radius=8)
+        pygame.draw.rect(scene_surf, NEON_CYAN, (road_x, road_cy - road_h // 2, road_w, road_h), 2, border_radius=8)
+
+        for dx in range(road_x + 15, road_x + road_w - 15, 32):
+            pygame.draw.line(scene_surf, (50, 120, 140), (dx, road_cy), (min(dx + 16, road_x + road_w - 10), road_cy), 2)
+
+        for cp_i in range(1, num_stages + 1):
+            cp_km = cp_i * stage_step
+            px = road_x + int(road_w * (cp_km / float(target_km)))
+            is_finish = (cp_i == num_stages)
+            cp_col = NEON_GREEN if is_finish else HIGHLIGHT
+            pygame.draw.line(scene_surf, cp_col, (px, road_cy - road_h // 2 - 14), (px, road_cy + road_h // 2 + 10), 3 if is_finish else 2)
+            lbl = "ZIEL" if is_finish else f"CP{cp_i}"
+            lbl_s = _render_text_cached(tiny_font, lbl, cp_col)
+            scene_surf.blit(lbl_s, (px - lbl_s.get_width() // 2, road_cy - road_h // 2 - 32))
+            km_s = _render_text_cached(tiny_font, f"{cp_km}km", (150, 175, 195))
+            scene_surf.blit(km_s, (px - km_s.get_width() // 2, road_cy + road_h // 2 + 14))
+
+        for i in range(total_players):
+            p_col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else RACER_COLORS[i % len(RACER_COLORS)]
+            prog = km_scores[i] / float(target_km)
+            mx = road_x + int(road_w * prog)
+            lane_off = ((i % 4) - 1.5) * int(road_h * 0.22)
+            my = int(road_cy + lane_off)
+            rad = 12 if i == act_idx else 9
+            if i == act_idx:
+                pygame.draw.circle(scene_surf, WHITE, (mx, my), rad + 3, 2)
+            pygame.draw.circle(scene_surf, p_col, (mx, my), rad)
+            tag = "B" if (is_berry_game and i == total_players - 1) else str(i + 1)
+            tag_s = _render_text_cached(tiny_font, tag, (0, 0, 0))
+            scene_surf.blit(tag_s, tag_s.get_rect(center=(mx, my)))
+
+        # --- 3. SPIELER-KARTEN UNTEN ---
+        for i in range(total_players):
+            r_idx, c_idx = i // cols, i % cols
+            cx = top_x + c_idx * (card_w + gap_c)
+            cur_cw = (top_x + top_w - cx) if (c_idx == cols - 1) else card_w
+            cy = grid_y + r_idx * (card_h + 12)
+            p_col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else RACER_COLORS[i % len(RACER_COLORS)]
+            is_act = (i == act_idx)
+
+            draw_cyber_player_card(scene_surf, cx, cy, cur_cw, card_h, p_col, is_act, cut=12, div_ratio=0.26)
+
+            lbl = "Bullseye-Berry" if (is_berry_game and i == total_players - 1) else f"Spieler {i + 1}"
+            n_s = _render_text_cached(scoreboard_font, lbl, p_col)
+            scene_surf.blit(n_s, (cx + (cur_cw - n_s.get_width()) // 2, cy + int(card_h * 0.04)))
+
+            km_s = _render_text_cached(big_font, f"{km_scores[i]} km", HIGHLIGHT if is_act else WHITE)
+            scene_surf.blit(km_s, (cx + (cur_cw - km_s.get_width()) // 2, cy + int(card_h * 0.34)))
+
+            if cp_tasks[i] is not None:
+                st_txt, st_col = f"STOP: {cp_tasks[i]['short']}", RED_COL
+            elif turbo_active[i]:
+                st_txt, st_col = "TURBO 2x AKTIV", NEON_CYAN
+            else:
+                st_txt, st_col = f"Etappe {min(num_stages, stages_cleared[i] + 1)}/{num_stages}", NEON_GREEN
+            st_s = _render_text_cached(tiny_font, st_txt, st_col)
+            scene_surf.blit(st_s, (cx + (cur_cw - st_s.get_width()) // 2, cy + int(card_h * 0.74)))
+
+        if darts_thrown >= 3 and not is_berry_turn_flag and current_state == "GAME":
+            block_hint = _render_text_cached(title_font, "Bitte Pfeile ziehen  ▶  IR-Sensor oder Spielerwechsel drücken!", RED_COL)
+            bh_w, bh_h = block_hint.get_width() + 36, block_hint.get_height() + 8
+            bh_x, bh_y = (sw - bh_w) // 2, int(sh * 0.905)
+            pygame.draw.rect(scene_surf, (42, 14, 22), (bh_x, bh_y, bh_w, bh_h), border_radius=8)
+            pygame.draw.rect(scene_surf, RED_COL, (bh_x, bh_y, bh_w, bh_h), 2, border_radius=8)
+            scene_surf.blit(block_hint, (bh_x + 18, bh_y + 4))
+
+        if current_state == "GAME" and not is_berry_turn_flag:
+            u_cnt, r_cnt = len(undo_stack), len(redo_stack)
+            u_txt = f"Wurfkorrektur:   ROT = Zurück ({u_cnt}/3)   |   GRAU = Vor ({r_cnt})"
+            u_col = HIGHLIGHT if (u_cnt > 0 or r_cnt > 0) else (115, 135, 150)
+            u_surf = _render_text_cached(hint_font, u_txt, u_col)
+            scene_surf.blit(u_surf, ((sw - u_surf.get_width()) // 2, int(sh * 0.968)))
 
     sync_hw_display()
 
     running, clock, current_state = True, pygame.time.Clock(), "GAME"
     bot_timer, combo_press_start = 0, 0
+    was_animating = False
+    last_flip_ms = 0
 
     while running:
+        clock.tick(60)
         now = pygame.time.get_ticks()
         raw_data = ser.readline().decode('utf-8', 'ignore').strip() if ser and ser.in_waiting > 0 else None
         is_berrys_turn = (is_berry_game and active_player == total_players)
@@ -471,6 +747,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         for event in pygame.event.get():
             if event.type in [pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN]:
                 if screensaver.reset_timer():
+                    scene_dirty = True
                     raw_data = None
                     continue
             if event.type == pygame.KEYDOWN:
@@ -480,30 +757,67 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                     raw_data = "BTN:START"
                 elif event.key == pygame.K_i:
                     raw_data = "IR:DETECT"
+                elif event.key == pygame.K_r:
+                    raw_data = "BTN:RED"
+                elif event.key == pygame.K_b:
+                    raw_data = "BTN:BLUE"
+                elif event.key == pygame.K_g:
+                    raw_data = "BTN:GREY"
                 elif event.key == pygame.K_ESCAPE:
                     running = False
 
         if raw_data and screensaver.reset_timer():
+            scene_dirty = True
             raw_data = None
             continue
 
         keys = pygame.key.get_pressed()
         if raw_data == "BTN:COMBO":
+            pending_undo_cmd = None
             current_state = "ABORT_MENU"
+            scene_dirty = True
             raw_data = None
         elif keys[pygame.K_r] and keys[pygame.K_b] and keys[pygame.K_g]:
+            pending_undo_cmd = None
+            combo_guard_until = now + 300
             if combo_press_start == 0:
                 combo_press_start = now
             elif now - combo_press_start >= 3000:
                 current_state = "ABORT_MENU"
+                scene_dirty = True
                 combo_press_start = 0
                 raw_data = None
         else:
             combo_press_start = 0
 
+        # Nicht-blockierende Sieges-Blink-Sequenz (12 Schritte = 6x AN/AUS à 250 ms)
+        if current_state == "WIN" and win_blink_step >= 0 and now >= win_blink_next_ms:
+            try:
+                if win_blink_step < 12:
+                    turn_on = (win_blink_step % 2 == 0)
+                    if display:
+                        display.set_light(turn_on)
+                    if ser:
+                        ser.write(b"TEST:ON\n" if turn_on else b"TEST:OFF\n")
+                        ser.flush()
+                    win_blink_step += 1
+                    win_blink_next_ms = now + 250
+                else:
+                    if display:
+                        display.set_light(True)
+                    if ser:
+                        ser.write(b"LAMP:PLAYER:2\n")
+                        ser.write(b"LAMP:START:2\n")
+                        ser.flush()
+                    win_blink_step = -1
+                    sync_hw_display(force_full=True, show_winner=True)
+            except Exception:
+                win_blink_step = -1
+
         if current_state == "ABORT_MENU":
             if raw_data == "BTN:START":
                 current_state = "GAME"
+                scene_dirty = True
                 raw_data = None
             elif raw_data == "BTN:PLAYER":
                 if sound_switch:
@@ -512,7 +826,39 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 return "menu"
 
         elif current_state == "GAME":
+            # 3er-Kombi-Schutz für Wurfkorrektur (ROT = Undo, GRAU = Redo; BLAU bricht laufende Erkennung sofort ab)
+            if raw_data == "BTN:BLUE":
+                pending_undo_cmd = None
+                combo_guard_until = now + 300
+                raw_data = None
+            elif raw_data in ("BTN:RED", "BTN:GREY") and not is_berrys_turn:
+                if now < combo_guard_until:
+                    pending_undo_cmd = None
+                elif pending_undo_cmd is not None and pending_undo_cmd != raw_data:
+                    pending_undo_cmd = None
+                    combo_guard_until = now + 300
+                else:
+                    pending_undo_cmd = raw_data
+                    pending_undo_at = now + 140
+                raw_data = None
+
+            if pending_undo_cmd is not None and now >= pending_undo_at:
+                cmd_exec = pending_undo_cmd
+                pending_undo_cmd = None
+                if not (keys[pygame.K_b] or (keys[pygame.K_r] and keys[pygame.K_g])):
+                    if cmd_exec == "BTN:RED" and undo_stack:
+                        redo_stack.append(_capture_turn_snapshot())
+                        _restore_turn_snapshot(undo_stack.pop())
+                        if sound_click:
+                            sound_click.play()
+                    elif cmd_exec == "BTN:GREY" and redo_stack:
+                        undo_stack.append(_capture_turn_snapshot())
+                        _restore_turn_snapshot(redo_stack.pop())
+                        if sound_click:
+                            sound_click.play()
+
             if raw_data == "BTN:PLAYER":
+                pending_undo_cmd = None
                 switch_delay_timer = now
                 raw_data = None
             elif raw_data == "IR:DETECT":
@@ -532,10 +878,14 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 if turbo_active[prev_idx] and darts_thrown > 0:
                     turbo_active[prev_idx] = False
                 switch_delay_timer, darts_thrown, round_points = 0, 0, 0
+                undo_stack.clear()
+                redo_stack.clear()
+                pending_undo_cmd = None
                 piezo_block_until = now + 1500
                 if active_player == total_players:
                     round_num += 1
                 active_player = (active_player % total_players) + 1
+                scene_dirty = True
                 if sound_switch:
                     sound_switch.play()
                 if ser:
@@ -558,6 +908,11 @@ def run_game(screen, ser, display, players, game_name, option, mode):
             if raw_data == "MISS:1" and now < piezo_block_until:
                 raw_data = None
             elif raw_data and (raw_data.startswith("HIT:") or raw_data == "MISS:1") and darts_thrown < 3:
+                if not is_berrys_turn:
+                    undo_stack.append(_capture_turn_snapshot())
+                    redo_stack.clear()
+                    pending_undo_cmd = None
+
                 hit_segment = raw_data.split(":")[1] if raw_data.startswith("HIT:") else "MISS"
                 p_idx = active_player - 1
 
@@ -654,20 +1009,36 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
                     if km_scores[p_idx] >= target_km:
                         winner_idx = p_idx
-                        current_state = "WIN"
-                        trigger_victory(ser, display)
-                        display.clear_all()
+                        undo_stack.clear()
+                        redo_stack.clear()
+                        start_win_sequence()
 
                 darts_thrown += 1
-                if darts_thrown == 3 and current_state == "GAME" and ser:
+                scene_dirty = True
+                if current_state == "GAME":
+                    if darts_thrown == 3 and ser:
+                        try:
+                            ser.write(b"LAMP:PLAYER:2\n")
+                            ser.flush()
+                        except Exception:
+                            pass
+                    sync_hw_display()
+
+        elif current_state == "WIN" and raw_data in ["BTN:PLAYER", "BTN:START"]:
+            if win_blink_step >= 0:
+                win_blink_step = -1
+                if ser:
                     try:
-                        ser.write(b"LAMP:PLAYER:2\n")
+                        ser.write(b"TEST:OFF\n")
                         ser.flush()
                     except Exception:
                         pass
-                sync_hw_display()
+                if display:
+                    try:
+                        display.set_light(True)
+                    except Exception:
+                        pass
 
-        elif current_state == "WIN" and raw_data in ["BTN:PLAYER", "BTN:START"]:
             if raw_data == "BTN:PLAYER":
                 if sound_switch:
                     sound_switch.play()
@@ -679,7 +1050,14 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 (km_scores, stages_cleared, cp_tasks, turbo_active,
                  darts_thrown, active_player, round_num, round_points,
                  switch_delay_timer, piezo_block_until, winner_idx) = reset_match_state()
+                undo_stack.clear()
+                redo_stack.clear()
+                pending_undo_cmd = None
+                banner_text = ""
+                banner_until = 0
+                slot_anim_until = 0
                 current_state = "GAME"
+                scene_dirty = True
                 if ser:
                     try:
                         ser.write(b"LAMP:PLAYER:1\n")
@@ -687,138 +1065,34 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                         ser.flush()
                     except Exception:
                         pass
-                display.clear_all()
-                sync_hw_display()
+                sync_hw_display(force_full=True)
                 raw_data = None
 
         if screensaver.check():
             screensaver.update_and_draw(screen, title_font)
             pygame.display.flip()
-            clock.tick(30)
+            was_animating = True
+            last_flip_ms = now
             continue
 
-        if bg_img:
-            screen.blit(bg_img, (0, 0))
-        else:
-            screen.fill((0, 0, 0))
+        if scene_dirty:
+            rebuild_static_scene(is_berrys_turn)
 
-        # --- 1. TOP HEADER (90% BREITE) ---
-        top_w = int(sw * 0.90)
-        top_x = (sw - top_w) // 2
-        top_y = int(sh * 0.015)
-        top_h = int(sh * 0.18)
-        draw_cyber_frame(screen, top_x, top_y, top_w, top_h, cut=16)
+        slot_active = (now < slot_anim_until and slot_result_sym is not None)
+        banner_active = (now < banner_until and bool(banner_text) and not slot_active)
+        avatar_active = (is_berrys_turn and bool(avatar_frames))
+        animating = slot_active or banner_active or avatar_active
 
-        head_str = f"CYBER RALLYE   •   {option.upper()}   •   RUNDE {round_num}"
-        head_surf = title_font.render(head_str, True, HIGHLIGHT)
-        screen.blit(head_surf, ((sw - head_surf.get_width()) // 2, top_y + int(sh * 0.012)))
+        if not scene_dirty and not animating and not was_animating and (now - last_flip_ms < 500):
+            continue
 
-        line_y = top_y + int(sh * 0.050)
-        pygame.draw.line(screen, NEON_GREEN, (top_x + 30, line_y), (top_x + top_w - 30, line_y), 2)
-        pygame.draw.circle(screen, HIGHLIGHT, (sw // 2, line_y), 4)
-
-        act_idx = active_player - 1
-        act_col = BERRY_COLOR if is_berrys_turn else RACER_COLORS[act_idx % len(RACER_COLORS)]
-        p_title = "Bullseye-Berry" if is_berrys_turn else f"Spieler {active_player}"
-        name_surf = big_font.render(f"▶  {p_title}  ◀", True, act_col)
-        screen.blit(name_surf, ((sw - name_surf.get_width()) // 2, top_y + int(sh * 0.060)))
-
-        if cp_tasks[act_idx] is not None:
-            sub_str = f"CHECKPOINT-AUFGABE: {cp_tasks[act_idx]['label']}   •   BULL = Cyber-Slot   •   Pfeile: {darts_thrown}/3"
-            sub_col = RED_COL
-        else:
-            turbo_txt = "  [TURBO 2x AKTIV!]" if turbo_active[act_idx] else ""
-            sub_str = f"Strecke frei! Punkte = km{turbo_txt}   •   BULL = Cyber-Slot   •   Pfeile: {darts_thrown}/3"
-            sub_col = NEON_CYAN
-        sub_surf = small_font.render(sub_str, True, sub_col)
-        screen.blit(sub_surf, ((sw - sub_surf.get_width()) // 2, top_y + int(sh * 0.128)))
-
-        # --- 2. NEON HIGHWAY STRECKENKARTE ---
-        track_y = int(sh * 0.215)
-        track_h = int(sh * 0.30)
-        draw_cyber_frame(screen, top_x, track_y, top_w, track_h, cut=16)
-
-        road_x = top_x + int(top_w * 0.06)
-        road_w = int(top_w * 0.88)
-        road_cy = track_y + int(track_h * 0.56)
-        road_h = int(track_h * 0.26)
-
-        pygame.draw.rect(screen, (14, 28, 44), (road_x, road_cy - road_h // 2, road_w, road_h), border_radius=8)
-        pygame.draw.rect(screen, NEON_CYAN, (road_x, road_cy - road_h // 2, road_w, road_h), 2, border_radius=8)
-
-        # Gestrichelte Mittellinie
-        for dx in range(road_x + 15, road_x + road_w - 15, 32):
-            pygame.draw.line(screen, (50, 120, 140), (dx, road_cy), (min(dx + 16, road_x + road_w - 10), road_cy), 2)
-
-        # Checkpoints & Ziel auf der Strecke
-        for cp_i in range(1, num_stages + 1):
-            cp_km = cp_i * stage_step
-            px = road_x + int(road_w * (cp_km / float(target_km)))
-            is_finish = (cp_i == num_stages)
-            cp_col = NEON_GREEN if is_finish else HIGHLIGHT
-            pygame.draw.line(screen, cp_col, (px, road_cy - road_h // 2 - 14), (px, road_cy + road_h // 2 + 10), 3 if is_finish else 2)
-            lbl = "ZIEL" if is_finish else f"CP{cp_i}"
-            lbl_s = tiny_font.render(lbl, True, cp_col)
-            screen.blit(lbl_s, (px - lbl_s.get_width() // 2, road_cy - road_h // 2 - 32))
-            km_s = tiny_font.render(f"{cp_km}km", True, (150, 175, 195))
-            screen.blit(km_s, (px - km_s.get_width() // 2, road_cy + road_h // 2 + 14))
-
-        # Spieler-Marker auf dem Highway
-        for i in range(total_players):
-            p_col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else RACER_COLORS[i % len(RACER_COLORS)]
-            prog = km_scores[i] / float(target_km)
-            mx = road_x + int(road_w * prog)
-            lane_off = ((i % 4) - 1.5) * int(road_h * 0.22)
-            my = int(road_cy + lane_off)
-            rad = 12 if i == act_idx else 9
-            if i == act_idx:
-                pygame.draw.circle(screen, WHITE, (mx, my), rad + 3, 2)
-            pygame.draw.circle(screen, p_col, (mx, my), rad)
-            tag = "B" if (is_berry_game and i == total_players - 1) else str(i + 1)
-            tag_s = tiny_font.render(tag, True, (0, 0, 0))
-            screen.blit(tag_s, tag_s.get_rect(center=(mx, my)))
-
-        # --- 3. SPIELER-KARTEN UNTEN ---
-        cols = min(4, total_players)
-        rows = math.ceil(total_players / float(cols))
-        gap_c = 12
-        card_w = (top_w - (cols - 1) * gap_c) // cols if cols > 1 else top_w
-        grid_y = int(sh * 0.54)
-        card_h = int(sh * (0.35 if rows == 1 else 0.19))
-
-        for i in range(total_players):
-            r_idx, c_idx = i // cols, i % cols
-            cx = top_x + c_idx * (card_w + gap_c)
-            cur_cw = (top_x + top_w - cx) if (c_idx == cols - 1) else card_w
-            cy = grid_y + r_idx * (card_h + 12)
-            p_col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else RACER_COLORS[i % len(RACER_COLORS)]
-            is_act = (i == act_idx)
-
-            draw_cyber_player_card(screen, cx, cy, cur_cw, card_h, p_col, is_act, cut=12, div_ratio=0.26)
-
-            lbl = "Bullseye-Berry" if (is_berry_game and i == total_players - 1) else f"Spieler {i + 1}"
-            n_s = scoreboard_font.render(lbl, True, p_col)
-            screen.blit(n_s, (cx + (cur_cw - n_s.get_width()) // 2, cy + int(card_h * 0.04)))
-
-            km_s = big_font.render(f"{km_scores[i]} km", True, HIGHLIGHT if is_act else WHITE)
-            screen.blit(km_s, (cx + (cur_cw - km_s.get_width()) // 2, cy + int(card_h * 0.34)))
-
-            if cp_tasks[i] is not None:
-                st_txt, st_col = f"STOP: {cp_tasks[i]['short']}", RED_COL
-            elif turbo_active[i]:
-                st_txt, st_col = "TURBO 2x AKTIV", NEON_CYAN
-            else:
-                st_txt, st_col = f"Etappe {min(num_stages, stages_cleared[i] + 1)}/{num_stages}", NEON_GREEN
-            st_s = tiny_font.render(st_txt, True, st_col)
-            screen.blit(st_s, (cx + (cur_cw - st_s.get_width()) // 2, cy + int(card_h * 0.74)))
+        screen.blit(scene_surf, (0, 0))
 
         # --- 4. CYBER-SLOT ANIMATION BEI BULLSEYE ---
-        if now < slot_anim_until and slot_result_sym:
-            sw_box, sh_box = int(sw * 0.56), int(sh * 0.28)
-            sx_box, sy_box = (sw - sw_box) // 2, (sh - sh_box) // 2
+        if slot_active:
             draw_cyber_frame(screen, sx_box, sy_box, sw_box, sh_box, cut=18)
 
-            sl_head = title_font.render("CYBER-SLOT  •  BOXENSTOPP", True, HIGHLIGHT)
+            sl_head = _render_text_cached(title_font, "CYBER-SLOT  •  BOXENSTOPP", HIGHLIGHT)
             screen.blit(sl_head, ((sw - sl_head.get_width()) // 2, sy_box + 14))
 
             elapsed = now - slot_anim_start
@@ -831,74 +1105,58 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 sym = slot_result_sym if locked else SLOT_SYMBOLS[(now // 60 + r_i) % len(SLOT_SYMBOLS)]
                 pygame.draw.rect(screen, (12, 26, 40), (rx, reel_y, reel_w, reel_h), border_radius=8)
                 pygame.draw.rect(screen, sym["color"], (rx, reel_y, reel_w, reel_h), 3, border_radius=8)
-                r_s = small_font.render(sym["label"], True, sym["color"])
+                r_s = _render_text_cached(small_font, sym["label"], sym["color"])
                 screen.blit(r_s, r_s.get_rect(center=(rx + reel_w // 2, reel_y + reel_h // 2)))
 
             if elapsed > 1100:
-                res_s = title_font.render(slot_result_text, True, slot_result_sym["color"])
+                res_s = _render_text_cached(title_font, slot_result_text, slot_result_sym["color"])
                 screen.blit(res_s, ((sw - res_s.get_width()) // 2, sy_box + sh_box - int(sh_box * 0.22)))
 
-        # --- 5. HINWEISE, BANNER & AVATAR ---
-        if darts_thrown >= 3 and not is_berrys_turn and current_state == "GAME":
-            block_hint = title_font.render("Bitte Pfeile ziehen  ▶  IR-Sensor oder Spielerwechsel drücken!", True, RED_COL)
-            bh_w, bh_h = block_hint.get_width() + 36, block_hint.get_height() + 10
-            bh_x, bh_y = (sw - bh_w) // 2, int(sh * 0.92)
-            pygame.draw.rect(screen, (42, 14, 22), (bh_x, bh_y, bh_w, bh_h), border_radius=8)
-            pygame.draw.rect(screen, RED_COL, (bh_x, bh_y, bh_w, bh_h), 2, border_radius=8)
-            screen.blit(block_hint, (bh_x + 18, bh_y + 5))
+        if banner_active:
+            b_box = _get_cached_banner(big_font, banner_text, banner_col)
+            screen.blit(b_box, ((sw - b_box.get_width()) // 2, int(sh * 0.84) - 8))
 
-        if now < banner_until and banner_text and now >= slot_anim_until:
-            b_surf = big_font.render(banner_text, True, banner_col)
-            bx, by = (sw - b_surf.get_width()) // 2, int(sh * 0.85)
-            pygame.draw.rect(screen, (0, 0, 0), (bx - 20, by - 8, b_surf.get_width() + 40, b_surf.get_height() + 16), border_radius=12)
-            pygame.draw.rect(screen, banner_col, (bx - 20, by - 8, b_surf.get_width() + 40, b_surf.get_height() + 16), 3, border_radius=12)
-            screen.blit(b_surf, (bx, by))
-
-        if is_berrys_turn and avatar_frames:
+        if avatar_active:
             idx_anim = max(0, min(len(avatar_frames) - 1, int((math.sin(now * 0.005) + 1.0) * 2.49)))
             screen.blit(avatar_frames[idx_anim], (int(sw * 0.78), int(sh * 0.24)))
 
         # --- 6. ABORT & WIN OVERLAYS ---
         if current_state == "ABORT_MENU":
-            overlay = pygame.Surface((sw, sh))
-            overlay.set_alpha(210)
-            overlay.fill((4, 10, 18))
-            screen.blit(overlay, (0, 0))
+            screen.blit(_get_cached_overlay(sw, sh, 210), (0, 0))
             pop_w, pop_h = int(sw * 0.66), int(sh * 0.46)
             pop_x, pop_y = (sw - pop_w) // 2, (sh - pop_h) // 2
             draw_cyber_frame(screen, pop_x, pop_y, pop_w, pop_h, cut=22)
 
-            txt_head = big_font.render("SPIEL ABBRECHEN?", True, HIGHLIGHT)
+            txt_head = _render_text_cached(big_font, "SPIEL ABBRECHEN?", HIGHLIGHT)
             screen.blit(txt_head, ((sw - txt_head.get_width()) // 2, pop_y + int(pop_h * 0.14)))
             pygame.draw.line(screen, NEON_GREEN, (pop_x + 40, pop_y + int(pop_h * 0.32)), (pop_x + pop_w - 40, pop_y + int(pop_h * 0.32)), 2)
 
-            txt_start = title_font.render("▶  START = Weiterspielen  ◀", True, NEON_GREEN)
+            txt_start = _render_text_cached(title_font, "▶  START = Weiterspielen  ◀", NEON_GREEN)
             screen.blit(txt_start, ((sw - txt_start.get_width()) // 2, pop_y + int(pop_h * 0.48)))
-            txt_end = title_font.render("▶  SPIELERWECHSEL = Beenden  ◀", True, RED_COL)
+            txt_end = _render_text_cached(title_font, "▶  SPIELERWECHSEL = Beenden  ◀", RED_COL)
             screen.blit(txt_end, ((sw - txt_end.get_width()) // 2, pop_y + int(pop_h * 0.68)))
 
         if current_state == "WIN":
-            overlay = pygame.Surface((sw, sh))
-            overlay.set_alpha(215)
-            overlay.fill((4, 10, 18))
-            screen.blit(overlay, (0, 0))
+            screen.blit(_get_cached_overlay(sw, sh, 215), (0, 0))
             pop_w, pop_h = int(sw * 0.78), int(sh * 0.66)
             pop_x, pop_y = (sw - pop_w) // 2, (sh - pop_h) // 2
             draw_cyber_frame(screen, pop_x, pop_y, pop_w, pop_h, cut=24)
 
-            txt_head = win_font.render("ZIEL ERREICHT!", True, NEON_GREEN)
+            txt_head = _render_text_cached(win_font, "ZIEL ERREICHT!", NEON_GREEN)
             screen.blit(txt_head, ((sw - txt_head.get_width()) // 2, pop_y + int(pop_h * 0.08)))
 
             win_col = BERRY_COLOR if (is_berry_game and winner_idx == total_players - 1) else RACER_COLORS[winner_idx % len(RACER_COLORS)]
             winner_name = "Bullseye-Berry" if (is_berry_game and winner_idx == total_players - 1) else f"Spieler {winner_idx + 1}"
-            txt_winner = big_font.render(f"{winner_name} gewinnt die Rallye!", True, win_col)
+            txt_winner = _render_text_cached(big_font, f"{winner_name} gewinnt die Rallye!", win_col)
             screen.blit(txt_winner, ((sw - txt_winner.get_width()) // 2, pop_y + int(pop_h * 0.42)))
             pygame.draw.line(screen, NEON_GREEN, (pop_x + 50, pop_y + int(pop_h * 0.56)), (pop_x + pop_w - 50, pop_y + int(pop_h * 0.56)), 2)
 
-            txt_start = title_font.render("▶  START = Spiel neu starten  ◀", True, NEON_GREEN)
+            txt_start = _render_text_cached(title_font, "▶  START = Spiel neu starten  ◀", NEON_GREEN)
             screen.blit(txt_start, ((sw - txt_start.get_width()) // 2, pop_y + int(pop_h * 0.66)))
-            txt_end = title_font.render("▶  SPIELERWECHSEL = Hauptmenü  ◀", True, RED_COL)
+            txt_end = _render_text_cached(title_font, "▶  SPIELERWECHSEL = Hauptmenü  ◀", RED_COL)
             screen.blit(txt_end, ((sw - txt_end.get_width()) // 2, pop_y + int(pop_h * 0.80)))
 
         pygame.display.flip()
-        clock.tick(30)
+        scene_dirty = False
+        was_animating = animating
+        last_flip_ms = now

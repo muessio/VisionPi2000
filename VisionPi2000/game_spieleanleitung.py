@@ -1,5 +1,5 @@
 # Datei: game_spieleanleitung.py
-# Version: 1.2.8
+# Version: 1.2.9
 # Spieleanleitung im VisionPi2000 Cyber-Circuit-Design (Detaillierte Profi-Edition, 4:3 & 16:9)
 
 import pygame
@@ -7,7 +7,7 @@ import os
 import random
 import json
 
-VERSION = "1.2.8"
+VERSION = "1.2.9"
 GAMES = ["Spieleanleitung"]
 OPTIONS = [
     "301 / 501 / 701 (X01)", 
@@ -113,6 +113,7 @@ EXPLANATIONS = {
         "STEUERUNG AM AUTOMATEN, SONDERFUNKTIONEN & SPIELMODI:",
         "• Menü-Auswahl: Taste ROT = Spiel wählen  |  Taste BLAU = Spiel-Option  |  Taste GRAU = Modus wählen",
         "  Taste SPIELERWECHSEL = Spieleranzahl (1–8)  |  Taste START = Ausgewähltes Spiel starten.",
+        "• Wurfkorrektur im Spiel: Taste ROT = letzten Wurf zurücknehmen (max. 3 Pfeile)  |  Taste GRAU = wieder vor.",
         "• Spielerwechsel im Spiel: Nach 3 geworfenen Pfeilen blinkt die Spielerwechsel-Taste. Ziehe die Pfeile",
         "  aus der Scheibe: Der Infrarot-Sensor (IR) erkennt dich und schaltet nach kurzer Verzögerung automatisch",
         "  auf den nächsten Spieler weiter. Alternativ schaltet die Taste SPIELERWECHSEL jederzeit sofort weiter.",

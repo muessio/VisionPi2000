@@ -1,5 +1,5 @@
 # Datei: game_shanghai.py
-# Version: 1.1.6
+# Version: 1.1.7
 # VisionPi2000 - Shanghai - Cyber-Circuit-Design, Berry-Rahmenfarben & Fast-Load Cache
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.6"
+VERSION = "1.1.7"
 GAMES = ["Shanghai"]
 OPTIONS = ["Standard"]
 
@@ -278,6 +278,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     avatar_frames = _get_avatar_frames(avatar_path, sh)
     champ_img = _get_champ_img(sh)
 
+    sound_click = _get_sound("sounds/click.wav")
     sound_champ = _get_sound("sounds/champ.wav")
     sound_single = _get_sound("sounds/hit_single.wav")
     sound_double = _get_sound("sounds/hit_double.wav")
@@ -285,6 +286,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     sound_switch = _get_sound("sounds/switch_player.wav")
     sound_miss = _get_sound("sounds/miss.wav")
 
+    hint_font = _get_font(int(sh * 0.017))
     title_font = _get_font(int(sh * 0.030))
     big_font = _get_font(int(sh * 0.044))
     
@@ -302,6 +304,33 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     darts_thrown, active_player, round_points, switch_delay_timer = 0, 1, 0, 0
     piezo_block_until = 0
     current_round = 1
+    undo_stack = []
+    redo_stack = []
+    pending_undo_cmd = None
+    pending_undo_at = 0
+    combo_guard_until = 0
+
+    def _capture_turn_snapshot():
+        return (
+            scores[:],
+            darts_thrown,
+            round_points
+        )
+
+    def _restore_turn_snapshot(snap):
+        nonlocal scores, darts_thrown, round_points, switch_delay_timer, champ_display_until
+        scores = snap[0][:]
+        darts_thrown = snap[1]
+        round_points = snap[2]
+        switch_delay_timer = 0
+        champ_display_until = 0
+        if ser:
+            try:
+                ser.write(b"LAMP:PLAYER:2\n" if darts_thrown >= 3 else b"LAMP:PLAYER:1\n")
+                ser.flush()
+            except Exception:
+                pass
+        sync_hw_display()
 
     if ser:
         try: ser.write(b"LAMP:PLAYER:1\n"); ser.write(b"LAMP:START:0\n"); ser.flush()
@@ -330,15 +359,21 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 if event.key == pygame.K_p: raw_data = "BTN:PLAYER"
                 elif event.key == pygame.K_SPACE: raw_data = "BTN:START"
                 elif event.key == pygame.K_i: raw_data = "IR:DETECT"
+                elif event.key == pygame.K_r: raw_data = "BTN:RED"
+                elif event.key == pygame.K_b: raw_data = "BTN:BLUE"
+                elif event.key == pygame.K_g: raw_data = "BTN:GREY"
                 elif event.key == pygame.K_ESCAPE: running = False
 
         if raw_data and screensaver.reset_timer(): raw_data = None; continue
 
         keys = pygame.key.get_pressed()
         if raw_data == "BTN:COMBO": 
+            pending_undo_cmd = None
             current_state = "ABORT_MENU"
             raw_data = None
         elif keys[pygame.K_r] and keys[pygame.K_b] and keys[pygame.K_g]:
+            pending_undo_cmd = None
+            combo_guard_until = pygame.time.get_ticks() + 300
             if combo_press_start == 0: 
                 combo_press_start = pygame.time.get_ticks()
             elif pygame.time.get_ticks() - combo_press_start >= 3000: 
@@ -358,8 +393,38 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 return "menu"
 
         elif current_state == "GAME":
+            now_ms = pygame.time.get_ticks()
+            if raw_data == "BTN:BLUE":
+                pending_undo_cmd = None
+                combo_guard_until = now_ms + 300
+                raw_data = None
+            elif raw_data in ("BTN:RED", "BTN:GREY") and not is_berrys_turn:
+                if now_ms < combo_guard_until:
+                    pending_undo_cmd = None
+                elif pending_undo_cmd is not None and pending_undo_cmd != raw_data:
+                    pending_undo_cmd = None
+                    combo_guard_until = now_ms + 300
+                else:
+                    pending_undo_cmd = raw_data
+                    pending_undo_at = now_ms + 140
+                raw_data = None
+
+            if pending_undo_cmd is not None and now_ms >= pending_undo_at:
+                cmd_exec = pending_undo_cmd
+                pending_undo_cmd = None
+                if not (keys[pygame.K_b] or (keys[pygame.K_r] and keys[pygame.K_g])):
+                    if cmd_exec == "BTN:RED" and undo_stack:
+                        redo_stack.append(_capture_turn_snapshot())
+                        _restore_turn_snapshot(undo_stack.pop())
+                        if sound_click: sound_click.play()
+                    elif cmd_exec == "BTN:GREY" and redo_stack:
+                        undo_stack.append(_capture_turn_snapshot())
+                        _restore_turn_snapshot(redo_stack.pop())
+                        if sound_click: sound_click.play()
+
             if raw_data == "BTN:PLAYER":
-                switch_delay_timer = pygame.time.get_ticks(); raw_data = None
+                pending_undo_cmd = None
+                switch_delay_timer = now_ms; raw_data = None
             elif raw_data == "IR:DETECT":
                 if darts_thrown >= 3 and not is_berrys_turn: switch_delay_timer = pygame.time.get_ticks() + 2000
                 raw_data = None
@@ -370,6 +435,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
             if switch_delay_timer > 0 and pygame.time.get_ticks() >= switch_delay_timer:
                 switch_delay_timer, darts_thrown, round_points = 0, 0, 0
+                undo_stack.clear(); redo_stack.clear(); pending_undo_cmd = None
                 piezo_block_until = pygame.time.get_ticks() + 1500
                 active_player = (active_player % total_players) + 1
                 if active_player == 1: current_round += 1
@@ -396,6 +462,10 @@ def run_game(screen, ser, display, players, game_name, option, mode):
             if current_state == "GAME" and raw_data == "MISS:1" and pygame.time.get_ticks() < piezo_block_until:
                 raw_data = None
             elif current_state == "GAME" and (raw_data.startswith("HIT:") or raw_data == "MISS:1") and darts_thrown < 3:
+                if not is_berrys_turn:
+                    undo_stack.append(_capture_turn_snapshot())
+                    redo_stack.clear()
+                    pending_undo_cmd = None
                 hit_segment = raw_data.split(":")[1] if raw_data.startswith("HIT:") else "MISS"
                 p_idx = active_player - 1
                 
@@ -436,6 +506,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                     darts_thrown, active_player, round_points, switch_delay_timer = 0, 1, 0, 0
                     piezo_block_until = 0
                     current_round = 1
+                    undo_stack.clear(); redo_stack.clear(); pending_undo_cmd = None
                     current_state = "GAME"
                     if ser:
                         try: ser.write(b"LAMP:PLAYER:1\n"); ser.write(b"LAMP:START:0\n"); ser.flush()
@@ -521,6 +592,13 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
                 sc_surf = big_font.render(str(scores[i]), True, HIGHLIGHT if is_act else WHITE)
                 screen.blit(sc_surf, (px + (p_box_w - sc_surf.get_width()) // 2, sb_y + int(box_h * 0.44)))
+
+            if current_state == "GAME" and not is_berrys_turn:
+                u_cnt, r_cnt = len(undo_stack), len(redo_stack)
+                u_txt = f"Wurfkorrektur:   ROT = Zurück ({u_cnt}/3)   |   GRAU = Vor ({r_cnt})"
+                u_col = HIGHLIGHT if (u_cnt > 0 or r_cnt > 0) else (115, 135, 150)
+                u_surf = hint_font.render(u_txt, True, u_col)
+                screen.blit(u_surf, ((sw - u_surf.get_width()) // 2, int(sh * 0.968)))
 
             if is_berrys_turn and avatar_frames:
                 idx_anim = int((math.sin(pygame.time.get_ticks() * 0.005) + 1.0) * 2.49)

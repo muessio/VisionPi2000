@@ -1,6 +1,6 @@
 # Datei: visionpi.py
-# Version: 1.2.5-main
-# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & Stuck-Dart-Proxy
+# Version: 1.2.6-main
+# VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
 import serial
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.5-main"
+VERSION = "1.2.6-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -914,12 +914,68 @@ def init_serial():
             continue
     return None
 
-class StuckSerialProxy:
-    """Fängt STUCK:- & (optional) IR:DETECT-Meldungen zentral ab und speist virtuelle Web-Remote-Tasten ein."""
+class ArduinoSerialProxy:
+    """Zentrale serielle Schnittstelle zwischen Arduino Mega und allen Spielmodulen.
+    Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Firmware-Versionsabfrage (VER?) & Web-Remote-Tasten.
+    """
     def __init__(self, ser, display, ir_enabled=True):
         self._ser = ser
         self._display = display
         self.ir_enabled = bool(ir_enabled)
+        self.firmware_version = ""
+        self.port_name = getattr(ser, "port", "") if ser is not None else ""
+
+    def _sync_arduino_info(self):
+        try:
+            pygame._vp2000_arduino_info = {
+                "connected": self._ser is not None,
+                "port": self.port_name,
+                "version": self.firmware_version
+            }
+        except Exception:
+            pass
+
+    def query_firmware_version(self, timeout=0.35):
+        """Fragt die Arduino-Firmware-Version per 'VER?' ab (rückwärtskompatibel: ältere Firmwares ignorieren VER?)."""
+        if self._ser is None:
+            self._sync_arduino_info()
+            return ""
+        try:
+            # Eventuell beim Boot bereits gesendetes VER: zuerst auslesen
+            while getattr(self._ser, "in_waiting", 0) > 0:
+                raw = self._ser.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", "ignore").strip()
+                if line.startswith("VER:"):
+                    self.firmware_version = line.split(":", 1)[1].strip()
+                elif line == "STUCK:CLEAR" and hasattr(self._display, "clear_stuck"):
+                    self._display.clear_stuck()
+                elif line.startswith("STUCK:") and hasattr(self._display, "show_stuck"):
+                    self._display.show_stuck(line.split(":", 1)[1])
+
+            if not self.firmware_version:
+                self._ser.write(b"VER?\n")
+                self._ser.flush()
+                deadline = time.time() + float(timeout)
+                while time.time() < deadline:
+                    if getattr(self._ser, "in_waiting", 0) > 0:
+                        raw = self._ser.readline()
+                        if raw:
+                            line = raw.decode("utf-8", "ignore").strip()
+                            if line.startswith("VER:"):
+                                self.firmware_version = line.split(":", 1)[1].strip()
+                                break
+                            elif line == "STUCK:CLEAR" and hasattr(self._display, "clear_stuck"):
+                                self._display.clear_stuck()
+                            elif line.startswith("STUCK:") and hasattr(self._display, "show_stuck"):
+                                self._display.show_stuck(line.split(":", 1)[1])
+                    else:
+                        time.sleep(0.02)
+        except Exception:
+            pass
+        self._sync_arduino_info()
+        return self.firmware_version
 
     def set_ir_enabled(self, enabled):
         self.ir_enabled = bool(enabled)
@@ -954,7 +1010,13 @@ class StuckSerialProxy:
         if raw:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
-                if line == "IR:DETECT" and not self.ir_enabled:
+                if line.startswith("VER:"):
+                    self.firmware_version = line.split(":", 1)[1].strip()
+                    self._sync_arduino_info()
+                    return b""
+                elif line == "SYSTEM:READY":
+                    return b""
+                elif line == "IR:DETECT" and not self.ir_enabled:
                     return b""
                 elif line == "STUCK:CLEAR":
                     if hasattr(self._display, "clear_stuck"):
@@ -1074,8 +1136,25 @@ def main():
     ir_enabled = bool(settings.get("ir_enabled", True))
     raw_ser = init_serial()
     display = LoewenDisplay(raw_ser)
-    ser = StuckSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
+    ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
     ser.set_ir_enabled(ir_enabled)
+    ser.query_firmware_version(timeout=0.45)
+    pygame._vp2000_versions = {
+        "Hauptmenü (visionpi.py)": VERSION,
+        "X01": getattr(game_x01, "VERSION", "-") if game_x01 else "-",
+        "Cricket": getattr(game_cricket, "VERSION", "-") if game_cricket else "-",
+        "Elimination": getattr(game_elimination, "VERSION", "-") if game_elimination else "-",
+        "Split Score": getattr(game_splitscore, "VERSION", "-") if game_splitscore else "-",
+        "Shanghai": getattr(game_shanghai, "VERSION", "-") if game_shanghai else "-",
+        "Around the Clock": getattr(game_aroundclock, "VERSION", "-") if game_aroundclock else "-",
+        "Fruit Splasher": getattr(game_fruit_splasher, "VERSION", "-") if game_fruit_splasher else "-",
+        "Cyber Rallye": getattr(game_cyber_rallye, "VERSION", "-") if game_cyber_rallye else "-",
+        "Online-Engine": getattr(online_manager, "VERSION", "-") if online_manager else "-",
+        "Web-Streamer": getattr(web_streamer, "VERSION", "-") if web_streamer else "-",
+        "Service-Menü": getattr(game_service, "VERSION", "-") if game_service else "-",
+        "Spieleanleitung": getattr(game_spieleanleitung, "VERSION", "-") if game_spieleanleitung else "-",
+        "Über das Projekt": getattr(game_about, "VERSION", "-") if game_about else "-"
+    }
     display.set_light(True)      
     display.clear_all()
 
@@ -1294,25 +1373,40 @@ def main():
             if ser:
                 try: ser.reset_input_buffer()
                 except Exception: pass
+                if getattr(ser, "_ser", None) is not None and not getattr(ser, "firmware_version", ""):
+                    ser.query_firmware_version(timeout=0.35)
             while showing_info:
                 if bg_img: screen.blit(bg_img, (0, 0))
                 else: screen.fill((0,0,0))
                 
-                box_w = int(TARGET_WIDTH * 0.75)
-                box_h = int(TARGET_HEIGHT * 0.85)
+                box_w = int(TARGET_WIDTH * 0.78)
+                box_h = int(TARGET_HEIGHT * 0.87)
                 box_x = (TARGET_WIDTH - box_w) // 2
                 box_y = (TARGET_HEIGHT - box_h) // 2
                 
                 draw_cyber_frame(screen, box_x, box_y, box_w, box_h, cut=22)
 
-                cur_y = box_y + int(box_h * 0.04)
+                cur_y = box_y + int(box_h * 0.035)
                 
                 t_surf = info_title_font.render("SYSTEM-INFORMATIONEN & SOFTWARE-STÄNDE", True, (255,205,45))
                 screen.blit(t_surf, (box_x + (box_w - t_surf.get_width()) // 2, cur_y))
-                cur_y += int(box_h * 0.08)
+                cur_y += int(box_h * 0.072)
 
                 main_surf = info_font.render(f"Hauptmenü (visionpi.py): v{VERSION}", True, (255,255,255))
                 screen.blit(main_surf, (box_x + int(box_w * 0.08), cur_y))
+                cur_y += int(box_h * 0.048)
+
+                if getattr(ser, "_ser", None) is None:
+                    ard_txt = "Arduino Mega Firmware: Nicht verbunden"
+                    ard_col = (255, 56, 76)
+                elif getattr(ser, "firmware_version", ""):
+                    ard_txt = f"Arduino Mega Firmware: v{ser.firmware_version} ({ser.port_name})"
+                    ard_col = (0, 216, 255)
+                else:
+                    ard_txt = f"Arduino Mega Firmware: Älter als v1.7.1 ({ser.port_name})"
+                    ard_col = (255, 205, 45)
+                ard_surf = info_font.render(ard_txt, True, ard_col)
+                screen.blit(ard_surf, (box_x + int(box_w * 0.08), cur_y))
                 cur_y += int(box_h * 0.055)
 
                 modules_to_check = [
@@ -1337,7 +1431,7 @@ def main():
                     text_str = f"• {mod_name}: v{mod_ver}" if mod_obj else f"• {mod_name}: Modul fehlt"
                     mod_surf = info_font.render(text_str, True, color)
                     screen.blit(mod_surf, (box_x + int(box_w * 0.12), cur_y))
-                    cur_y += int(box_h * 0.045)
+                    cur_y += int(box_h * 0.043)
 
                 hint_surf = info_hint_font.render("Zum Schließen: Spielerwechsel-Taste drücken", True, (255, 205, 45))
                 screen.blit(hint_surf, (box_x + (box_w - hint_surf.get_width()) // 2, box_y + box_h - int(box_h * 0.08)))
