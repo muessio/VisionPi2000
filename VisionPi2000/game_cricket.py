@@ -1,5 +1,5 @@
 # Datei: game_cricket.py
-# Version: 1.1.10
+# Version: 1.2.0
 # VisionPi2000 - Cricket - Cyber-Circuit-Design, Berry-Rahmenfarben, Vertikale Dynamik & You-Pick-It
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.10"
+VERSION = "1.2.0"
 GAMES = ["Cricket"]
 OPTIONS = [
     "Standard",
