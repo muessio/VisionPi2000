@@ -176,15 +176,20 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 11.12.26 – Piezo-Empfindlichkeit, Undo & 5V-VCC-Monitor
+### 11.12.2026 – Piezo-Feinabstimmung, Wurf-Rückgängigmachen & 5V-Überwachung (`v1.3.2`)
 
-- **Arduino-Firmware (`v1.8.3`):** Verbesserung der Piezo-Auswertung.
-- **Hauptmenü (`visionpi.py` v1.3.2):** `ArduinoSerialProxy` synchronisiert `piezo_threshold` beim Start, nach Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY`.
-- **Service-Menü (`game_service.py` v1.5.6):** In der Sensoren-Diagnose lässt sich der Piezo-Schwellwert (`1..100`) live mit ROT (`-1`), GRAU (`+1`) und BLAU (Reset auf `18`) anpassen und per SPIELERWECHSEL dauerhaft in `settings.json` speichern.
-- **Alle Spielmodule (Wurf rückgängig machen / Undo):** Pro Spieler lassen sich bis zu 3 Würfe je Runde rückgängig machen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
-- **Arduino-Firmware (`v1.8.0`):** Integrierte 5V-Busspannungsüberwachung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Versionsabfrage (`VER?`).
-- **Hauptmenü (`visionpi.py` v1.3.1):** `ArduinoSerialProxy` verarbeitet `VCC:`-Telemetrie für Live-Spannung und Sitzungs-Minimum im RAM und sichert historische Tiefstwerte in `voltage_log.json` auf der Boot-Partition; das Systeminformations-Overlay (ROT + BLAU + GRAU) zeigt die 5V-Spannung farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
-- **Web-Streamer (`web_streamer.py` v1.2.0):** 5V-Spannungsdiagnose in der Web-Oberfläche inklusive Sitzungs-Minimum, gespeichertem Tiefstwert mit Reset-Funktion und Fallback-Hinweis bei älterer Arduino-Firmware.
+- **Hauptmenü (`visionpi.py` v1.3.2):**
+  - **Piezo-Schwellwert-Abgleich:** `ArduinoSerialProxy` überträgt den eingestellten `piezo_threshold` beim Start, nach der Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY` an den Arduino.
+  - **5V-Spannung & System-Overlay (`v1.3.1`):** Liest die aktuellen Spannungswerte aus, merkt sich den niedrigsten Wert in der `voltage_log.json` auf der Boot-Partition, zeigt die 5V-Spannung im Overlay (`ROT` + `BLAU` + `GRAU`) farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
+- **Service-Menü (`game_service.py` v1.5.6):**
+  - **Piezo-Schwellwert in der Sensoren-Diagnose:** Der Schwellwert (`1..100`) lässt sich direkt mit `ROT` (`-1`), `GRAU` (`+1`) und `BLAU` (Reset auf `18`) anpassen und per `SPIELERWECHSEL` dauerhaft in der `settings.json` speichern.
+- **Alle Spielmodule:**
+  - **Wurf rückgängig machen (Undo):** Pro Spieler lassen sich bis zu 3 Würfe je Runde zurücknehmen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
+- **Arduino-Firmware (`v1.8.3` / `v1.8.0`):**
+  - **Piezo-Auswertung (`v1.8.3`):** Verfeinerte Erkennung mit automatischem Ruhepegel-Abzug.
+  - **5V-Überwachung & Versionsabfrage (`v1.8.0`):** Integrierte Messung der 5V-Busspannung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Abfrage per `VER?`.
+- **Web-Streamer (`web_streamer.py` v1.2.0):**
+  - **5V-Spannungsanzeige im Webstream:** Zeigt die aktuelle 5V-Spannung, das Sitzungs-Minimum und den gespeicherten Tiefstwert inklusive Reset-Funktion direkt im Browser an – inklusive Hinweis, falls noch eine ältere Arduino-Firmware installiert ist.
 
 ### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.5`)
 
