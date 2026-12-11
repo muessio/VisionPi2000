@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.1.15
+# Version: 1.1.16
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.1.15"
+VERSION = "1.1.16"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -413,7 +413,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             color: #ffffff;
             font-family: 'Segoe UI', Arial, sans-serif;
             margin: 0;
-            padding: 10px 14px 24px 14px;
+            padding: 8px 14px 14px 14px;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
@@ -428,34 +428,18 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             align-items: center;
             margin-bottom: 8px;
         }
-        .header-logo {
-            max-height: 85px;
-            max-width: 85vw;
-            width: auto;
-            height: auto;
-            filter: drop-shadow(0 4px 14px rgba(0, 255, 157, 0.35));
-        }
-        .header-fallback {
-            display: none;
-            font-size: 1.5rem;
-            font-weight: 900;
-            letter-spacing: 1.5px;
-            color: #ffffff;
-            text-shadow: 0 2px 10px rgba(0, 216, 255, 0.45);
-        }
         .live-pill {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            margin-top: 6px;
-            padding: 4px 14px;
+            gap: 9px;
+            padding: 5px 16px;
             border-radius: 999px;
-            background: rgba(8, 28, 44, 0.85);
+            background: rgba(8, 28, 44, 0.88);
             border: 2px solid var(--neon-green);
             box-shadow: 0 0 14px rgba(0, 255, 157, 0.35);
             font-weight: 800;
-            font-size: 0.8rem;
-            letter-spacing: 1px;
+            font-size: 0.86rem;
+            letter-spacing: 0.4px;
             color: var(--gold-bright);
         }
         .live-dot {
@@ -495,15 +479,15 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         }
         img.stream-view {
             display: block;
-            max-width: 92vw;
-            max-height: 75vh;
+            max-width: 94vw;
+            max-height: calc(100vh - 122px);
             width: auto;
             height: auto;
             border-radius: 6px;
             transition: max-height 0.2s ease;
         }
-        body:not(.tv-mode) img.stream-view {
-            max-height: 54vh;
+        body.panel-open img.stream-view {
+            max-height: 50vh;
         }
         body.tv-mode .remote-panel {
             display: none;
@@ -662,12 +646,9 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 </head>
 <body class="tv-mode">
     <header class="header-wrap">
-        <img class="header-logo" src="/header.png" alt="VisionPi2000"
-             onerror="this.style.display='none'; document.getElementById('fb-title').style.display='block';" />
-        <div id="fb-title" class="header-fallback">VisionPi2000 • Live &amp; Remote</div>
         <div class="live-pill">
             <span class="live-dot"></span>
-            <span>LIVE-STREAM, FERNBEDIENUNG &amp; DIAGNOSE</span>
+            <span>VisionPi2000 &bull; Live-Stream, Fernbedienung &amp; Diagnose</span>
         </div>
     </header>
 
@@ -719,6 +700,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         const img = document.getElementById('stream-img');
         let diagTimer = null;
 
+        function syncPanelLayout() {
+            const remoteOpen = !document.body.classList.contains('tv-mode');
+            const diagPanel = document.getElementById('diag-panel');
+            const diagOpen = !!(diagPanel && diagPanel.classList.contains('open'));
+            document.body.classList.toggle('panel-open', remoteOpen || diagOpen);
+        }
         function updateRemoteToggleUi() {
             const hidden = document.body.classList.contains('tv-mode');
             const btn = document.getElementById('toggle-remote-btn');
@@ -727,6 +714,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     ? 'Fernbedienung einblenden (Steuerung)'
                     : 'Fernbedienung ausblenden (TV-Modus)';
             }
+            syncPanelLayout();
         }
         function toggleRemote() {
             const hidden = document.body.classList.toggle('tv-mode');
@@ -781,6 +769,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             const btn = document.getElementById('toggle-diag-btn');
             const isOpen = panel.classList.toggle('open');
             btn.textContent = isOpen ? 'System-Diagnose ausblenden' : 'System-Diagnose einblenden';
+            syncPanelLayout();
             if (isOpen) {
                 fetchDiag();
                 if (!diagTimer) diagTimer = setInterval(fetchDiag, 3000);

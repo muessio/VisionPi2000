@@ -1,5 +1,5 @@
 # Datei: game_cyber_rallye.py
-# Version: 1.1.0
+# Version: 1.1.1
 # VisionPi2000 - Cyber Rallye (Static-Layer-Compositing, LRU-Caching, Wurfkorrektur ROT/GRAU & Non-Blocking Win-Refresh)
 
 import pygame
@@ -9,7 +9,7 @@ import random
 import time
 from collections import OrderedDict
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 GAMES = ["Cyber Rallye"]
 OPTIONS = [
     "Sprint (500 km)",
@@ -178,6 +178,65 @@ def _get_cyber_player_card_surface(w, h, p_col, is_act, cut=12, div_ratio=0.30):
 def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12, div_ratio=0.30):
     surface.blit(_get_cyber_player_card_surface(w, h, p_col, is_act, cut=cut, div_ratio=div_ratio), (x, y))
 
+
+
+def draw_undo_redo_bar(surface, sw, sh, undo_cnt, redo_cnt, bar_font, mid_font):
+    """Zeichnet die 3-Spalten-Wurfkorrektur-Leiste exakt über den Automaten-Tastern ROT (links) & GRAU (rechts)."""
+    cw = int(sw * 0.28)
+    pad = int(sw * 0.03)
+    sx = (sw - (3 * cw + 2 * pad)) // 2
+    bar_y = int(sh * 0.916)
+    bar_h = int(sh * 0.068)
+    cut = max(8, min(14, bar_h // 4))
+
+    def _get_bar_box(kind, is_active):
+        key = ("undo_bar_box", kind, cw, bar_h, is_active, cut)
+        box = _lru_get(_frame_cache, key)
+        if box is None:
+            box = pygame.Surface((cw, bar_h), pygame.SRCALPHA)
+            r = cw - 3
+            b = bar_h - 3
+            pts = [
+                (cut, 2), (r - cut, 2), (r, cut), (r, b - cut),
+                (r - cut, b), (cut, b), (2, b - cut), (2, cut)
+            ]
+            if kind == "red":
+                if is_active:
+                    fill_c, edge_c, glow_c, acc_c = (150, 18, 32, 235), (255, 72, 90), (255, 45, 65, 95), (255, 125, 138)
+                else:
+                    fill_c, edge_c, glow_c, acc_c = (46, 14, 20, 180), (125, 42, 52), None, None
+            else:
+                if is_active:
+                    fill_c, edge_c, glow_c, acc_c = (78, 88, 100, 235), (198, 210, 224), (165, 180, 198, 85), (215, 225, 236)
+                else:
+                    fill_c, edge_c, glow_c, acc_c = (28, 34, 42, 180), (88, 98, 112), None, None
+            pygame.draw.polygon(box, fill_c, pts)
+            if glow_c is not None:
+                pygame.draw.polygon(box, glow_c, pts, 7)
+            pygame.draw.polygon(box, edge_c, pts, 3 if is_active else 2)
+            if acc_c is not None:
+                pygame.draw.rect(box, acc_c, (cut + 12, bar_h - 6, max(10, cw - 2 * (cut + 12)), 3), border_radius=2)
+            box = _to_display_alpha(box)
+            _lru_put(_frame_cache, key, box, 96)
+        return box
+
+    cy = bar_y + bar_h // 2
+    max_tw = cw - 24
+
+    u_act = (undo_cnt > 0)
+    surface.blit(_get_bar_box("red", u_act), (sx, bar_y))
+    s_u = _render_text_cached(bar_font, f"◀  WURF ZURÜCK ({undo_cnt}/3)", (255, 255, 255) if u_act else (175, 120, 128), max_width=max_tw)
+    surface.blit(s_u, (sx + (cw - s_u.get_width()) // 2, cy - s_u.get_height() // 2 - (1 if u_act else 0)))
+
+    mid_cx = sx + cw + pad + cw // 2
+    s_m = _render_text_cached(mid_font, "3er-Kombi: Menü / Abbruch", (135, 160, 180), max_width=max_tw)
+    surface.blit(s_m, (mid_cx - s_m.get_width() // 2, cy - s_m.get_height() // 2))
+
+    r_act = (redo_cnt > 0)
+    rx = sx + 2 * (cw + pad)
+    surface.blit(_get_bar_box("grey", r_act), (rx, bar_y))
+    s_r = _render_text_cached(bar_font, f"WURF VOR ({redo_cnt})  ▶", (255, 255, 255) if r_act else (140, 152, 166), max_width=max_tw)
+    surface.blit(s_r, (rx + (cw - s_r.get_width()) // 2, cy - s_r.get_height() // 2 - (1 if r_act else 0)))
 
 def _get_cached_sound(path):
     key = f"snd_{path}"
@@ -416,7 +475,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     sound_bust = _get_cached_sound("sounds/bust.wav")
     sound_victory = _get_cached_sound("sounds/victory.wav")
 
-    hint_font = _get_cached_font(int(sh * 0.017))
+    hint_font = _get_cached_font(int(sh * 0.018))
+    undo_bar_font = _get_cached_font(int(sh * 0.025))
     tiny_font = _get_cached_font(int(sh * 0.018))
     small_font = _get_cached_font(int(sh * 0.022))
     sb_font_size = int(sh * 0.028) if total_players <= 4 else int(sh * 0.021)
@@ -433,8 +493,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     top_y = int(sh * 0.015)
     top_h = int(sh * 0.18)
 
-    track_y = int(sh * 0.215)
-    track_h = int(sh * 0.30)
+    track_y = int(sh * 0.208)
+    track_h = int(sh * 0.292)
     road_x = top_x + int(top_w * 0.06)
     road_w = int(top_w * 0.88)
     road_cy = track_y + int(track_h * 0.56)
@@ -444,8 +504,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     rows = math.ceil(total_players / float(cols))
     gap_c = 12
     card_w = (top_w - (cols - 1) * gap_c) // cols if cols > 1 else top_w
-    grid_y = int(sh * 0.54)
-    card_h = int(sh * (0.35 if rows == 1 else 0.19))
+    grid_y = int(sh * 0.518)
+    card_h = int(sh * (0.35 if rows == 1 else 0.180))
 
     sw_box, sh_box = int(sw * 0.56), int(sh * 0.28)
     sx_box, sy_box = (sw - sw_box) // 2, (sh - sh_box) // 2
@@ -719,17 +779,13 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         if darts_thrown >= 3 and not is_berry_turn_flag and current_state == "GAME":
             block_hint = _render_text_cached(title_font, "Bitte Pfeile ziehen  ▶  IR-Sensor oder Spielerwechsel drücken!", RED_COL)
             bh_w, bh_h = block_hint.get_width() + 36, block_hint.get_height() + 8
-            bh_x, bh_y = (sw - bh_w) // 2, int(sh * 0.905)
+            bh_x, bh_y = (sw - bh_w) // 2, int(sh * 0.852)
             pygame.draw.rect(scene_surf, (42, 14, 22), (bh_x, bh_y, bh_w, bh_h), border_radius=8)
             pygame.draw.rect(scene_surf, RED_COL, (bh_x, bh_y, bh_w, bh_h), 2, border_radius=8)
             scene_surf.blit(block_hint, (bh_x + 18, bh_y + 4))
 
         if current_state == "GAME" and not is_berry_turn_flag:
-            u_cnt, r_cnt = len(undo_stack), len(redo_stack)
-            u_txt = f"Wurfkorrektur:   ROT = Zurück ({u_cnt}/3)   |   GRAU = Vor ({r_cnt})"
-            u_col = HIGHLIGHT if (u_cnt > 0 or r_cnt > 0) else (115, 135, 150)
-            u_surf = _render_text_cached(hint_font, u_txt, u_col)
-            scene_surf.blit(u_surf, ((sw - u_surf.get_width()) // 2, int(sh * 0.968)))
+            draw_undo_redo_bar(scene_surf, sw, sh, len(undo_stack), len(redo_stack), undo_bar_font, hint_font)
 
     sync_hw_display()
 
@@ -1114,7 +1170,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
         if banner_active:
             b_box = _get_cached_banner(big_font, banner_text, banner_col)
-            screen.blit(b_box, ((sw - b_box.get_width()) // 2, int(sh * 0.84) - 8))
+            screen.blit(b_box, ((sw - b_box.get_width()) // 2, int(sh * 0.825) - 8))
 
         if avatar_active:
             idx_anim = max(0, min(len(avatar_frames) - 1, int((math.sin(now * 0.005) + 1.0) * 2.49)))

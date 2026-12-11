@@ -1,5 +1,5 @@
 # Datei: game_shanghai.py
-# Version: 1.1.7
+# Version: 1.1.8
 # VisionPi2000 - Shanghai - Cyber-Circuit-Design, Berry-Rahmenfarben & Fast-Load Cache
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.1.7"
+VERSION = "1.1.8"
 GAMES = ["Shanghai"]
 OPTIONS = ["Standard"]
 
@@ -118,6 +118,88 @@ def draw_cyber_player_card(surface, x, y, w, h, p_col, is_act, cut=12):
 
     surface.blit(_frame_cache[key], (x, y))
 
+
+
+def draw_undo_redo_bar(surface, sw, sh, undo_cnt, redo_cnt, bar_font, mid_font):
+    """Zeichnet die 3-Spalten-Wurfkorrektur-Leiste exakt über den Automaten-Tastern ROT (links) & GRAU (rechts)."""
+    cw = int(sw * 0.28)
+    pad = int(sw * 0.03)
+    sx = (sw - (3 * cw + 2 * pad)) // 2
+    bar_y = int(sh * 0.916)
+    bar_h = int(sh * 0.068)
+    cut = max(8, min(14, bar_h // 4))
+
+    def _get_bar_box(kind, is_active):
+        key = ("undo_bar_box", kind, cw, bar_h, is_active, cut)
+        box = _frame_cache.get(key)
+        if box is None:
+            if len(_frame_cache) > 64:
+                _frame_cache.clear()
+            box = pygame.Surface((cw, bar_h), pygame.SRCALPHA)
+            r = cw - 3
+            b = bar_h - 3
+            pts = [
+                (cut, 2), (r - cut, 2), (r, cut), (r, b - cut),
+                (r - cut, b), (cut, b), (2, b - cut), (2, cut)
+            ]
+            if kind == "red":
+                if is_active:
+                    fill_c, edge_c, glow_c, acc_c = (150, 18, 32, 235), (255, 72, 90), (255, 45, 65, 95), (255, 125, 138)
+                else:
+                    fill_c, edge_c, glow_c, acc_c = (46, 14, 20, 180), (125, 42, 52), None, None
+            else:
+                if is_active:
+                    fill_c, edge_c, glow_c, acc_c = (78, 88, 100, 235), (198, 210, 224), (165, 180, 198, 85), (215, 225, 236)
+                else:
+                    fill_c, edge_c, glow_c, acc_c = (28, 34, 42, 180), (88, 98, 112), None, None
+            pygame.draw.polygon(box, fill_c, pts)
+            if glow_c is not None:
+                pygame.draw.polygon(box, glow_c, pts, 7)
+            pygame.draw.polygon(box, edge_c, pts, 3 if is_active else 2)
+            if acc_c is not None:
+                pygame.draw.rect(box, acc_c, (cut + 12, bar_h - 6, max(10, cw - 2 * (cut + 12)), 3), border_radius=2)
+            try:
+                if pygame.display.get_surface() is not None:
+                    box = box.convert_alpha()
+            except Exception:
+                pass
+            _frame_cache[key] = box
+        return box
+
+    def _blit_fit(txt, font_obj, col, cx, cy, max_w):
+        s = font_obj.render(txt, True, col)
+        if s.get_width() > max_w and max_w > 20:
+            nh = max(10, int(s.get_height() * (max_w / float(s.get_width()))))
+            s = pygame.transform.smoothscale(s, (int(max_w), nh))
+        surface.blit(s, (cx - s.get_width() // 2, cy - s.get_height() // 2))
+
+    cy = bar_y + bar_h // 2
+    max_tw = cw - 24
+
+    # Links (über ROT): Wurf zurück
+    u_act = (undo_cnt > 0)
+    surface.blit(_get_bar_box("red", u_act), (sx, bar_y))
+    _blit_fit(
+        f"◀  WURF ZURÜCK ({undo_cnt}/3)",
+        bar_font,
+        (255, 255, 255) if u_act else (175, 120, 128),
+        sx + cw // 2, cy - (1 if u_act else 0), max_tw
+    )
+
+    # Mitte (über BLAU): ruhiger Hinweis auf 3er-Kombi
+    mid_cx = sx + cw + pad + cw // 2
+    _blit_fit("3er-Kombi: Menü / Abbruch", mid_font, (135, 160, 180), mid_cx, cy, max_tw)
+
+    # Rechts (über GRAU): Wurf vor
+    r_act = (redo_cnt > 0)
+    rx = sx + 2 * (cw + pad)
+    surface.blit(_get_bar_box("grey", r_act), (rx, bar_y))
+    _blit_fit(
+        f"WURF VOR ({redo_cnt})  ▶",
+        bar_font,
+        (255, 255, 255) if r_act else (140, 152, 166),
+        rx + cw // 2, cy - (1 if r_act else 0), max_tw
+    )
 
 def _get_sound(path):
     key = f"snd_{path}"
@@ -286,7 +368,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     sound_switch = _get_sound("sounds/switch_player.wav")
     sound_miss = _get_sound("sounds/miss.wav")
 
-    hint_font = _get_font(int(sh * 0.017))
+    hint_font = _get_font(int(sh * 0.018))
+    undo_bar_font = _get_font(int(sh * 0.025))
     title_font = _get_font(int(sh * 0.030))
     big_font = _get_font(int(sh * 0.044))
     
@@ -525,8 +608,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
             # --- OBERES CYBER-CIRCUIT HAUPTPANEL ---
             hud_w = int(sw * 0.90)
             hud_x = (sw - hud_w) // 2
-            hud_y = int(sh * 0.02)
-            hud_h = int(sh * 0.635)
+            hud_y = int(sh * 0.018)
+            hud_h = int(sh * 0.616)
             draw_cyber_frame(screen, hud_x, hud_y, hud_w, hud_h, cut=22)
 
             head_txt = f"SPIEL: SHANGHAI   •   ZIEL: {current_round}"
@@ -554,7 +637,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 bh_w = block_hint.get_width() + 40
                 bh_h = block_hint.get_height() + 10
                 bh_x = (sw - bh_w) // 2
-                bh_y = int(sh * 0.525)
+                bh_y = int(sh * 0.508)
                 pygame.draw.rect(screen, (42, 14, 22), (bh_x, bh_y, bh_w, bh_h), border_radius=8)
                 pygame.draw.rect(screen, RED_COL, (bh_x, bh_y, bh_w, bh_h), 2, border_radius=8)
                 screen.blit(block_hint, (bh_x + 20, bh_y + 5))
@@ -563,7 +646,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
             darts_surf = title_font.render(f"Pfeile: {darts_thrown} / 3", True, (200, 215, 225))
             d_total_w = darts_surf.get_width() + 90
             d_start_x = (sw - d_total_w) // 2
-            d_y = int(sh * 0.592)
+            d_y = int(sh * 0.574)
             screen.blit(darts_surf, (d_start_x, d_y))
             dot_base_x = d_start_x + darts_surf.get_width() + 25
             dot_cy = d_y + darts_surf.get_height() // 2
@@ -574,8 +657,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 pygame.draw.circle(screen, HIGHLIGHT if is_rem else (70, 95, 110), (dot_base_x + d_i * 24, dot_cy), 8, 2)
 
             # --- UNTERES SPIELER-SCOREBOARD (Cyber-Karten mit Berry-Rahmenfarben) ---
-            sb_y = int(sh * 0.68)
-            box_h = int(sh * 0.28)
+            sb_y = int(sh * 0.652)
+            box_h = int(sh * 0.246)
             p_box_w = int(sw * 0.90 / total_players) - 10
             sb_x = (sw - (total_players * (p_box_w + 10) - 10)) // 2
             
@@ -594,11 +677,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 screen.blit(sc_surf, (px + (p_box_w - sc_surf.get_width()) // 2, sb_y + int(box_h * 0.44)))
 
             if current_state == "GAME" and not is_berrys_turn:
-                u_cnt, r_cnt = len(undo_stack), len(redo_stack)
-                u_txt = f"Wurfkorrektur:   ROT = Zurück ({u_cnt}/3)   |   GRAU = Vor ({r_cnt})"
-                u_col = HIGHLIGHT if (u_cnt > 0 or r_cnt > 0) else (115, 135, 150)
-                u_surf = hint_font.render(u_txt, True, u_col)
-                screen.blit(u_surf, ((sw - u_surf.get_width()) // 2, int(sh * 0.968)))
+                draw_undo_redo_bar(screen, sw, sh, len(undo_stack), len(redo_stack), undo_bar_font, hint_font)
 
             if is_berrys_turn and avatar_frames:
                 idx_anim = int((math.sin(pygame.time.get_ticks() * 0.005) + 1.0) * 2.49)
