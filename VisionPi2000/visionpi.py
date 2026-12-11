@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.2.6-main
+# Version: 1.2.7-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.2.6-main"
+VERSION = "1.2.7-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -1561,12 +1561,19 @@ def main():
             draw_column(screen, font, title_font, sx + 2 * (cw + pad), sy, cw, ch, (80, 80, 80), "MODUS", modes, sel_mode)
 
             if current_game_name == "System & Hilfe":
-                screen.blit(big_font.render("System & Hilfe", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-                screen.blit(font.render("Blau: Bereich wählen   |   Grau: Unterpunkt wählen   |   START: Öffnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+                footer_title_txt = "System & Hilfe"
+                footer_hint_txt = "Blau: Bereich wählen   |   Grau: Unterpunkt wählen   |   START: Öffnen"
             else:
                 berry_suffix = " + Berry" if "Bullseye-Berry" in modes[sel_mode] else ""
-                screen.blit(big_font.render(f"Spieleranzahl: {players}{berry_suffix}", True, (255,255,255)), (sx, sy + ch + int(TARGET_HEIGHT * 0.015)))
-                screen.blit(font.render("Tasten Rot, Blau, Grau zur Auswahl   |   Spielerwechsel für Spieleranzahl   |   START zum Beginnen", True, (150, 150, 150)), (sx, sy + ch + int(TARGET_HEIGHT * 0.055)))
+                footer_title_txt = f"Spieleranzahl: {players}{berry_suffix}"
+                footer_hint_txt = "Tasten Rot, Blau, Grau zur Auswahl   |   Spielerwechsel für Spieleranzahl   |   START zum Beginnen"
+
+            footer_title_surf = big_font.render(footer_title_txt, True, (255, 255, 255))
+            footer_hint_surf = font.render(footer_hint_txt, True, (150, 150, 150))
+            footer_title_y = sy + ch + int(TARGET_HEIGHT * 0.018)
+            footer_hint_y = footer_title_y + footer_title_surf.get_height() + int(TARGET_HEIGHT * 0.014)
+            screen.blit(footer_title_surf, (sx, footer_title_y))
+            screen.blit(footer_hint_surf, (sx, footer_hint_y))
 
             if web_streamer:
                 web_streamer._force_next_frame = True
