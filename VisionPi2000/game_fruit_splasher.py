@@ -1,5 +1,5 @@
 # Datei: game_fruit_splasher.py
-# Version: 1.3.7
+# Version: 1.4.0
 # VisionPi2000 - Fruit Splasher (Cyber-Circuit Design, Static-Layer-Compositing, LRU-Caching & Smooth Particle-Blitting)
 
 import pygame
@@ -10,7 +10,7 @@ import time
 import json
 from collections import OrderedDict
 
-VERSION = "1.3.7"
+VERSION = "1.4.0"
 GAMES = ["Fruit Splasher"]
 OPTIONS = [
     "Juice Press (Standard - 3 Beeren)",
