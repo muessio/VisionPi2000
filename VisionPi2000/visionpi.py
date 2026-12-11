@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.0-main
+# Version: 1.3.1-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.0-main"
+VERSION = "1.3.1-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -388,7 +388,6 @@ def _scan_ssid_security_flags(ssid):
 def _detect_wifi_key_mgmt_order(ssid, password):
     """Ermittelt anhand des WLAN-Scans die passende Reihenfolge für WPA3 (sae) und WPA2 (wpa-psk)."""
     if _is_raw_hex_psk(password):
-        # SAE (WPA3) unterstützt technisch keinen 64-stelligen Hex-PSK, nur Klartext-Passphrasen
         return ["wpa-psk"]
 
     sec_flags = _scan_ssid_security_flags(ssid)
@@ -426,7 +425,6 @@ def _harden_active_wifi_profile(ssid="", password=""):
         sec_flags = _scan_ssid_security_flags(ssid) if ssid else set()
         ap_is_wpa3_only = ("sae" in sec_flags) and ("wpa-psk" not in sec_flags)
 
-        # NetworkManager 1.52 Auto-Reconnect-Bug: Ein wpa-psk-Profil matched keinen reinen WPA3-SAE-AP!
         if ap_is_wpa3_only and km != "sae" and password and not _is_raw_hex_psk(password):
             print(f"WLAN-Härtung: Upgrade '{con_name}' von '{km}' auf natives WPA3 (sae + pmf=3)...")
             _apply_nmcli_wifi_profile(ssid, password, "sae")
@@ -586,7 +584,6 @@ def ensure_wifi_connection(settings):
         ssid = settings.get("wifi_ssid", "").strip()
         password = settings.get("wifi_password", "").strip()
 
-        # 1. Boot-Phase: bestehendes Profil härten/auf natives SAE upgraden oder Verbindung aktiv herstellen
         if ssid and not _WIFI_BG_STOP.is_set():
             with _WIFI_BG_LOCK:
                 if not _WIFI_BG_STOP.is_set() and not _is_hotspot_active():
@@ -610,7 +607,6 @@ def ensure_wifi_connection(settings):
                                     )
                                 _connect_target_wifi(ssid, password, force_disconnect=bool(current_ssid))
 
-        # 2. Dauerhafter Hintergrund-Watchdog (prüft alle 30s inkl. Router-Ping gegen Zombie-Links)
         fail_streak = 0
         last_driver_reload = 0.0
 
@@ -642,7 +638,6 @@ def ensure_wifi_connection(settings):
 
             fail_streak += 1
             if fail_streak == 1:
-                # 1 Zyklus Karenzzeit (30s) für kurzes Router-Rekeying oder Band-Steering
                 _WIFI_WATCHDOG_STATE["status_note"] = "Router kurzzeitig nicht erreichbar – prüfe erneut..."
                 continue
 
@@ -680,6 +675,8 @@ def ensure_wifi_connection(settings):
                             _WIFI_WATCHDOG_STATE["status_note"] = ""
     except Exception as e:
         print(f"WLAN Auto-Connect / Watchdog Fehler: {e}")
+
+
 def find_image_file(preferred_names):
     if isinstance(preferred_names, str):
         preferred_names = [preferred_names]
@@ -710,7 +707,6 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
         SHARED_GAME_ASSETS[f"bg_{sw}_{sh}_{is_16_9}"] = game_bg
         SHARED_GAME_ASSETS[f"bg_dark160_{sw}_{sh}_{is_16_9}"] = game_bg
 
-    # Header-Logo für Untermenüs (18% & 16% Höhe) einmalig vorab skalieren
     h_file = find_image_file(["header.png", "Header.png", "HEADER.png"])
     if h_file:
         try:
@@ -904,6 +900,7 @@ class ScreenSaver:
                 screen.blit(av["img"], (av["x"], av["y"]))
             screen.blit(self.hint_surf, self.hint_rect)
 
+
 def init_serial():
     for port in glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*'):
         try:
@@ -913,6 +910,7 @@ def init_serial():
         except Exception:
             continue
     return None
+
 
 def get_voltage_log_path():
     if os.path.exists("/boot/firmware"):
@@ -980,7 +978,6 @@ class ArduinoSerialProxy:
         self.firmware_version = ""
         self.port_name = getattr(ser, "port", "") if ser is not None else ""
 
-        # 5V-Spannungstelemetrie (Sitzung im RAM + Allzeit-Minimum in voltage_log.json)
         self.vcc_current_v = None
         self.vcc_min_v = None
         self.vcc_min_time = ""
@@ -1046,7 +1043,6 @@ class ArduinoSerialProxy:
                 if len(self.vcc_events) > 20:
                     self.vcc_events = self.vcc_events[-20:]
 
-            # Persistenter Tiefstwert: nur schreiben, wenn >= 0.02 V unter gespeichertem Allzeit-Minimum (SD-Schonung)
             need_save = False
             if self.vcc_persisted_min_v is None:
                 self.vcc_persisted_min_v = cand_min_v
@@ -1236,6 +1232,7 @@ class ArduinoSerialProxy:
             return getattr(self._ser, name)
         raise AttributeError(name)
 
+
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
     GOLD_ACCENT = (255, 205, 45)
@@ -1265,6 +1262,7 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
         prefix = "▶  " if is_sel else "    "
         screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
         y_off += line_height
+
 
 def main():
     global _orig_sound
@@ -1578,7 +1576,7 @@ def main():
                 screen.blit(t_surf, (box_x + (box_w - t_surf.get_width()) // 2, cur_y))
                 cur_y += int(box_h * 0.072)
 
-                main_surf = info_font.render(f"Hauptmenü (visionpi.py): v{VERSION}", True, (255,255,255))
+                main_surf = info_font.render(f"Hauptmenü (visionpi.py): v{VERSION}", True, (0,216,255))
                 screen.blit(main_surf, (box_x + int(box_w * 0.08), cur_y))
                 cur_y += int(box_h * 0.048)
 
@@ -1623,7 +1621,7 @@ def main():
 
                 for mod_name, mod_obj in modules_to_check:
                     mod_ver = getattr(mod_obj, 'VERSION', 'Unbekannt') if mod_obj else 'Nicht geladen'
-                    color = (0, 255, 157) if mod_obj else (255, 56, 76)
+                    color = (0, 216, 255) if mod_obj else (255, 56, 76)
                     text_str = f"• {mod_name}: v{mod_ver}" if mod_obj else f"• {mod_name}: Modul fehlt"
                     mod_surf = info_font.render(text_str, True, color)
                     screen.blit(mod_surf, (box_x + int(box_w * 0.12), cur_y))
