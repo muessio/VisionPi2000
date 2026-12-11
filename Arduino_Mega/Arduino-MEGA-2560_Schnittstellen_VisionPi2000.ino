@@ -1,8 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.7.0 (Flankenerkennung + 1000ms Stuck-Dart-Erkennung + Flackerfreier Boot + IR:ON/OFF)
+// Version 1.8.3 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO 1.1V-Ref & Baseline + VER? + 5V VCC-Monitor)
 // =================================================================================
+
+const char* FIRMWARE_VERSION = "1.8.3";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -57,11 +59,11 @@ unsigned long lastPiezoBlockTime = 0;   // Zeitstempel für Piezo-Sperre nach Tr
 const int debounceDelay = 250;          // Globale Matrix-Entprellung nach Treffer (ms)
 const int piezoDebounceDelay = 500;     // Piezo-Sperrzeit nach Treffer/Fehlwurf (ms)
 unsigned long piezoHitTime = 0;
-unsigned long piezoFirstSpikeTime = 0;
-int piezoSpikeCounter = 0;
 bool piezoTriggered = false;
-const int piezoThreshold = 18;          // Vorsichtig angepasst für passive Piezo-Schaltung (vorher 15)
-const int piezoConfirmCount = 2;        // Mind. 2 Messungen >= piezoThreshold (filtert Einzel-Spikes)
+int piezoThreshold = 18;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 18, Bereich: 1..100, 1.1V-Ref)
+const int PIEZO_THRESHOLD_MIN = 1;
+const int PIEZO_THRESHOLD_MAX = 100;
+int32_t piezoBaselineX16 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x16)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
 
 const int btnDebounceDelay = 250;     // Tasten-Entprellung
@@ -233,6 +235,72 @@ void scanInitialMatrixState() {
   }
 }
 
+// --- 5V Versorgungsspannungs-Überwachung (interne 1,1V-Bandgap-Referenz, ohne Zusatzbeschaltung) ---
+uint16_t currentVccMv = 0;
+uint16_t minVccMv = 0;
+unsigned long lastVccStartMs = 0;
+unsigned long lastVccReportMs = 0;
+unsigned long vccMuxSetMicros = 0;
+unsigned long vccSettleStartMs = 0;
+byte vccMeasurePhase = 0; // 0 = Piezo aktiv (1,1V-Ref), 1 = VCC-Messung (AVCC), 2 = AREF-Rückschwingen auf 1,1V (30 ms)
+const unsigned long vccSampleIntervalMs = 1000;
+const unsigned long vccReportIntervalMs = 3000;
+const unsigned long arefSettleMs = 30;
+
+// Stellt ADC sauber auf interne 1,1V-Referenz + A0 zurück und entlädt Sample&Hold über internen GND-Kanal
+void selectPiezoAdcMode() {
+#if defined(__AVR_ATmega2560__)
+  ADCSRB &= ~_BV(MUX5);
+  // Kurz internen GND-Kanal (0x1F) mit 1,1V-Referenz (REFS1=1, REFS0=0) wählen -> entlädt S&H-Kondensator
+  ADMUX = _BV(REFS1) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1) | _BV(MUX0);
+  ADCSRA |= _BV(ADSC);
+  while (bit_is_set(ADCSRA, ADSC));
+  // Auf A0 (MUX=0) mit 1,1V-Referenz umschalten + Dummy-Read
+  ADMUX = _BV(REFS1);
+  ADCSRA |= _BV(ADSC);
+  while (bit_is_set(ADCSRA, ADSC));
+#else
+  analogReference(INTERNAL);
+  analogRead(piezoPin);
+#endif
+}
+
+void initPiezoBaseline() {
+  long sum = 0;
+  for (int i = 0; i < 16; i++) {
+    sum += analogRead(piezoPin);
+    delayMicroseconds(200);
+  }
+  piezoBaselineX16 = (int32_t)sum;
+}
+
+uint16_t readVccMillivoltsBlocking() {
+#if defined(__AVR_ATmega2560__)
+  ADCSRB &= ~_BV(MUX5);
+  ADMUX = _BV(REFS0) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
+  delayMicroseconds(2500);
+  ADCSRA |= _BV(ADSC);
+  while (bit_is_set(ADCSRA, ADSC));
+  uint16_t adc = ADC;
+  // Zurück auf 1,1V-Referenz + GND-Entladung, dann 30 ms auf AREF-Kondensator warten
+  ADMUX = _BV(REFS1) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1) | _BV(MUX0);
+  delay(arefSettleMs);
+  selectPiezoAdcMode();
+  if (adc == 0) return 0;
+  return (uint16_t)(1126400UL / (uint32_t)adc);
+#else
+  return 5000;
+#endif
+}
+
+void sendVccReport() {
+  Serial.print("VCC:");
+  Serial.print(currentVccMv);
+  Serial.print(":");
+  Serial.println(minVccMv);
+}
+// ------------------------------------------------------------------------------------------------
+
 void processSerialCommand(String command) {
   command.trim();
   if (command.length() == 0) return;
@@ -279,6 +347,46 @@ void processSerialCommand(String command) {
   }
   else if (command == "IR:ON") {
     irSensorEnabled = true;
+  }
+  else if (command == "PIEZO?") {
+    Serial.print("PIEZO:");
+    Serial.println(piezoThreshold);
+  }
+  else if (command.startsWith("PIEZO:")) {
+    int val = command.substring(6).toInt();
+    if (val >= PIEZO_THRESHOLD_MIN && val <= PIEZO_THRESHOLD_MAX) {
+      piezoThreshold = val;
+    } else if (val > 0) {
+      piezoThreshold = constrain(val, PIEZO_THRESHOLD_MIN, PIEZO_THRESHOLD_MAX);
+    }
+    piezoTriggered = false;
+    piezoHitTime = 0;
+    Serial.print("PIEZO:");
+    Serial.println(piezoThreshold);
+  }
+  else if (command == "VER?") {
+    Serial.print("VER:");
+    Serial.println(FIRMWARE_VERSION);
+  }
+  else if (command == "VCC?") {
+    if (currentVccMv == 0) {
+      currentVccMv = readVccMillivoltsBlocking();
+      if (currentVccMv > 0 && (minVccMv == 0 || currentVccMv < minVccMv)) {
+        minVccMv = currentVccMv;
+      }
+    }
+    sendVccReport();
+  }
+  else if (command == "VCC:RESET") {
+    uint16_t freshMv = readVccMillivoltsBlocking();
+    if (freshMv > 0) {
+      currentVccMv = freshMv;
+      minVccMv = freshMv;
+    } else {
+      minVccMv = currentVccMv;
+    }
+    lastVccReportMs = millis();
+    sendVccReport();
   }
   else if (command.startsWith("RAW:")) {
     int firstColon = command.indexOf(':');
@@ -341,6 +449,19 @@ void setup() {
   initDisplaysClean();
 
   scanInitialMatrixState();
+#if defined(__AVR_ATmega2560__)
+  analogReference(INTERNAL1V1);
+#endif
+  currentVccMv = readVccMillivoltsBlocking();
+  minVccMv = currentVccMv;
+  initPiezoBaseline();
+  lastVccStartMs = millis();
+  lastVccReportMs = lastVccStartMs;
+  Serial.print("VER:");
+  Serial.println(FIRMWARE_VERSION);
+  if (currentVccMv > 0) {
+    sendVccReport();
+  }
   Serial.println("SYSTEM:READY"); 
 }
 
@@ -410,8 +531,7 @@ void loop() {
             lastHitTime = currentMillis;
             lastPiezoBlockTime = currentMillis;
             piezoTriggered = false;
-            piezoSpikeCounter = 0;
-            piezoHitTime = 0;
+                    piezoHitTime = 0;
           }
         } else {
           // Kontakt wird gehalten -> Stuck-Prüfung (1000 ms)
@@ -419,8 +539,7 @@ void loop() {
             segStuck[r][c] = true;
             anyStuckActive = true;
             piezoTriggered = false;
-            piezoSpikeCounter = 0;
-            piezoHitTime = 0;
+                    piezoHitTime = 0;
             lastPiezoBlockTime = currentMillis;
             Serial.print("STUCK:");
             Serial.println(dartBoard[r][c]);
@@ -453,27 +572,30 @@ void loop() {
     reportCurrentStuckState();
   }
 
-  // 2. Piezo-Auswertung mit Einschlag-Bestätigung (während Stuck komplett pausiert)
-  if (!anyStuckActive && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
+  // 2. Piezo-Auswertung (1,1V-Referenz + automatischer Ruhepegel-Abzug + schneller Burst-Check)
+  if (!anyStuckActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
     int piezoValue = analogRead(piezoPin);
+    int baseline = (int)(piezoBaselineX16 >> 4);
+    int delta = piezoValue - baseline;
+
     if (!piezoTriggered) {
-      if (piezoValue >= piezoThreshold) {
-        if (piezoSpikeCounter == 0) {
-          piezoFirstSpikeTime = currentMillis;
-        }
-        piezoSpikeCounter++;
-        if (piezoSpikeCounter >= piezoConfirmCount) {
+      if (delta >= piezoThreshold) {
+        // Schneller Burst-Check (ohne Matrix-Blindzeit dazwischen) filtert Einzel-Störspitzen
+        delayMicroseconds(60);
+        int burst1 = analogRead(piezoPin) - baseline;
+        delayMicroseconds(60);
+        int burst2 = analogRead(piezoPin) - baseline;
+        if (burst1 >= piezoThreshold || burst2 >= piezoThreshold || delta >= (piezoThreshold + 4)) {
           piezoTriggered = true;
           piezoHitTime = currentMillis;
-          piezoSpikeCounter = 0;
         }
-      } else if (piezoSpikeCounter > 0 && (currentMillis - piezoFirstSpikeTime > 15)) {
-        piezoSpikeCounter = 0;
+      } else {
+        // Ruhepegel langsam nachführen (Gleitender Mittelwert, Alpha = 1/16)
+        piezoBaselineX16 = piezoBaselineX16 - (piezoBaselineX16 >> 4) + piezoValue;
       }
     }
   } else {
     piezoTriggered = false;
-    piezoSpikeCounter = 0;
     piezoHitTime = 0;
   }
 
@@ -481,7 +603,6 @@ void loop() {
   if (!anyStuckActive && piezoTriggered && (currentMillis - piezoHitTime >= piezoMatrixWaitTime)) {
     Serial.println("MISS:1");
     piezoTriggered = false; 
-    piezoSpikeCounter = 0;
     piezoHitTime = 0;
     lastPiezoBlockTime = currentMillis;
   }
@@ -536,4 +657,48 @@ void loop() {
     comboTimer = 0;
     comboTriggered = false;
   }
+
+  // 4. Nicht-blockierende 5V-Spannungsmessung (mit sauberer AREF-Umschaltung & GND-Entladung)
+#if defined(__AVR_ATmega2560__)
+  if (vccMeasurePhase == 0) {
+    if (!piezoTriggered && (currentMillis - lastVccStartMs >= vccSampleIntervalMs)) {
+      ADCSRB &= ~_BV(MUX5);
+      ADMUX = _BV(REFS0) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
+      vccMuxSetMicros = micros();
+      vccMeasurePhase = 1;
+    }
+  } else if (vccMeasurePhase == 1) {
+    if (micros() - vccMuxSetMicros >= 2500UL) {
+      ADCSRA |= _BV(ADSC);
+      while (bit_is_set(ADCSRA, ADSC));
+      uint16_t adc = ADC;
+
+      // Zurück auf interne 1,1V-Referenz + internen GND-Kanal schalten, AREF-Kondensator 30 ms einschwingen lassen
+      ADMUX = _BV(REFS1) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1) | _BV(MUX0);
+      vccSettleStartMs = currentMillis;
+      vccMeasurePhase = 2;
+
+      if (adc > 0) {
+        uint16_t mv = (uint16_t)(1126400UL / (uint32_t)adc);
+        if (mv >= 3000 && mv <= 6000) {
+          currentVccMv = mv;
+          bool isNewMin = (minVccMv == 0 || mv < minVccMv);
+          if (isNewMin) {
+            minVccMv = mv;
+          }
+          if (isNewMin || (currentMillis - lastVccReportMs >= vccReportIntervalMs)) {
+            lastVccReportMs = currentMillis;
+            sendVccReport();
+          }
+        }
+      }
+    }
+  } else if (vccMeasurePhase == 2) {
+    if (currentMillis - vccSettleStartMs >= arefSettleMs) {
+      selectPiezoAdcMode();
+      vccMeasurePhase = 0;
+      lastVccStartMs = currentMillis;
+    }
+  }
+#endif
 }
