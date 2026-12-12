@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.5
+# Version: 1.5.6
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.5"
+VERSION = "1.5.6"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -30,7 +30,8 @@ DEFAULT_SETTINGS = {
     "mapper": "display_mapper_Vision_Dart", 
     "branch": "stable",
     "ir_enabled": True,
-    "piezo_threshold": 18,
+    "piezo_enabled": True,
+    "piezo_threshold": 30,
     "wifi_ssid": "",
     "wifi_password": "",
     "mqtt_broker": "broker.emqx.io",
@@ -1929,6 +1930,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
         old_branch = settings.get("branch", "stable")
         old_ir = bool(settings.get("ir_enabled", True))
         settings["ir_enabled"] = old_ir
+        old_piezo = bool(settings.get("piezo_enabled", True))
+        settings["piezo_enabled"] = old_piezo
         
         available_formats = ["4:3", "16:9"]
         available_mappers = get_available_mappers()
@@ -1946,6 +1949,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             ("Bildschirmformat (Auflösung)", "format"),
             ("Hardware Display-Mapper", "mapper"),
             ("IR-Sensor (Spielerwechsel-Erkennung)", "ir"),
+            ("Piezo-Sensor (Fehlwurf-Erkennung)", "piezo"),
             ("GitHub Update-Kanal (Branch)", "branch"),
             ("System-Update (Online via GitHub)", "update")
         ]
@@ -1999,8 +2003,20 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                                 pass
                         save_settings(settings)
                     elif sel_item == 3:
-                        settings["branch"] = available_branches[(available_branches.index(settings["branch"]) + 1) % len(available_branches)]
+                        settings["piezo_enabled"] = not bool(settings.get("piezo_enabled", True))
+                        if ser:
+                            try:
+                                if hasattr(ser, "set_piezo_enabled"):
+                                    ser.set_piezo_enabled(settings["piezo_enabled"])
+                                else:
+                                    ser.write(b"PIEZO:ON\n" if settings["piezo_enabled"] else b"PIEZO:OFF\n")
+                                    ser.flush()
+                            except Exception:
+                                pass
+                        save_settings(settings)
                     elif sel_item == 4:
+                        settings["branch"] = available_branches[(available_branches.index(settings["branch"]) + 1) % len(available_branches)]
+                    elif sel_item == 5:
                         save_settings(settings)
                         do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, settings["branch"])
             
@@ -2011,7 +2027,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             card_w = int(box_w * 0.86)
             card_x = box_x + (box_w - card_w) // 2
             start_y = box_y + int(box_h * 0.15)
-            slot_h = int(box_h * 0.138)
+            slot_h = int(box_h * 0.118)
 
             for i, (label_txt, key_id) in enumerate(menu_items):
                 is_sel = (i == sel_item)
@@ -2026,6 +2042,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     val_str = f"{settings['branch'].upper()}  ({'Empfohlene Release-Version' if settings['branch'] == 'stable' else 'Entwickler-Testversion'})"
                 elif key_id == "ir":
                     val_str = "AKTIV (AN)" if settings.get("ir_enabled", True) else "DEAKTIVIERT (AUS)"
+                elif key_id == "piezo":
+                    val_str = "AKTIV (AN)" if settings.get("piezo_enabled", True) else "DEAKTIVIERT (AUS)"
                 else:
                     val_str = "[ BLAUE TASTE DRÜCKEN ZUM STARTEN ]"
 
@@ -2064,11 +2082,20 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     ser.flush()
             except Exception:
                 pass
+        if bool(settings.get("piezo_enabled", True)) != old_piezo and ser:
+            try:
+                if hasattr(ser, "set_piezo_enabled"):
+                    ser.set_piezo_enabled(settings.get("piezo_enabled", True))
+                else:
+                    ser.write(b"PIEZO:ON\n" if settings.get("piezo_enabled", True) else b"PIEZO:OFF\n")
+                    ser.flush()
+            except Exception:
+                pass
         if settings["format"] != old_format or settings["mapper"] != old_mapper or settings.get("branch") != old_branch:
             save_settings(settings)
             pygame.quit()
             os.execv(sys.executable, ['python3'] + sys.argv)
-        elif bool(settings.get("ir_enabled", True)) != old_ir:
+        elif bool(settings.get("ir_enabled", True)) != old_ir or bool(settings.get("piezo_enabled", True)) != old_piezo:
             save_settings(settings)
 
     elif option_name in ("WLAN & Einrichtung", "WLAN & WPS", "WLAN-Hotspot (Setup)"):
@@ -2316,7 +2343,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             "MISS:1": "Fehlwurf (Piezo)", 
             "IR:DETECT": "Infrarot-Sensor"
         }
-        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 1, 100, 18
+        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 10, 200, 30
         try:
             piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(current_settings.get("piezo_threshold", PIEZO_DEFAULT))))
         except Exception:
@@ -2424,12 +2451,13 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
 
             elif option_name == "Sensoren":
                 ir_enabled = bool(current_settings.get("ir_enabled", True))
+                piezo_enabled = bool(current_settings.get("piezo_enabled", True))
                 card_w = int(box_w * 0.80)
                 card_x = box_x + (box_w - card_w) // 2
                 y_sens = box_y + int(box_h * 0.145)
                 slot_h = int(box_h * 0.083)
                 for key, name in sensor_names.items():
-                    if key == "IR:DETECT" and not ir_enabled:
+                    if (key == "IR:DETECT" and not ir_enabled) or (key == "MISS:1" and not piezo_enabled):
                         bg_c = (42, 16, 22)
                         bd_c = NEON_RED
                         txt_c = NEON_RED
@@ -2449,16 +2477,28 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 # Piezo-Empfindlichkeit Live-Steuerung
                 pz_y = y_sens + int(box_h * 0.015)
                 pz_h = int(box_h * 0.125)
-                pygame.draw.rect(screen, (14, 34, 48), (card_x, pz_y, card_w, pz_h), border_radius=10)
-                pygame.draw.rect(screen, GOLD, (card_x, pz_y, card_w, pz_h), width=2, border_radius=10)
-                pz_title = font.render(
-                    f"PIEZO-SCHWELLWERT:  {piezo_threshold}   (Standard: {PIEZO_DEFAULT}  |  kleiner = empfindlicher)",
-                    True, GOLD
-                )
-                pz_ctrl = small_font.render(
-                    "ROT: -1 (empfindlicher)   |   GRAU: +1 (unempfindlicher)   |   BLAU: Reset (18)",
-                    True, NEON_CYAN
-                )
+                pz_bg = (14, 34, 48) if piezo_enabled else (42, 16, 22)
+                pz_bd = GOLD if piezo_enabled else NEON_RED
+                pygame.draw.rect(screen, pz_bg, (card_x, pz_y, card_w, pz_h), border_radius=10)
+                pygame.draw.rect(screen, pz_bd, (card_x, pz_y, card_w, pz_h), width=2, border_radius=10)
+                if piezo_enabled:
+                    pz_title = font.render(
+                        f"PIEZO-SCHWELLWERT:  {piezo_threshold}   (Standard: {PIEZO_DEFAULT}  |  Bereich: {PIEZO_MIN}–{PIEZO_MAX})",
+                        True, GOLD
+                    )
+                    pz_ctrl = small_font.render(
+                        f"ROT: -1 (empfindlicher)   |   GRAU: +1 (unempfindlicher)   |   BLAU: Reset ({PIEZO_DEFAULT})",
+                        True, NEON_CYAN
+                    )
+                else:
+                    pz_title = font.render(
+                        f"PIEZO-SENSOR DEAKTIVIERT   (Schwellwert: {piezo_threshold}  |  Standard: {PIEZO_DEFAULT})",
+                        True, NEON_RED
+                    )
+                    pz_ctrl = small_font.render(
+                        f"Aktivierung unter Einstellungen & Update   |   ROT: -1   |   GRAU: +1   |   BLAU: Reset ({PIEZO_DEFAULT})",
+                        True, (220, 180, 185)
+                    )
                 screen.blit(pz_title, ((sw - pz_title.get_width()) // 2, pz_y + int(pz_h * 0.16)))
                 screen.blit(pz_ctrl, ((sw - pz_ctrl.get_width()) // 2, pz_y + int(pz_h * 0.58)))
 
