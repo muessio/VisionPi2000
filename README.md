@@ -176,17 +176,18 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 
 ## 📝 Changelog
 
-### 11.12.2026 – Piezo-Feinabstimmung, Wurf-Rückgängigmachen & 5V-Überwachung (`v1.3.2`)
+### 11.12.2026 – Piezo-Steuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5V-Überwachung (`v1.3.2`)
 
 - **Hauptmenü (`visionpi.py` v1.3.2):**
-  - **Piezo-Schwellwert-Abgleich:** `ArduinoSerialProxy` überträgt den eingestellten `piezo_threshold` beim Start, nach der Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY` an den Arduino.
+  - **Piezo-Schwellwert & Abschaltung:** `ArduinoSerialProxy` synchronisiert `piezo_enabled` und `piezo_threshold` (`10..200`, Standard `30`) beim Start, nach der Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY` an den Arduino und filtert `MISS:1` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
   - **5V-Spannung & System-Overlay (`v1.3.1`):** Liest die aktuellen Spannungswerte aus, merkt sich den niedrigsten Wert in der `voltage_log.json` auf der Boot-Partition, zeigt die 5V-Spannung im Overlay (`ROT` + `BLAU` + `GRAU`) farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
 - **Service-Menü (`game_service.py` v1.5.6):**
-  - **Piezo-Schwellwert in der Sensoren-Diagnose:** Der Schwellwert (`1..100`) lässt sich direkt mit `ROT` (`-1`), `GRAU` (`+1`) und `BLAU` (Reset auf `18`) anpassen und per `SPIELERWECHSEL` dauerhaft in der `settings.json` speichern.
+  - **Piezo-Sensor-Schalter:** Neuer Menüpunkt *„Piezo-Sensor (Fehlwurf-Erkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
+  - **Piezo-Schwellwert in der Sensoren-Diagnose:** Der Schwellwert (`10..200`) lässt sich direkt mit `ROT` (`-1`), `GRAU` (`+1`) und `BLAU` (Reset auf `30`) anpassen und per `SPIELERWECHSEL` dauerhaft in der `settings.json` speichern; ein deaktivierter Piezo-Sensor wird eindeutig in Rot angezeigt.
 - **Alle Spielmodule:**
   - **Wurf rückgängig machen (Undo):** Pro Spieler lassen sich bis zu 3 Würfe je Runde zurücknehmen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
-- **Arduino-Firmware (`v1.8.3` / `v1.8.0`):**
-  - **Piezo-Auswertung (`v1.8.3`):** Verfeinerte Erkennung mit automatischem Ruhepegel-Abzug.
+- **Arduino-Firmware (`v1.8.4` / `v1.8.0`):**
+  - **Piezo-Auswertung & Abschaltung (`v1.8.4`):** Auswertung über die interne 1,1-V-Referenz mit automatischem Ruhepegel-Abzug, angepasstem Schwellwertbereich (`10..200`, Standard `30`) sowie seriellen Befehlen `PIEZO:ON` und `PIEZO:OFF`.
   - **5V-Überwachung & Versionsabfrage (`v1.8.0`):** Integrierte Messung der 5V-Busspannung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Abfrage per `VER?`.
 - **Web-Streamer (`web_streamer.py` v1.2.0):**
   - **5V-Spannungsanzeige im Webstream:** Zeigt die aktuelle 5V-Spannung, das Sitzungs-Minimum und den gespeicherten Tiefstwert inklusive Reset-Funktion direkt im Browser an – inklusive Hinweis, falls noch eine ältere Arduino-Firmware installiert ist.
