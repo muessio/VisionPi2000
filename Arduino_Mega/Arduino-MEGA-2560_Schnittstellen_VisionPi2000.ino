@@ -1,7 +1,7 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.4 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + VER? + 5V VCC-Monitor)
+// Version 1.8.4 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + VERSION + 5V VCC-Monitor)
 // =================================================================================
 
 const char* FIRMWARE_VERSION = "1.8.4";
