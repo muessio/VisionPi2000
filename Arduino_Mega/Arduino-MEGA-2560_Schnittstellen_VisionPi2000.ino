@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.3 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO 1.1V-Ref & Baseline + VER? + 5V VCC-Monitor)
+// Version 1.8.4 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + VER? + 5V VCC-Monitor)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.3";
+const char* FIRMWARE_VERSION = "1.8.4";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -60,9 +60,10 @@ const int debounceDelay = 250;          // Globale Matrix-Entprellung nach Treff
 const int piezoDebounceDelay = 500;     // Piezo-Sperrzeit nach Treffer/Fehlwurf (ms)
 unsigned long piezoHitTime = 0;
 bool piezoTriggered = false;
-int piezoThreshold = 18;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 18, Bereich: 1..100, 1.1V-Ref)
-const int PIEZO_THRESHOLD_MIN = 1;
-const int PIEZO_THRESHOLD_MAX = 100;
+bool piezoSensorEnabled = true;
+int piezoThreshold = 30;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 30, Bereich: 10..200, 1.1V-Ref)
+const int PIEZO_THRESHOLD_MIN = 10;
+const int PIEZO_THRESHOLD_MAX = 200;
 int32_t piezoBaselineX16 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x16)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
 
@@ -348,6 +349,16 @@ void processSerialCommand(String command) {
   else if (command == "IR:ON") {
     irSensorEnabled = true;
   }
+  else if (command == "PIEZO:OFF") {
+    piezoSensorEnabled = false;
+    piezoTriggered = false;
+    piezoHitTime = 0;
+  }
+  else if (command == "PIEZO:ON") {
+    piezoSensorEnabled = true;
+    piezoTriggered = false;
+    piezoHitTime = 0;
+  }
   else if (command == "PIEZO?") {
     Serial.print("PIEZO:");
     Serial.println(piezoThreshold);
@@ -573,7 +584,7 @@ void loop() {
   }
 
   // 2. Piezo-Auswertung (1,1V-Referenz + automatischer Ruhepegel-Abzug + schneller Burst-Check)
-  if (!anyStuckActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
+  if (piezoSensorEnabled && !anyStuckActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
     int piezoValue = analogRead(piezoPin);
     int baseline = (int)(piezoBaselineX16 >> 4);
     int delta = piezoValue - baseline;
@@ -600,7 +611,7 @@ void loop() {
   }
 
   // 3. Fehlwurf erst melden, wenn das 130-ms-Matrix-Vorrang-Fenster ohne Matrixtreffer abläuft
-  if (!anyStuckActive && piezoTriggered && (currentMillis - piezoHitTime >= piezoMatrixWaitTime)) {
+  if (piezoSensorEnabled && !anyStuckActive && piezoTriggered && (currentMillis - piezoHitTime >= piezoMatrixWaitTime)) {
     Serial.println("MISS:1");
     piezoTriggered = false; 
     piezoHitTime = 0;
