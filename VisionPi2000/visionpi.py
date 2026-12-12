@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.2-stable
+# Version: 1.3.2-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.2-stable"
+VERSION = "1.3.2-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -190,7 +190,8 @@ def load_settings():
         "mapper": "display_mapper_Vision_Dart", 
         "branch": "stable",
         "ir_enabled": True,
-        "piezo_threshold": 18,
+        "piezo_enabled": True,
+        "piezo_threshold": 30,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -972,11 +973,12 @@ class ArduinoSerialProxy:
     Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Piezo-Schwellwert-Synchronisation,
     Firmware-Versionsabfrage (VER?), 5V-Spannungsüberwachung (VCC) & Web-Remote-Tasten.
     """
-    def __init__(self, ser, display, ir_enabled=True):
+    def __init__(self, ser, display, ir_enabled=True, piezo_enabled=True):
         self._ser = ser
         self._display = display
         self._io_lock = threading.Lock()
         self.ir_enabled = bool(ir_enabled)
+        self.piezo_enabled = bool(piezo_enabled)
         self.firmware_version = ""
         self.port_name = getattr(ser, "port", "") if ser is not None else ""
 
@@ -1183,11 +1185,24 @@ class ArduinoSerialProxy:
                 except Exception:
                     pass
 
+    def set_piezo_enabled(self, enabled):
+        self.piezo_enabled = bool(enabled)
+        if self._ser is not None:
+            acquired = self._io_lock.acquire(timeout=0.5)
+            try:
+                self._ser.write(b"PIEZO:ON\n" if self.piezo_enabled else b"PIEZO:OFF\n")
+                self._ser.flush()
+            except Exception:
+                pass
+            finally:
+                if acquired:
+                    self._io_lock.release()
+
     def set_piezo_threshold(self, threshold):
         try:
-            val = max(1, min(100, int(threshold)))
+            val = max(10, min(200, int(threshold)))
         except Exception:
-            val = 18
+            val = 30
         if self._ser is not None:
             acquired = self._io_lock.acquire(timeout=0.5)
             try:
@@ -1202,7 +1217,8 @@ class ArduinoSerialProxy:
 
     def apply_piezo_threshold_from_settings(self):
         cur_settings = load_settings()
-        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 18))
+        self.set_piezo_enabled(bool(cur_settings.get("piezo_enabled", True)))
+        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 30))
 
     @property
     def in_waiting(self):
@@ -1230,6 +1246,8 @@ class ArduinoSerialProxy:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
                 if line == "IR:DETECT" and not self.ir_enabled:
+                    return b""
+                if line == "MISS:1" and not self.piezo_enabled:
                     return b""
                 if self._consume_telemetry_line(line):
                     return b""
@@ -1346,11 +1364,13 @@ def main():
             pass
     
     ir_enabled = bool(settings.get("ir_enabled", True))
+    piezo_enabled = bool(settings.get("piezo_enabled", True))
     raw_ser = init_serial()
     display = LoewenDisplay(raw_ser)
-    ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled)
+    ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled, piezo_enabled=piezo_enabled)
     ser.set_ir_enabled(ir_enabled)
-    ser.set_piezo_threshold(settings.get("piezo_threshold", 18))
+    ser.set_piezo_enabled(piezo_enabled)
+    ser.set_piezo_threshold(settings.get("piezo_threshold", 30))
     ser.query_firmware_version(timeout=0.45)
     pygame._vp2000_versions = {
         "Hauptmenü (visionpi.py)": VERSION,
@@ -1743,7 +1763,8 @@ def main():
                     _WIFI_BG_STOP.clear()
                     settings = load_settings()
                     ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
-                    ser.set_piezo_threshold(settings.get("piezo_threshold", 18))
+                    ser.set_piezo_enabled(bool(settings.get("piezo_enabled", True)))
+                    ser.set_piezo_threshold(settings.get("piezo_threshold", 30))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()
