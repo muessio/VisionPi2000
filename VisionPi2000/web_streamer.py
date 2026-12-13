@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.0
+# Version: 1.2.1
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -390,11 +390,11 @@ def _encoder_worker():
             sw, sh = src.get_width(), src.get_height()
             is_16_9 = (sw / float(sh)) > 1.5
 
-            # Kompakte Stream-Auflösung halbiert CPU- & WLAN-Last und verhindert träge Remote-Klicks
-            if is_16_9 and (sw > 960 or sh > 540):
-                target_size = (960, 540)
-            elif (not is_16_9) and (sw > 800 or sh > 600):
-                target_size = (800, 600)
+            # 1:1 Durchreichung für 1280x720 (16:9) & 1024x768 (4:3); Full-HD (1920x1080) wird auf HD (1280x720) skaliert
+            if is_16_9 and (sw > 1280 or sh > 720):
+                target_size = (1280, 720)
+            elif (not is_16_9) and (sw > 1024 or sh > 768):
+                target_size = (1024, 768)
             else:
                 target_size = None
 
