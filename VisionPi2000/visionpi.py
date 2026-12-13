@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.2-main
+# Version: 1.3.3-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.2-main"
+VERSION = "1.3.3-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -1325,7 +1325,8 @@ def main():
     pygame._vp2000_wifi_state = _WIFI_WATCHDOG_STATE
     threading.Thread(target=ensure_wifi_connection, args=(settings,), daemon=True).start()
     
-    is_16_9 = (settings.get("format", "4:3") == "16:9")
+    screen_format = str(settings.get("format", "4:3"))
+    is_16_9 = screen_format in ("16:9", "16:9_720")
     mapper_name = settings.get("mapper", "display_mapper_Vision_Dart")
     
     try:
@@ -1336,8 +1337,10 @@ def main():
         import display_mapper_Vision_Dart
         LoewenDisplay = display_mapper_Vision_Dart.LoewenDisplay
         
-    if is_16_9:
+    if screen_format == "16:9":
         TARGET_WIDTH, TARGET_HEIGHT = 1920, 1080
+    elif screen_format == "16:9_720":
+        TARGET_WIDTH, TARGET_HEIGHT = 1280, 720
     else:
         TARGET_WIDTH, TARGET_HEIGHT = 1024, 768
 

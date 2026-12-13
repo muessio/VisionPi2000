@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.6
+# Version: 1.5.7
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -21,7 +21,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.6"
+VERSION = "1.5.7"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -1886,7 +1886,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
     if not hasattr(pygame, "_vp2000_cache"):
         pygame._vp2000_cache = {}
     _cache = pygame._vp2000_cache
-    is_16_9 = (current_settings.get("format", "4:3") == "16:9") or ((sw / float(sh)) > 1.5)
+    is_16_9 = str(current_settings.get("format", "4:3")).startswith("16:9") or ((sw / float(sh)) > 1.5)
     bg_key = f"bg_{sw}_{sh}_{is_16_9}"
     bg_img = _cache.get(bg_key)
     if bg_img is None:
@@ -1933,7 +1933,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
         old_piezo = bool(settings.get("piezo_enabled", True))
         settings["piezo_enabled"] = old_piezo
         
-        available_formats = ["4:3", "16:9"]
+        available_formats = ["4:3", "16:9_720", "16:9"]
         available_mappers = get_available_mappers()
         available_branches = ["stable", "main"]
         
@@ -2035,7 +2035,12 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 ch = slot_h - 12
 
                 if key_id == "format":
-                    val_str = f"{settings['format']}  ({'1920x1080 Full-HD' if settings['format'] == '16:9' else '1024x768 Klassik'})"
+                    if settings['format'] == '16:9':
+                        val_str = "16:9  (1920x1080 Full-HD)"
+                    elif settings['format'] == '16:9_720':
+                        val_str = "16:9  (1280x720 HD)"
+                    else:
+                        val_str = "4:3  (1024x768 Klassik)"
                 elif key_id == "mapper":
                     val_str = settings["mapper"].replace(".py", "")
                 elif key_id == "branch":
