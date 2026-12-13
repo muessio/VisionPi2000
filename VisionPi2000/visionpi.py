@@ -191,7 +191,7 @@ def load_settings():
         "branch": "stable",
         "ir_enabled": True,
         "piezo_enabled": True,
-        "piezo_threshold": 30,
+        "piezo_threshold": 60,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -1202,7 +1202,7 @@ class ArduinoSerialProxy:
         try:
             val = max(10, min(200, int(threshold)))
         except Exception:
-            val = 30
+            val = 60
         if self._ser is not None:
             acquired = self._io_lock.acquire(timeout=0.5)
             try:
@@ -1218,7 +1218,7 @@ class ArduinoSerialProxy:
     def apply_piezo_threshold_from_settings(self):
         cur_settings = load_settings()
         self.set_piezo_enabled(bool(cur_settings.get("piezo_enabled", True)))
-        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 30))
+        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 60))
 
     @property
     def in_waiting(self):
@@ -1380,7 +1380,7 @@ def main():
     ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled, piezo_enabled=piezo_enabled)
     ser.set_ir_enabled(ir_enabled)
     ser.set_piezo_enabled(piezo_enabled)
-    ser.set_piezo_threshold(settings.get("piezo_threshold", 30))
+    ser.set_piezo_threshold(settings.get("piezo_threshold", 60))
     ser.query_firmware_version(timeout=0.45)
     pygame._vp2000_versions = {
         "Hauptmenü (visionpi.py)": VERSION,
@@ -1774,7 +1774,7 @@ def main():
                     settings = load_settings()
                     ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
                     ser.set_piezo_enabled(bool(settings.get("piezo_enabled", True)))
-                    ser.set_piezo_threshold(settings.get("piezo_threshold", 30))
+                    ser.set_piezo_threshold(settings.get("piezo_threshold", 60))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()
