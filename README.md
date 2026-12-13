@@ -193,7 +193,7 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 - **Service-Menü (`game_service.py` v1.5.7):**
   - **3-stufige Format-Auswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
 - **Web-Streamer (`web_streamer.py` v1.2.1):**
-  - **1:1-Stream-Durchreichung:** `1024×768` (4:3) und `1280×720` (16:9 HD) werden ohne CPU-Skalierung 1:1 an den Browser durchgereicht; nur `1920×1080` (Full-HD) wird auf `1280×720` herunterskaliert.
+  - **1:1-Stream-Durchreichung:** `1024×768` (4:3) und `1280×720` (16:9 HD) werden ohne CPU-Skalierung 1:1 an den Browser durchgereicht. Die Auflösung `1920×1080` (Full-HD) wird auf `1280×720` herunterskaliert.
 
 ### 11.12.2026 – Piezo-Steuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5-V-Überwachung (`v1.3.2`)
 
