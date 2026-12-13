@@ -31,7 +31,7 @@ DEFAULT_SETTINGS = {
     "branch": "stable",
     "ir_enabled": True,
     "piezo_enabled": True,
-    "piezo_threshold": 30,
+    "piezo_threshold": 60,
     "wifi_ssid": "",
     "wifi_password": "",
     "mqtt_broker": "broker.emqx.io",
@@ -2348,7 +2348,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             "MISS:1": "Fehlwurf (Piezo)", 
             "IR:DETECT": "Infrarot-Sensor"
         }
-        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 10, 200, 30
+        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 10, 200, 60
         try:
             piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(current_settings.get("piezo_threshold", PIEZO_DEFAULT))))
         except Exception:
