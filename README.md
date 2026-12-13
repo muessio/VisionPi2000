@@ -184,7 +184,7 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 ### 13.12.2026 – Neue 16:9-HD-Auflösung (`1280×720`), 1:1-Webstream & proportionales Menü-Layout (`v1.3.4`)
 
 - **Hauptmenü (`visionpi.py` v1.3.4):**
-  - **Dritte Bildschirmauflösung (`16:9_720` / `1280×720`):** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl – senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
+  - **Dritte Bildschirmauflösung:** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl – senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
   - **Proportionales Spalten-Layout:** Alle Abstände, Ecken und Zeilenabstände in `draw_column()` skalieren nun relativ zur Spaltengröße, sodass `4:3`, `1280×720` und `1920×1080` optisch einheitlich dargestellt werden.
 - **Service-Menü (`game_service.py` v1.5.7):**
   - **3-stufige Format-Auswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
