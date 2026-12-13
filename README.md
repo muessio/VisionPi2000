@@ -44,9 +44,9 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
   - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9 Runden Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
   - **Solo- / Bot-Modus (*Bullseye-Berry*):** Animierter Computergegner in 3 Schwierigkeitsstufen (Stufe 1: Original, Stufe 2: Cyber, Stufe 3: Ninja) für bis zu 7 menschliche Mitspieler (bei 8 menschlichen Spielern wird der Bot automatisch ausgeblendet).
 - **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* (inklusive QR-Code-Raumanzeige für parallelen Videostream) bei.
-- **Integrierter Web-Streamer & neue Smartphone-Web-Fernsteuerung:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (`1280x720` bei 16:9 bzw. `1024x768` bei 4:3) eine **neu entwickelte, reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung für minimale Latenz) steuern – inklusive ein-/ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
+- **Integrierter Web-Streamer, Smartphone-Web-Fernsteuerung & Live-Diagnose:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (**1:1 ohne Downscaling** bei `1280x720` HD und `1024x768` 4:3; Full-HD `1920x1080` wird auf `1280x720` skaliert) eine **reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets sowie eine **Live-Systemdiagnose** (CPU-Temperatur, RAM, Last, Uptime, 5V-Spannung inkl. Tiefstwert-Log, Arduino-Firmware & WLAN-Status) bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) sowie die 3er-Kombi lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung) steuern – inklusive ein-/ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
 - **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen die SD-Karte.
-- **Native 4:3- & 16:9-Unterstützung:** Volle Unterstützung für klassische 4:3-Monitore (`1024x768`) sowie moderne 16:9-Widescreen-Displays (`1920x1080`), umschaltbar direkt über das Service-Menü oder die `settings.json`.
+- **Native 4:3- & 16:9-Unterstützung (3 Auflösungen):** Volle Unterstützung für klassische 4:3-Monitore (`1024x768 Klassik`) sowie moderne 16:9-Widescreen-Displays wahlweise in **HD (`1280x720`, empfohlen für 1-GB-Pi 4B)** oder **Full-HD (`1920x1080`)** – umschaltbar direkt über das Service-Menü oder die `settings.json` (`"4:3"`, `"16:9_720"`, `"16:9"`). In `1280x720` laufen Animationen und 1:1-Webstream besonders flüssig bei spürbar geringerem RAM-Verbrauch.
 
 ---
 
@@ -55,9 +55,9 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 - **Ausfallsicheres Betriebssystem (Read-Only OverlayFS):** Das System läuft im geschützten Read-Only-Modus (`OverlayFS`). Dadurch sind Dateisystem-Schäden an der SD-Karte ausgeschlossen, wenn der Automat nach dem Spielen direkt über den Hauptschalter stromlos geschaltet wird.
 - **Abgehärtetes Sicherheitskonzept (Fertig-Image / Appliance-Modus):** Im bereitgestellten SD-Karten-Image ist **SSH standardmäßig gesperrt** und es ist **kein Benutzerpasswort hinterlegt**. Es existieren weder Standard-Passwörter noch offene Fernzugriffsports im Heimnetzwerk – Bedienung, Konfiguration und System-Updates erfolgen ausschließlich direkt über den Automaten selbst.
 - **Flexible WLAN-Einrichtung & Konfiguration auf der Boot-Partition:** Obwohl das Hauptsystem schreibgeschützt ist, liegt die zentrale Konfigurationsdatei `settings.json` (für Bildformat, Display-Mapper, MQTT-Broker und WLAN-Daten) per Symlink verknüpft direkt auf der FAT32-Boot-Partition (`/boot/firmware/settings.json`):
-  1. **Über das Service-Menü (WPS):** Im Service-Menü unter „WLAN & WPS“ auf Knopfdruck mit dem Router koppeln.
+  1. **Über das Service-Menü (WPS):** Im Service-Menü unter „WLAN & Einrichtung“ auf Knopfdruck mit dem Router koppeln.
   2. **Über das Service-Menü (WLAN-Hotspot Setup):** Eigenständiger Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (1. WLAN verbinden, 2. Setup-Webseite auf Port `8081` öffnen), Netzwerkliste und automatischem Zurücksetzen in den Station-Modus nach dem Abschluss.
-  3. **Manuell am PC (Offline):** SD-Karte in einen beliebigen PC stecken und die Datei `settings.json` direkt auf dem Laufwerk `bootfs` mit einem Texteditor anpassen (`"wifi_ssid"`, `"wifi_password"`, `"format": "16:9"` oder `"4:3"`).
+  3. **Manuell am PC (Offline):** SD-Karte in einen beliebigen PC stecken und die Datei `settings.json` direkt auf dem Laufwerk `bootfs` mit einem Texteditor anpassen (`"wifi_ssid"`, `"wifi_password"`, `"format": "4:3"`, `"16:9_720"` oder `"16:9"`).
 - **Integriertes Service-Menü, Spieleanleitung & Projekt-Info:** Direkt über das Hauptmenü aufrufbare Module im Cyber-Circuit-Design für Hardware-Diagnose (Matrix-, Sensor-, Lampen- und MAX7219-Tests), WLAN-Setup (WPS & Hotspot), detailliertes Regelwerk aller Spiele (mit Blätterfunktion) und System-Informationen.
 - **Online-Update (OTA) über `stable` oder `main`:** Über das Service-Menü entsperrt das System kurzzeitig die Partition (`/media/root-ro`), lädt den aktuellen Stand aus dem gewählten Branch (`stable` oder `main`) von GitHub in den RAM, bettet benötigte Python-Module (`paho-mqtt`, `qrcode`) direkt Trixie-sicher ein, rüstet die RAM-/System-Optimierungen nach und verriegelt die SD-Karte anschließend sofort wieder.
 
@@ -180,6 +180,16 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 ---
 
 ## 📝 Changelog
+
+### 13.12.2026 – Neue 16:9-HD-Auflösung (`1280×720`), 1:1-Webstream & proportionales Menü-Layout (`v1.3.4`)
+
+- **Hauptmenü (`visionpi.py` v1.3.4):**
+  - **Dritte Bildschirmauflösung (`16:9_720` / `1280×720`):** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl – senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
+  - **Proportionales Spalten-Layout:** Alle Abstände, Ecken und Zeilenabstände in `draw_column()` skalieren nun relativ zur Spaltengröße, sodass `4:3`, `1280×720` und `1920×1080` optisch einheitlich dargestellt werden.
+- **Service-Menü (`game_service.py` v1.5.7):**
+  - **3-stufige Format-Auswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
+- **Web-Streamer (`web_streamer.py` v1.2.1):**
+  - **1:1-Stream-Durchreichung:** `1024×768` (4:3) und `1280×720` (16:9 HD) werden ohne CPU-Skalierung 1:1 an den Browser durchgereicht; nur `1920×1080` (Full-HD) wird auf `1280×720` herunterskaliert.
 
 ### 11.12.2026 – Piezo-Steuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5V-Überwachung (`v1.3.2`)
 
