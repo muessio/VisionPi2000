@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.2-stable
+# Version: 1.3.4-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -44,7 +44,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.2-stable"
+VERSION = "1.3.4-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -1282,23 +1282,30 @@ class ArduinoSerialProxy:
 def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_idx):
     NEON_GREEN = (0, 255, 157)
     GOLD_ACCENT = (255, 205, 45)
-    
-    draw_cyber_frame_colored(screen, x, y, w, h, color, cut=18)
-    
+
+    cut_sz = max(10, int(h * 0.035))
+    pad_x = max(8, int(w * 0.028))
+    title_y = y + max(6, int(h * 0.027))
+    line_y = y + max(24, int(h * 0.089))
+
+    draw_cyber_frame_colored(screen, x, y, w, h, color, cut=cut_sz)
+
     t_surf = title_font.render(title, True, GOLD_ACCENT)
-    screen.blit(t_surf, (x + (w - t_surf.get_width()) // 2, y + 14))
-    pygame.draw.line(screen, NEON_GREEN, (x + 15, y + 46), (x + w - 15, y + 46), 2)
-    
+    screen.blit(t_surf, (x + (w - t_surf.get_width()) // 2, title_y))
+    pygame.draw.line(screen, NEON_GREEN, (x + pad_x, line_y), (x + w - pad_x, line_y), 2)
+
     if not items:
         return
 
-    top_padding = 56
-    bottom_padding = 16
+    top_padding = max(30, int(h * 0.108))
+    bottom_padding = max(8, int(h * 0.031))
     font_h = font.get_height()
     usable_h = max(font_h, h - top_padding - bottom_padding)
 
+    max_gap = max(4, int(h * 0.019))
+    min_gap = max(1, int(h * 0.004))
     total_items = len(items)
-    line_height = min(font_h + 10, max(font_h + 2, usable_h // max(1, total_items)))
+    line_height = min(font_h + max_gap, max(font_h + min_gap, usable_h // max(1, total_items)))
     safe_sel = sel_idx % total_items
 
     y_off = y + top_padding
@@ -1306,7 +1313,7 @@ def draw_column(screen, font, title_font, x, y, w, h, color, title, items, sel_i
         is_sel = (i == safe_sel)
         item_color = NEON_GREEN if is_sel else (255, 255, 255)
         prefix = "▶  " if is_sel else "    "
-        screen.blit(font.render(prefix + item, True, item_color), (x + 15, y_off))
+        screen.blit(font.render(prefix + item, True, item_color), (x + pad_x, y_off))
         y_off += line_height
 
 
@@ -1325,7 +1332,8 @@ def main():
     pygame._vp2000_wifi_state = _WIFI_WATCHDOG_STATE
     threading.Thread(target=ensure_wifi_connection, args=(settings,), daemon=True).start()
     
-    is_16_9 = (settings.get("format", "4:3") == "16:9")
+    screen_format = str(settings.get("format", "4:3"))
+    is_16_9 = screen_format in ("16:9", "16:9_720")
     mapper_name = settings.get("mapper", "display_mapper_Vision_Dart")
     
     try:
@@ -1336,8 +1344,10 @@ def main():
         import display_mapper_Vision_Dart
         LoewenDisplay = display_mapper_Vision_Dart.LoewenDisplay
         
-    if is_16_9:
+    if screen_format == "16:9":
         TARGET_WIDTH, TARGET_HEIGHT = 1920, 1080
+    elif screen_format == "16:9_720":
+        TARGET_WIDTH, TARGET_HEIGHT = 1280, 720
     else:
         TARGET_WIDTH, TARGET_HEIGHT = 1024, 768
 
