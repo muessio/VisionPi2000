@@ -33,7 +33,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 - **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilenzuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
 - **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die Smartphone-Web-Fernbedienung) ausgelegt. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
 - **Wurf-Undo:** Direkte Rücknahme von Fehlwürfen und Fehlauslösungen im Spielbetrieb (bis zu 3 Würfe je Runde, inklusive vollständiger Wiederherstellung von Punktestand und Hardware-Anzeigen).
-- **Piezo-Steuerung (`1,1-V`-Referenz):** Fein auflösende Fehlwurferkennung mit Baseline-Abgleich, Burst-Filter, Live-Schwellwert (`10–200`) und Ein-/Aus-Schalter direkt im Service-Menü.
+- **Piezo-Steuerung (`1,1-V`-Referenz):** Fein auflösende Fehlwurferkennung mit Baseline-Abgleich, Burst-Filter, Live-Schwellwert (`10–200`, Standard `60`) und Ein-/Aus-Schalter direkt im Service-Menü.
 - **IR-Sensor-Steuerung:** Automatische Spielerwechsel-Erkennung per IR-Sensor – bei Bedarf direkt im Service-Menü abschaltbar.
 - **5-V-VCC-Monitor:** Live-Überwachung der 5-V-Versorgungsspannung (inklusive Tiefstwert-Speicherung) im System-Overlay und im Webstream.
 - **Umfangreicher Spielekatalog:**
@@ -190,8 +190,10 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 - **Hauptmenü (`visionpi.py` v1.3.4):**
   - **Dritte Bildschirmauflösung:** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl. Das senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
   - **Proportionales Spalten-Layout:** Alle Abstände, Ecken und Zeilenabstände in `draw_column()` skalieren nun relativ zur Spaltengröße, sodass `4:3`, `1280×720` und `1920×1080` optisch einheitlich dargestellt werden.
+  - **Neuer Piezo-Standardwert (`60`):** Der Standard-Schwellwert für `piezo_threshold` wurde von `30` auf `60` angehoben, um Fehlauslösungen bei Treffern nahe der Spinne zu vermeiden und eine ausgewogene Empfindlichkeit ab Werk zu gewährleisten.
 - **Service-Menü (`game_service.py` v1.5.7):**
   - **3-stufige Format-Auswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
+  - **Piezo-Reset & Initialwert (`60`):** Beim Anlegen der `settings.json` sowie beim Zurücksetzen per `BLAU` in der Sensoren-Diagnose wird nun der neue Standardwert `60` verwendet.
 - **Web-Streamer (`web_streamer.py` v1.2.1):**
   - **1:1-Stream-Durchreichung:** `1024×768` (4:3) und `1280×720` (16:9 HD) werden ohne CPU-Skalierung 1:1 an den Browser durchgereicht. Die Auflösung `1920×1080` (Full-HD) wird auf `1280×720` herunterskaliert.
 
