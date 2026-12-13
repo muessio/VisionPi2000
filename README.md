@@ -3,10 +3,10 @@
 ![Bullseye-Berries](VisionPi2000/Start_16_9.jpg)
 
 **Custom Dartsports Engine • Developed by Oliver Müssig**  
-**Ein alternatives, plattformunabhängiges Source-Available-Software- und Hardwaresystem als Retrofitlösung für klassische elektronische Dartautomaten der 90er- und 2000er-Jahre (z. B. Turnierdart 2000 / Vision Dart Gehäuse).**
+**Ein alternatives, plattformunabhängiges Source-Available-Software- und Hardwaresystem als Retrofit-Lösung für klassische elektronische Dartautomaten der 90er- und 2000er-Jahre (z. B. Turnierdart-2000- oder Vision-Dart-Gehäuse).**
 
 > **Wichtiger rechtlicher Hinweis (Disclaimer):**  
-> *Dieses Projekt ist eine unabhängige, private Hobby-Entwicklung und steht in keinerlei Verbindung, Partnerschaft oder Sponsoring zu den Herstellern der Original-Hardware (wie Löwen-Entertainment o. Ä.). Alle genannten Marken-, Produkt- und Firmennamen sind Eigentum ihrer jeweiligen Inhaber und dienen hier ausschließlich der technischen Identifikation und Kompatibilitätsbeschreibung (Ersatzteil-, Reparatur- und Retrofit-Kontext). Das System greift nicht in geschützte Herstellungsverfahren ein, sondern stellt eine freie, alternative Firmware bereit, um defekte Original-Steuereinheiten privater Altgeräte durch moderne Eigenbau-Komponenten (z. B. Raspberry Pi / Arduino) zu ersetzen.*
+> *Dieses Projekt ist eine unabhängige, private Hobby-Entwicklung und steht in keinerlei Verbindung, Partnerschaft oder Sponsoring zu den Herstellern der Original-Hardware (wie Löwen-Entertainment o. Ä.). Alle genannten Marken-, Produkt- und Firmennamen sind Eigentum ihrer jeweiligen Inhaber und dienen hier ausschließlich der technischen Identifikation und Kompatibilitätsbeschreibung (Ersatzteil-, Reparatur- und Retrofit-Kontext). Das System greift nicht in geschützte Herstellungsverfahren ein, sondern stellt eine freie, alternative Firmware bereit, um defekte Original-Steuereinheiten privater Altgeräte durch moderne Eigenbau-Komponenten (z. B. Raspberry Pi und Arduino) zu ersetzen.*
 
 **Die Nutzung, Modifikation und Weiterverbreitung dieses Projekts ist ausschließlich für private, nicht-kommerzielle Zwecke gestattet. Jegliche kommerzielle Nutzung oder Verwertung ist ausdrücklich untersagt, es sei denn, es liegt eine ausdrückliche schriftliche Genehmigung des Autors vor.**
 
@@ -14,52 +14,56 @@
 
 ## 🎯 Über das Projekt & Zielsetzung
 
-Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turnierdart 2000** oder das **Vision Dart**) sind mechanisch oft unverwüstlich, leiden heute jedoch häufig unter defekten, veralteten oder nicht mehr beschaffbaren Original-Hauptplatinen (CPU-Boards). 
+Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turnierdart 2000** oder das **Vision Dart**) sind mechanisch oft unverwüstlich, leiden heute jedoch häufig unter defekten, veralteten oder nicht mehr beschaffbaren Original-Hauptplatinen (CPU-Boards).
 
-**VisionPi2000** bietet eine nachhaltige Retrofitlösung, um solche Automaten vor dem Elektroschrott zu bewahren. Das Konzept erlaubt es, die **voll funktionsfähige Original-Peripherie** weiterzuverwenden – namentlich:
+**VisionPi2000** bietet eine nachhaltige Retrofit-Lösung, um solche Automaten vor dem Elektroschrott zu bewahren. Das Konzept erlaubt es, die **voll funktionsfähige Original-Peripherie** weiterzuverwenden – namentlich:
 
-- Das originale Gehäuse und die 4×16 Treffer-Matrix,
-- Die originalen kaskadierten MAX7219-basierten LED-/Segmentanzeigen, Cricket-Markierungen, das Bullseye-Icon und die Spieler-Statuslampen,
-- Die originale **5-Tasten-Bedienung** (Rot, Blau, Grau, Start, Spielerwechsel) für die komplette Navigation und Steuerung im Gehäuse – inklusive **autonomer Leuchtmelder-Ansteuerung** (Aus, Dauerlicht, 2-Hz-Blinken) für die Tasten *Start* und *Spielerwechsel* (optional auch vollständig per neuer Smartphone-Web-Fernbedienung steuerbar).
+- das originale Gehäuse und die 4×16-Treffer-Matrix,
+- die originalen, kaskadierten MAX7219-basierten LED-/Segmentanzeigen, Cricket-Markierungen, das Bullseye-Icon sowie die Spieler-Statuslampen,
+- die originale **5-Tasten-Bedienung** (Rot, Blau, Grau, Start, Spielerwechsel) für die komplette Navigation und Steuerung im Gehäuse – inklusive **autonomer Leuchtmelder-Ansteuerung** (Aus, Dauerlicht, 2-Hz-Blinken) für die Tasten *Start* und *Spielerwechsel* (optional auch vollständig per Smartphone-Web-Fernbedienung steuerbar).
 
-*(Hinweis zur Sensorik & Tastenbeleuchtung: Die Wurferkennung für Fehlwürfe und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Für die Beleuchtung der Start- und Spielerwechsel-Taste werden passende Arcade-LED-Birnchen verwendet, die über [dartdoktor.de](https://www.dartdoktor.de) bezogen werden können. Um das Projekt kostengünstig zu halten, wurde bewusst auf separate Transistortreiberstufen verzichtet – die stromsparenden LED-Birnchen werden direkt über die Optokoppler angesteuert).*
+*(Hinweis zur Sensorik & Tastenbeleuchtung: Die Fehlwurferkennung und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Für die Beleuchtung der Start- und Spielerwechsel-Taste kommen passende Arcade-LED-Birnchen zum Einsatz, die über [dartdoktor.de](https://www.dartdoktor.de) bezogen werden können. Um das Projekt kostengünstig zu halten, wurde bewusst auf separate Transistortreiberstufen verzichtet – die stromsparenden LED-Birnchen werden direkt über die Optokoppler angesteuert.)*
 
 ---
 
-## ⚙️ Technische Besonderheiten & Neue Features
+## ⚙️ Technische Besonderheiten & Features
 
-- **Clevere Weiternutzung von Original-Platinenabschnitten:** Um aufwendiges Neulöten oder Adapter-Basteleien an den empfindlichen Flachbandkabeln zu vermeiden, werden gezielt **herausgetrennte Segmente aus dem Original-Platinenboard** (insbesondere die Sektionen mit dem Matrixstecker, der Spannungsversorgung, der Displayspannungsversorgung und dem Tasterstecker) weiterverwendet. Detaillierte Fotos und Anleitungen dazu befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
-- **Speziell für den Raspberry Pi 4B (1 GB RAM) optimiert:** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des Systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer, Live-Streaming und Web-Fernsteuerung absolut stabil auf dem günstigen **Raspberry Pi 4B mit nur 1 GB RAM**. Das senkt die Hardware-Anschaffungskosten spürbar, ohne Kompromisse bei der Performance einzugehen.
-- **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilen-Zuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
-- **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die neue Smartphone-Web-Fernbedienung) optimiert. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
-- **Wurf-Undo:** Direkte Rücknahme von Fehlwürfen und Fehlauslösungen im Spielbetrieb (bis zu 3 Würfe je Runde inklusive Wiederherstellung von Punktestand und Hardware-Anzeigen).
-- **Piezo-Steuerung (`1,1-V`-Referenz):** Fein auflösende Fehlwurferkennung mit Baseline-Abgleich, Burst-Filter, Live-Schwellwert (`10–200`) und Ein-/Aus-Schalter im Service-Menü.
+- **Clevere Weiternutzung von Original-Platinenabschnitten:** Um aufwendiges Neulöten oder Adapter-Basteleien an den empfindlichen Flachbandkabeln zu vermeiden, werden gezielt **herausgetrennte Segmente aus dem Original-Platinenboard** (insbesondere die Sektionen mit Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) weiterverwendet. Detaillierte Fotos und Anleitungen dazu befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
+- **Speziell für den Raspberry Pi 4B (1 GB RAM) optimiert:** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer, Live-Streaming und Web-Fernsteuerung absolut stabil auf dem günstigen **Raspberry Pi 4B mit nur 1 GB RAM**. Das senkt die Anschaffungskosten spürbar, ohne Kompromisse bei der Performance einzugehen.
+- **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilenzuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
+- **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die Smartphone-Web-Fernbedienung) ausgelegt. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
+- **Wurf-Undo:** Direkte Rücknahme von Fehlwürfen und Fehlauslösungen im Spielbetrieb (bis zu 3 Würfe je Runde, inklusive vollständiger Wiederherstellung von Punktestand und Hardware-Anzeigen).
+- **Piezo-Steuerung (`1,1-V`-Referenz):** Fein auflösende Fehlwurferkennung mit Baseline-Abgleich, Burst-Filter, Live-Schwellwert (`10–200`) und Ein-/Aus-Schalter direkt im Service-Menü.
 - **IR-Sensor-Steuerung:** Automatische Spielerwechsel-Erkennung per IR-Sensor – bei Bedarf direkt im Service-Menü abschaltbar.
-- **5V-VCC-Monitor:** Live-Überwachung der 5-V-Versorgungsspannung (inklusive Tiefstwert-Speicherung) im System-Overlay und im Webstream.
+- **5-V-VCC-Monitor:** Live-Überwachung der 5-V-Versorgungsspannung (inklusive Tiefstwert-Speicherung) im System-Overlay und im Webstream.
 - **Umfangreicher Spielekatalog:**
   - **X01 (301 / 501 / 701):** Mit Open In/Out, Double In, Double Out, Master Out sowie echtem **Team-Modus** (2er-Teams für 4, 6 oder 8 Spieler).
   - **Cricket:** Standard, Cut Throat, *You Pick It* (mit Vorab-Zahlenauswahl vor Runde 1) und *Crazy (Zufall)* – inklusive dynamisch skalierender Spielerbalken.
   - **Fruit Splasher:** Exklusives Action-Game mit den Modi *Juice Press* (Standard, Party, Battle-Modus mit Punkte-Klau über Bullseye) sowie *Berry Hunt* (10 oder 15 Runden mit direktem Hardware-Mapping auf die 6 Cricket-Anzeigen und das Bullseye-Symbol) – inklusive flüssiger Delta-Time-Animationen mit Icon-Caching und synchroner 7-Segment-Anzeige nach dem Sieg.
   - **Cyber Rallye:** Etappen-Rennen im Cyber-Circuit-Design (*Sprint 500 km*, *Grand Prix 900 km*, *Battle-Rallye 600 km*) mit Neon-Highway-Streckenkarte, Checkpoint-Schranken, Bullseye-Boxenstopp, *Bullseye-Berry*-Bot sowie Hardware-Mapping (Kilometer auf den Spieleranzeigen, Drittel-Fortschritt auf den Cricket-LEDs).
-  - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9 Runden Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
+  - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9-Runden-Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
   - **Solo- / Bot-Modus (*Bullseye-Berry*):** Animierter Computergegner in 3 Schwierigkeitsstufen (Stufe 1: Original, Stufe 2: Cyber, Stufe 3: Ninja) für bis zu 7 menschliche Mitspieler (bei 8 menschlichen Spielern wird der Bot automatisch ausgeblendet).
-- **Native 4:3- & 16:9-Unterstützung (3 Auflösungen):** Volle Unterstützung für klassische 4:3-Monitore (`1024x768 Klassik`) sowie moderne 16:9-Widescreen-Displays wahlweise in **HD (`1280x720`, empfohlen für 1-GB-Pi 4B)** oder **Full-HD (`1920x1080`)** – umschaltbar direkt über das Service-Menü oder die `settings.json` (`"4:3"`, `"16:9_720"`, `"16:9"`). In `1280x720` laufen Animationen besonders flüssig bei spürbar geringerem RAM-Verbrauch.
-- **Integrierter Web-Streamer, Smartphone-Web-Fernsteuerung & Live-Diagnose:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (**1:1 ohne Downscaling** bei `1280x720` HD und `1024x768` 4:3; Full-HD `1920x1080` wird auf `1280x720` skaliert) eine **reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets sowie eine **Live-Systemdiagnose** (CPU-Temperatur, RAM, Last, Uptime, 5V-Spannung inkl. Tiefstwert-Log, Arduino-Firmware & WLAN-Status) bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) sowie die 3er-Kombi lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung) steuern – inklusive ein-/ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
-- **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* (inklusive QR-Code-Raumanzeige für parallelen Videostream) bei.
-- **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen die SD-Karte.
+- **Native 4:3- & 16:9-Unterstützung (3 Auflösungen):** Volle Unterstützung für klassische 4:3-Monitore (`1024×768 Klassik`) sowie moderne 16:9-Widescreen-Displays – wahlweise in **HD (`1280×720`, empfohlen für den 1-GB-Pi 4B)** oder **Full-HD (`1920×1080`)**. Die Auswahl erfolgt direkt über das Service-Menü oder die `settings.json` (`"4:3"`, `"16:9_720"`, `"16:9"`). In `1280×720` laufen Animationen besonders flüssig bei spürbar geringerem RAM-Verbrauch.
+- **Integrierter Web-Streamer, Smartphone-Web-Fernsteuerung & Live-Diagnose:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (**1:1 ohne Downscaling** bei `1280×720` HD und `1024×768` 4:3; Full-HD `1920×1080` wird auf `1280×720` skaliert) eine **reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets sowie eine **Live-Systemdiagnose** (CPU-Temperatur, RAM, Last, Uptime, 5-V-Spannung inkl. Tiefstwert-Log, Arduino-Firmware & WLAN-Status) bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) sowie die 3er-Kombi lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung) steuern – inklusive ein- und ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
+- **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder das lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* bei – inklusive QR-Code-Raumanzeige für einen parallelen Videostream.
+- **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen gleichzeitig die SD-Karte.
 
 ---
 
 ## 🛠️ System-Eigenschaften & Betriebssystem-Hinweise (ab Version 1.1.13 / Stable)
 
-- **Ausfallsicheres Betriebssystem (Read-Only OverlayFS):** Das System läuft im geschützten Read-Only-Modus (`OverlayFS`). Dadurch sind Dateisystem-Schäden an der SD-Karte ausgeschlossen, wenn der Automat nach dem Spielen direkt über den Hauptschalter stromlos geschaltet wird.
+- **Ausfallsicheres Betriebssystem (Read-Only OverlayFS):** Das System läuft im geschützten Read-Only-Modus (`OverlayFS`). Dadurch sind Dateisystem-Schäden an der SD-Karte ausgeschlossen, selbst wenn der Automat nach dem Spielen direkt über den Hauptschalter stromlos geschaltet wird.
 - **Verbessertes Sicherheitskonzept (Fertig-Image / Appliance-Modus):** Im bereitgestellten SD-Karten-Image ist **SSH standardmäßig gesperrt** und es ist **kein Benutzerpasswort hinterlegt**. Es existieren weder Standard-Passwörter noch offene Fernzugriffsports im Heimnetzwerk – Bedienung, Konfiguration und System-Updates erfolgen ausschließlich direkt über den Automaten selbst.
-- **Flexible WLAN-Einrichtung & Konfiguration auf der Boot-Partition:** Obwohl das Hauptsystem schreibgeschützt ist, liegt die zentrale Konfigurationsdatei `settings.json` (für Bildformat, Display-Mapper, MQTT-Broker und WLAN-Daten) per Symlink verknüpft direkt auf der FAT32-Boot-Partition (`/boot/firmware/settings.json`):
-    I. **Über das Service-Menü (WPS):** Im Service-Menü unter „WLAN & Einrichtung“ auf Knopfdruck mit dem Router koppeln.
-    II. **Über das Service-Menü (WLAN-Hotspot Setup):** Eigenständiger Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (1. WLAN verbinden, 2. Setup-Webseite auf Port `8081` öffnen), Netzwerkliste und automatischem Zurücksetzen in den Station-Modus nach dem Abschluss.
-    III. **Manuell am PC (Offline):** SD-Karte in einen beliebigen PC stecken und die Datei `settings.json` direkt auf dem Laufwerk `bootfs` mit einem Texteditor anpassen (`"wifi_ssid"`, `"wifi_password"`, `"format": "4:3"`, `"16:9_720"` oder `"16:9"`).
-- **Integriertes Service-Menü, Spieleanleitung & Projekt-Info:** Direkt über das Hauptmenü aufrufbare Module im Cyber-Circuit-Design für Hardware-Diagnose (Matrix-, Sensor-, Lampen- und MAX7219-Tests), WLAN-Setup (WPS & Hotspot), detailliertes Regelwerk aller Spiele (mit Blätterfunktion) und System-Informationen.
-- **Online-Update (OTA) über `stable` oder `main`:** Über das Service-Menü entsperrt das System kurzzeitig die Partition (`/media/root-ro`), lädt den aktuellen Stand aus dem gewählten Branch (`stable` oder `main`) von GitHub in den RAM, bettet benötigte Python-Module (`paho-mqtt`, `qrcode`) direkt Trixie-sicher ein, rüstet die RAM-/System-Optimierungen nach und verriegelt die SD-Karte anschließend sofort wieder.
+- **Flexible WLAN-Einrichtung & Konfiguration auf der Boot-Partition:** Obwohl das Hauptsystem schreibgeschützt ist, liegt die zentrale Konfigurationsdatei `settings.json` (für Bildformat, Display-Mapper, MQTT-Broker und WLAN-Daten) per Symlink verknüpft direkt auf der FAT32-Boot-Partition (`/boot/firmware/settings.json`). Die Einrichtung – insbesondere die WLAN-Anbindung – lässt sich dadurch auf drei Wegen bequem vornehmen:
+
+  **I. Über das Service-Menü (WPS):** Im Service-Menü unter „WLAN & Einrichtung“ auf Knopfdruck mit dem Router koppeln.
+
+  **II. Über das Service-Menü (WLAN-Hotspot Setup):** Eigenständiger Setup-Hotspot (`VisionPi2000-Setup`) mit zwei QR-Codes (1. WLAN verbinden, 2. Setup-Webseite auf Port `8081` öffnen), Netzwerkliste und automatischem Zurücksetzen in den Station-Modus nach Abschluss.
+
+  **III. Manuell am PC (Offline):** SD-Karte in einen beliebigen PC stecken und die Datei `settings.json` direkt auf dem Laufwerk `bootfs` mit einem Texteditor anpassen (`"wifi_ssid"`, `"wifi_password"`, `"format": "4:3"`, `"16:9_720"` oder `"16:9"`).
+
+- **Integriertes Service-Menü, Spieleanleitung & Projekt-Info:** Direkt über das Hauptmenü aufrufbare Module im Cyber-Circuit-Design für Hardware-Diagnose (Matrix-, Sensor-, Lampen- und MAX7219-Tests), WLAN-Setup (WPS & Hotspot), ein detailliertes Regelwerk aller Spiele (mit Blätterfunktion) sowie System-Informationen.
+- **Online-Update (OTA) über `stable` oder `main`:** Über das Service-Menü entsperrt das System kurzzeitig die Partition (`/media/root-ro`), lädt den aktuellen Stand aus dem gewählten Branch (`stable` oder `main`) von GitHub in den RAM, bettet benötigte Python-Module (`paho-mqtt`, `qrcode`) direkt Trixie-sicher ein, rüstet RAM- und System-Optimierungen nach und verriegelt die SD-Karte anschließend sofort wieder.
 
 ---
 
@@ -67,9 +71,9 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 ### Kernkomponenten & Peripherie
 
-- **Host-System:** Raspberry Pi 4B (**1 GB RAM Variante** – dank gezielter RAM-Optimierung der gesamten Engine vollkommen ausreichend; alternativ 2 GB Variante) inklusive passendem Gehäuse und Micro-SD-Karte (8 GB) – ca. **55,00 € – 70,00 €** (*Hinweis: Der Raspberry Pi 3B ist aufgrund instabiler USB-Verbindungen zum Arduino ausgeschlossen*).
-- **Interface-Brücke:** Arduino Mega 2560 Klon (z. B. Keyestudio Mega 2560 Plus) – ca. **15,00 € – 20,00 €** zur Ansteuerung der Matrix, der gemultiplexten LED-/Segmentanzeigen (MAX7219-Kaskaden), der Tasten-Leuchtmelder sowie der Sensor-Komponenten.
-- **Original-Platinenabschnitte (Reuse):** Heraustrennte Original-Platinenteile (Matrixstecker, Spannungsversorgung, Displayspannungsversorgung und Tasterstecker) zur sauberen und passgenauen Weiternutzung der Originalkabelbäume.
+- **Host-System:** Raspberry Pi 4B (**1-GB-RAM-Variante** – dank gezielter RAM-Optimierung der gesamten Engine vollkommen ausreichend; alternativ 2-GB-Variante) inklusive passendem Gehäuse und Micro-SD-Karte (8 GB) – ca. **55,00 € – 70,00 €** *(Hinweis: Der Raspberry Pi 3B ist aufgrund instabiler USB-Verbindungen zum Arduino ausgeschlossen.)*
+- **Interface-Brücke:** Arduino Mega 2560 Klon (z. B. Keyestudio Mega 2560 Plus) – ca. **15,00 € – 20,00 €** zur Ansteuerung der Matrix, der gemultiplexten LED-/Segmentanzeigen (MAX7219-Kaskaden), der Tasten-Leuchtmelder sowie der Sensoren.
+- **Original-Platinenabschnitte (Reuse):** Herausgetrennte Original-Platinenteile (Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) zur sauberen und passgenauen Weiternutzung der Originalkabelbäume.
 - **Tastenbeleuchtung (Start & Spielerwechsel):** 2× **Arcade-LED-Birnchen** (erhältlich über [dartdoktor.de](https://www.dartdoktor.de)). Die sparsamen LED-Birnchen ermöglichen eine **direkte Ansteuerung über die Optokoppler**, wodurch zusätzliche Transistortreiberstufen komplett eingespart werden.
 - **Anzeigen-Peripherie:** Originale LED-Kaskaden und Segmentdisplays des Automaten (in **bedrahteter THT-Ausführung**).
 
@@ -78,25 +82,25 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 | Komponente | Beschreibung / Details | Ungefährer Preis |
 | :--- | :--- | :--- |
 | **GeeekPi Terminal Block Breakout Board** | HAT mit Reset-Button & LED-Anzeige für Arduino MEGA 2560 R3 | ca. 31,99 € |
-| **Keenso Klemmenblock Breakout-Leiterplatte** | IDC20P 20Pin Schnittstellenhalterung mit DIN-Schienen-Montagefüßen | ca. 15,19 € |
-| **DollaTek ATX-Netzteilplatine** | ATX-Netzteil Breakout-Transferplatine / Steckdosenverdrahtungsadapter | ca. 7,99 € |
-| **Tbest Micro-HDMI-zu-VGA-Adapter** | Videokonverter-Adapter (1080P) für Raspberry Pi 4B mit Netzteilfunktion | ca. 9,87 € |
-| **Nongxiang USB-Ladegerät (2er-Pack)** | 40W Mehrfachstecker (USB-A & USB-C, PD + QC3.0 Netzteile) - Optional, wenn Trennung der Spannungsquellen erwünscht | ca. 22,99 € |
+| **Keenso Klemmenblock Breakout-Leiterplatte** | IDC20P-20-Pin-Schnittstellenhalterung mit DIN-Schienen-Montagefüßen | ca. 15,19 € |
+| **DollaTek ATX-Netzteilplatine** | ATX-Netzteil-Breakout-Transferplatine / Steckdosenverdrahtungsadapter | ca. 7,99 € |
+| **Tbest Micro-HDMI-zu-VGA-Adapter** | Videokonverter-Adapter (1080p) für Raspberry Pi 4B mit Netzteilfunktion | ca. 9,87 € |
+| **Nongxiang USB-Ladegerät (2er-Pack)** | 40-W-Mehrfachstecker (USB-A & USB-C, PD- + QC3.0-Netzteile) – optional, falls eine Trennung der Spannungsquellen gewünscht ist | ca. 22,99 € |
 | **Hailege E18-D80NK** | 2 Stk. Infrarot-Lichtschranken / Hindernisvermeidungssensoren | ca. 9,79 € |
-| **Youmile Piezoelektrischer Keramik-Vibrationssensor** | 5 Stk. Modul Analogue Controller mit Dupont-Kabel | ca. 7,99 € |
+| **Youmile Piezoelektrischer Keramik-Vibrationssensor** | 5 Stk. Analog-Modul mit Dupont-Kabeln | ca. 7,99 € |
 | **Arcade-LED-Birnchen (für Start & Spielerwechsel)** | 2 Stk. über [dartdoktor.de](https://www.dartdoktor.de) beziehbare LED-Leuchtmittel zur Direkt-Ansteuerung über Optokoppler | ca. 4,00 € |
-| **Speedlink TWOXO Stereo PC Lautsprecher** | Klein, 3,5mm Klinke, 10W, schwarz | ca. 8,00 € |
+| **Speedlink TWOXO Stereo-PC-Lautsprecher** | Klein, 3,5-mm-Klinke, 10 W, schwarz | ca. 8,00 € |
 | **QWORK Hutschiene (3 Stk.)** | Montageschiene DIN, 35 mm breit, 7,5 mm hoch, 300 mm lang | *Variabel* |
-| **DST-1R4P-N 4-Kanal Optokoppler-Platine** | Isolationsmodul / PLC Signalwandlerplatine zur sicheren Signaltrennung & Taster-LED-Ansteuerung (Variante 5V/24V) | ca. 13,99 € |
-| **Binmiza Hutschiene Adapter Set** | 20 Stk. (10 Sätze) PCB DIN C45 Halter mit Schrauben | ca. 7,99 € |
+| **DST-1R4P-N 4-Kanal-Optokoppler-Platine** | Isolationsmodul / PLC-Signalwandlerplatine zur sicheren Signaltrennung & Taster-LED-Ansteuerung (Variante 5 V / 24 V) | ca. 13,99 € |
+| **Binmiza Hutschienen-Adapter-Set** | 20 Stk. (10 Sätze) PCB-DIN-C45-Halter mit Schrauben | ca. 7,99 € |
 
 ---
 
 ### 💰 Gesamtkosten-Kalkulation (Ungefährer Richtwert)
 
-Durch die konsequente Optimierung der Software auf den **Raspberry Pi 4B mit 1 GB RAM**, den Verzicht auf separate Transistortreiberstufen sowie die clevere Weiternutzung von herausgetrennten Original-Platinenabschnitten reduzieren sich die Gesamtkosten des Umbaus deutlich:
+Durch die konsequente Optimierung der Software auf den **Raspberry Pi 4B mit 1 GB RAM**, den Verzicht auf separate Transistortreiberstufen sowie die clevere Weiternutzung herausgetrennter Original-Platinenabschnitte reduzieren sich die Gesamtkosten des Umbaus deutlich:
 
-- **Raspberry Pi 4B (1 GB RAM) inkl. Gehäuse & 8GB SD-Karte:** ca. 60,00 €
+- **Raspberry Pi 4B (1 GB RAM) inkl. Gehäuse & 8-GB-SD-Karte:** ca. 60,00 €
 - **Arduino Mega 2560 Klon:** ca. 18,00 €
 - **Zusatzhardware & Module (Breakout-Boards, ATX-Platine, Optokoppler-Platine, Sensoren, Arcade-LED-Birnchen über dartdoktor.de, Lautsprecher, Hutschienen-Halter etc.):** ca. 139,79 €
 - **Ungefährer Gesamtpreis (Summe der Komponenten):** **ca. 217,79 €** *(exklusive variabel bepreister Hutschienen)*
@@ -106,7 +110,7 @@ Durch die konsequente Optimierung der Software auf den **Raspberry Pi 4B mit 1 G
 ## 🔌 Verdrahtung & Schnittstellenbeschreibung
 
 > **⚠️ Wichtiger Sicherheitshinweis zur Verkabelung:**  
-> Werden mehrere separate Netzteile/Stromquellen (z. B. USB-Netzteile für Raspberry Pi und Verstärker/Peripherie) im System verwendet, **müssen unbedingt sämtliche Massen (GND) aller verwendeten Netzteile und Komponenten sternförmig miteinander verbunden werden**, um Potentialunterschiede, Signalfehler und Fehlfunktionen bei der seriellen Datenübertragung zu verhindern!
+> Werden mehrere separate Netzteile oder Stromquellen (z. B. USB-Netzteile für Raspberry Pi und Verstärker/Peripherie) im System verwendet, **müssen unbedingt sämtliche Massen (GND) aller verwendeten Netzteile und Komponenten sternförmig miteinander verbunden werden**, um Potentialunterschiede, Signalfehler und Fehlfunktionen bei der seriellen Datenübertragung zu verhindern!
 
 Eine detaillierte, komplette Schnittstellenbeschreibung inklusive Pin-Belegungen (Matrix, 7-Segment-Anzeigen, Leuchtmelder, Beleuchtungsrelais, IR-Sensor, Piezo) sowie anschauliche Detailfotos zur Wiederverwendung der herausgetrennten Original-Platinenabschnitte befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
 
@@ -122,12 +126,12 @@ Flashe zunächst den bereitgestellten Arduino-Sketch (`Arduino-MEGA-2560_Schnitt
 
 ### 2. Option A: Fertiges SD-Karten-Image flashen (empfohlen)
 
-Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`.img.xz`)** aus dem Bereich **Releases** dieses Repositories. Alle System-Optimierungen, Kiosk-Einstellungen und der Schreibschutz sind bereits vorkonfiguriert.
+Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`.img.xz`)** aus dem Bereich **Releases** dieses Repositories. Alle System-Optimierungen, Kiosk-Einstellungen und der Schreibschutz sind darin bereits vorkonfiguriert.
 
 1. **Image herunterladen:** Lade die aktuelle `.img.xz`-Datei aus den **GitHub Releases** herunter (ein vorheriges Entpacken ist nicht notwendig).
 2. **Auf SD-Karte schreiben (mind. 8 GB):**
-  - **Mit balenaEtcher:** *Flash from file* → `.img.xz` auswählen → SD-Karte wählen → *Flash!*
-  - **Mit Raspberry Pi Imager:** *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
+   - **Mit balenaEtcher:** *Flash from file* → `.img.xz` auswählen → SD-Karte wählen → *Flash!*
+   - **Mit Raspberry Pi Imager:** *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
 3. **Erster Start im Automaten:** Stecke die SD-Karte in den Raspberry Pi 4B und schalte den Automaten ein. Beim allerersten Start erweitert das System automatisch die Partition auf die volle Kapazität deiner SD-Karte, erzeugt eindeutige System-IDs, aktiviert den **OverlayFS-Schreibschutz** und führt **einmalig einen automatischen Neustart** durch. *(Den Automaten während dieser ersten ca. 1–2 Minuten bitte nicht ausschalten.)*
 4. **WLAN verbinden:** Nach dem Neustart kannst du den Automaten direkt im **Service-Menü per WPS-Knopfdruck oder über das WLAN-Hotspot-Setup (QR-Code)** mit deinem Router koppeln – alternativ hinterlegst du SSID und Passwort offline am PC in der Datei `settings.json` auf der Partition `bootfs`.
 
@@ -138,14 +142,14 @@ Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`
 
 ### 2. Option B: Manuelle Installation (Alternative für erfahrene Nutzer)
 
-Wer das System lieber selbst auf einem frischen **Raspberry Pi OS Lite** (Bookworm / Trixie) aufsetzen oder bewusst eigenen SSH-Zugang behalten möchte, kann das automatische Setup-Skript nutzen.
+Wer das System lieber selbst auf einem frischen **Raspberry Pi OS Lite** (Bookworm / Trixie) aufsetzen oder bewusst einen eigenen SSH-Zugang behalten möchte, kann das automatische Setup-Skript nutzen.
 
 > **⚠️ Wichtiger Hinweis zum Systembenutzer:**  
 > Bei der manuellen Einrichtung muss der Hauptbenutzer zwingend den Namen **`visionpi2000`** tragen, da alle Systempfade (`/home/visionpi2000/VisionPi2000/`), Autostart-Skripte und Berechtigungen fest darauf ausgelegt sind!
 
-Das Master-Skript `Software_u_Setup.sh` erledigt die komplette Einrichtung vollautomatisch: Es setzt das USB-Stromlimit hoch, deaktiviert den USB- & WLAN-Energiesparmodus, schaltet unnötige Hintergrunddienste für den 1-GB-RAM-Betrieb ab, installiert die minimale X11/Openbox-Kiosk-Umgebung, lädt den aktuellen **`stable`**-Branch von GitHub, installiert die geprüfte BCM43455-WLAN-Firmware (`7.45.265`) direkt aus `Pi_Setup/`, bettet `paho-mqtt` sowie `qrcode` direkt ein, generiert die Sounddateien, verlinkt die `settings.json` auf die Boot-Partition und aktiviert abschließend den schützenden **OverlayFS-Schreibschutz**.
+Das Master-Skript `Software_u_Setup.sh` erledigt die komplette Einrichtung vollautomatisch: Es setzt das USB-Stromlimit hoch, deaktiviert den USB- und WLAN-Energiesparmodus, schaltet unnötige Hintergrunddienste für den 1-GB-RAM-Betrieb ab, installiert die minimale X11/Openbox-Kiosk-Umgebung, lädt den aktuellen **`stable`**-Branch von GitHub, installiert die geprüfte BCM43455-WLAN-Firmware (`7.45.265`) direkt aus `Pi_Setup/`, bettet `paho-mqtt` sowie `qrcode` direkt ein, generiert die Sounddateien, verlinkt die `settings.json` auf die Boot-Partition und aktiviert abschließend den schützenden **OverlayFS-Schreibschutz**.
 
-Führe dazu (eingeloggt als Benutzer `visionpi2000`) diesen Befehl aus:
+Führe dazu (eingeloggt als Benutzer `visionpi2000`) folgenden Befehl aus:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/muessio/VisionPi2000/stable/Pi_Setup/Software_u_Setup.sh | bash
@@ -155,7 +159,7 @@ curl -sSL https://raw.githubusercontent.com/muessio/VisionPi2000/stable/Pi_Setup
 
 ### 3. System-Aktualisierung (Update)
 
-Um einen Automaten auf den neuesten Stand des `stable`-Zweigs zu bringen, öffne direkt am Gerät das **Service-Menü** und starte dort die **Online-Update-Funktion** – der Automat entsperrt den Schreibschutz für den Update-Vorgang selbstständig, installiert die aktuelle Version und verriegelt das System danach sofort wieder.
+Um einen Automaten auf den neuesten Stand des `stable`-Zweigs zu bringen, öffne direkt am Gerät das **Service-Menü** und starte dort die **Online-Update-Funktion**. Der Automat entsperrt den Schreibschutz für den Update-Vorgang selbstständig, installiert die aktuelle Version und verriegelt das System danach sofort wieder.
 
 *(Nur für manuell installierte Systeme mit aktiviertem SSH-Zugang alternativ per Terminal:)*
 
@@ -169,13 +173,13 @@ curl -sSL https://raw.githubusercontent.com/muessio/VisionPi2000/stable/Pi_Setup
 
 **VisionPi2000** ist ein freies, in der Freizeit entwickeltes Source-Available-Hobbyprojekt und wird nicht hinter einer Paywall versteckt. Die Nutzung ist für Privatpersonen im Rahmen der Lizenzbestimmungen frei.
 
-Die Entwicklung, das Testen auf echter Hardware, die Programmierung des Bot-Gegners und das Bereitstellen der Live-Stream-Architektur kosten jedoch sehr viel Zeit und gelegentlich auch Geld (für Ersatzteile oder defekte Testplatinen).
+Die Entwicklung, das Testen auf echter Hardware, die Programmierung des Bot-Gegners und das Bereitstellen der Live-Stream-Architektur kosten jedoch sehr viel Zeit und gelegentlich auch Geld (z. B. für Ersatzteile oder defekte Testplatinen).
 
-Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautomaten vor dem Schrottplatz zu retten, oder du einfach die Weiterentwicklung unterstützen möchtest, freue ich mich über einen kleinen "virtuellen Kaffee" oder eine freiwillige Spende.
+Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartautomaten vor dem Schrottplatz zu retten, oder du einfach die Weiterentwicklung unterstützen möchtest, freue ich mich über einen kleinen „virtuellen Kaffee“ oder eine freiwillige Spende.
 
 💖 **[Supporte das Projekt via GitHub Sponsors](https://github.com/sponsors/muessio)** 💖
 
-*(Rechtlicher Hinweis: Da ich dieses Projekt als Privatperson und nicht gewerblich betreibe, handelt es sich bei allen Unterstützungen um rein freiwillige Zuwendungen/Schenkungen ohne Anspruch auf exklusive Gegenleistungen, kommerziellen Support oder Rechnungsstellung mit ausgewiesener Umsatzsteuer).*
+*(Rechtlicher Hinweis: Da ich dieses Projekt als Privatperson und nicht gewerblich betreibe, handelt es sich bei allen Unterstützungen um rein freiwillige Zuwendungen/Schenkungen ohne Anspruch auf exklusive Gegenleistungen, kommerziellen Support oder Rechnungsstellung mit ausgewiesener Umsatzsteuer.)*
 
 ---
 
@@ -184,18 +188,18 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
 ### 13.12.2026 – Neue 16:9-HD-Auflösung (`1280×720`), 1:1-Webstream & proportionales Menü-Layout (`v1.3.4`)
 
 - **Hauptmenü (`visionpi.py` v1.3.4):**
-  - **Dritte Bildschirmauflösung:** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl – senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
+  - **Dritte Bildschirmauflösung:** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl. Das senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
   - **Proportionales Spalten-Layout:** Alle Abstände, Ecken und Zeilenabstände in `draw_column()` skalieren nun relativ zur Spaltengröße, sodass `4:3`, `1280×720` und `1920×1080` optisch einheitlich dargestellt werden.
 - **Service-Menü (`game_service.py` v1.5.7):**
   - **3-stufige Format-Auswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
 - **Web-Streamer (`web_streamer.py` v1.2.1):**
   - **1:1-Stream-Durchreichung:** `1024×768` (4:3) und `1280×720` (16:9 HD) werden ohne CPU-Skalierung 1:1 an den Browser durchgereicht; nur `1920×1080` (Full-HD) wird auf `1280×720` herunterskaliert.
 
-### 11.12.2026 – Piezo-Steuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5V-Überwachung (`v1.3.2`)
+### 11.12.2026 – Piezo-Steuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5-V-Überwachung (`v1.3.2`)
 
 - **Hauptmenü (`visionpi.py` v1.3.2):**
   - **Piezo-Schwellwert & Abschaltung:** `ArduinoSerialProxy` synchronisiert `piezo_enabled` und `piezo_threshold` (`10..200`, Standard `30`) beim Start, nach der Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY` an den Arduino und filtert `MISS:1` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
-  - **5V-Spannung & System-Overlay (`v1.3.1`):** Liest die aktuellen Spannungswerte aus, merkt sich den niedrigsten Wert in der `voltage_log.json` auf der Boot-Partition, zeigt die 5V-Spannung im Overlay (`ROT` + `BLAU` + `GRAU`) farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
+  - **5-V-Spannung & System-Overlay (`v1.3.1`):** Liest die aktuellen Spannungswerte aus, merkt sich den niedrigsten Wert in der `voltage_log.json` auf der Boot-Partition, zeigt die 5-V-Spannung im Overlay (`ROT` + `BLAU` + `GRAU`) farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
 - **Service-Menü (`game_service.py` v1.5.6):**
   - **Piezo-Sensor-Schalter:** Neuer Menüpunkt *„Piezo-Sensor (Fehlwurf-Erkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
   - **Piezo-Schwellwert in der Sensoren-Diagnose:** Der Schwellwert (`10..200`) lässt sich direkt mit `ROT` (`-1`), `GRAU` (`+1`) und `BLAU` (Reset auf `30`) anpassen und per `SPIELERWECHSEL` dauerhaft in der `settings.json` speichern; ein deaktivierter Piezo-Sensor wird eindeutig in Rot angezeigt.
@@ -203,9 +207,9 @@ Wenn dir dieses Projekt gefällt, dir dabei geholfen hat, deinen alten Dartautom
   - **Wurf rückgängig machen (Undo):** Pro Spieler lassen sich bis zu 3 Würfe je Runde zurücknehmen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
 - **Arduino-Firmware (`v1.8.4` / `v1.8.0`):**
   - **Piezo-Auswertung & Abschaltung (`v1.8.4`):** Auswertung über die interne 1,1-V-Referenz mit automatischem Ruhepegel-Abzug, angepasstem Schwellwertbereich (`10..200`, Standard `30`) sowie seriellen Befehlen `PIEZO:ON` und `PIEZO:OFF`.
-  - **5V-Überwachung & Versionsabfrage (`v1.8.0`):** Integrierte Messung der 5V-Busspannung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Abfrage per `VER?`.
+  - **5-V-Überwachung & Versionsabfrage (`v1.8.0`):** Integrierte Messung der 5-V-Busspannung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Abfrage per `VER?`.
 - **Web-Streamer (`web_streamer.py` v1.2.0):**
-  - **5V-Spannungsanzeige im Webstream:** Zeigt die aktuelle 5V-Spannung, das Sitzungs-Minimum und den gespeicherten Tiefstwert inklusive Reset-Funktion direkt im Browser an – inklusive Hinweis, falls noch eine ältere Arduino-Firmware installiert ist.
+  - **5-V-Spannungsanzeige im Webstream:** Zeigt die aktuelle 5-V-Spannung, das Sitzungs-Minimum und den gespeicherten Tiefstwert inklusive Reset-Funktion direkt im Browser an – inklusive Hinweis, falls noch eine ältere Arduino-Firmware installiert ist.
 
 ### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.5`)
 
