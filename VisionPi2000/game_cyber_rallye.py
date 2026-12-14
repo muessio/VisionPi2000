@@ -1,5 +1,5 @@
 # Datei: game_cyber_rallye.py
-# Version: 1.2.1
+# Version: 1.2.2
 # VisionPi2000 - Cyber Rallye (Static-Layer-Compositing, LRU-Caching, Wurfkorrektur ROT/GRAU & Non-Blocking Win-Refresh)
 
 import pygame
@@ -9,7 +9,7 @@ import random
 import time
 from collections import OrderedDict
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 GAMES = ["Cyber Rallye"]
 OPTIONS = [
     "Sprint (500 km)",
@@ -333,43 +333,44 @@ def check_task_fulfilled(task_id, seg, mult):
     return False
 
 
-def get_bot_hit(cp_task, mode):
+def get_bot_hit(cp_task, mode, rng=None):
+    r_gen = rng if rng is not None else random
     diff = 1 if "Stufe 1" in mode else (2 if "Stufe 2" in mode else 3)
     hit_chance = 0.45 if diff == 1 else (0.70 if diff == 2 else 0.88)
 
     if cp_task is not None:
         tid = cp_task["id"]
-        if random.random() < hit_chance:
+        if r_gen.random() < hit_chance:
             if tid == "DOUBLE":
-                return f"d{random.choice([20, 16, 18, 12, 10])}"
+                return f"d{r_gen.choice([20, 16, 18, 12, 10])}"
             elif tid == "TRIPLE":
-                return f"t{random.choice([20, 19, 18])}"
+                return f"t{r_gen.choice([20, 19, 18])}"
             elif tid == "HIGH":
-                return str(random.randint(15, 20))
+                return str(r_gen.randint(15, 20))
             elif tid == "ODD":
-                return str(random.choice([19, 17, 15, 13, 11, 9, 7, 5, 3, 1]))
-        return str(random.randint(1, 20))
+                return str(r_gen.choice([19, 17, 15, 13, 11, 9, 7, 5, 3, 1]))
+        return str(r_gen.randint(1, 20))
 
-    r = random.random()
+    r = r_gen.random()
     if diff == 1:
         if r < 0.08:
             return "b"
-        return str(random.choice([20, 19, 18, 12, 5, 1, 7, 14]))
+        return str(r_gen.choice([20, 19, 18, 12, 5, 1, 7, 14]))
     elif diff == 2:
         if r < 0.12:
             return "b"
         elif r < 0.30:
-            return f"t{random.choice([20, 19, 18])}"
+            return f"t{r_gen.choice([20, 19, 18])}"
         elif r < 0.55:
-            return f"d{random.choice([20, 19, 18])}"
-        return str(random.choice([20, 19, 18, 17, 16]))
+            return f"d{r_gen.choice([20, 19, 18])}"
+        return str(r_gen.choice([20, 19, 18, 17, 16]))
     else:
         if r < 0.14:
             return "db"
         elif r < 0.52:
-            return f"t{random.choice([20, 19])}"
+            return f"t{r_gen.choice([20, 19])}"
         elif r < 0.78:
-            return f"d{random.choice([20, 19, 18])}"
+            return f"d{r_gen.choice([20, 19, 18])}"
         return "20"
 
 
@@ -427,6 +428,7 @@ class ScreenSaver:
 def run_game(screen, ser, display, players, game_name, option, mode):
     is_berry_game = "Bullseye-Berry" in mode
     total_players = min(8, players + 1 if is_berry_game else players)
+    game_rng = random.Random(random.randrange(1, 2**31))
 
     if "900" in option:
         target_km, stage_step, num_stages = 900, 150, 6
@@ -956,9 +958,9 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
             if is_berrys_turn and switch_delay_timer == 0 and darts_thrown < 3 and now >= slot_anim_until:
                 if bot_timer == 0:
-                    bot_timer = now + random.randint(1100, 1650)
+                    bot_timer = now + game_rng.randint(1100, 1650)
                 elif now > bot_timer:
-                    raw_data = f"HIT:{get_bot_hit(cp_tasks[active_player - 1], mode)}"
+                    raw_data = f"HIT:{get_bot_hit(cp_tasks[active_player - 1], mode, game_rng)}"
                     bot_timer = 0
 
             if raw_data == "MISS:1" and now < piezo_block_until:
@@ -981,7 +983,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
                     if seg == 25:
                         # BULLSEYE -> CYBER-SLOT (BOXENSTOPP)
-                        picked = random.choices(SLOT_SYMBOLS, weights=[35, 30, 20, 15], k=1)[0]
+                        picked = game_rng.choices(SLOT_SYMBOLS, weights=[35, 30, 20, 15], k=1)[0]
                         slot_result_sym = picked
                         slot_anim_start = now
                         slot_anim_until = now + 1800
@@ -1051,7 +1053,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                             if next_cp_km < target_km and new_km >= next_cp_km:
                                 km_scores[p_idx] = next_cp_km
                                 round_points += (next_cp_km - old_km)
-                                cp_tasks[p_idx] = random.choice(CHECKPOINT_TASKS)
+                                cp_tasks[p_idx] = game_rng.choice(CHECKPOINT_TASKS)
                                 set_banner(f"CHECKPOINT {stages_cleared[p_idx] + 1}: {cp_tasks[p_idx]['short']}!", HIGHLIGHT, 2200)
                             else:
                                 km_scores[p_idx] = min(target_km, new_km)
