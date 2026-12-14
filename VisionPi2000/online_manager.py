@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.3.5
+# Version: 1.3.6
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,17 +30,17 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.3.5"
+VERSION = "1.3.6"
 
 ONLINE_PLAYER_NAMES = [
-    "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
-    "Triple-Strawberry",    # Slot 1 (Spieler 2)
-    "Bouncer-Blueberry",    # Slot 2 (Spieler 3)
-    "Checkout-Cherry",      # Slot 3 (Spieler 4)
-    "Double-Dewberry",      # Slot 4 (Spieler 5)
-    "Flight-Huckleberry",   # Slot 5 (Spieler 6)
-    "Scoring-Snowberry",    # Slot 6 (Spieler 7)
-    "Master-Mulberry"       # Slot 7 (Spieler 8)
+    "Bullseye-Berry",       # Slot 0 (Spieler 1: Raspberry Pink)
+    "Bouncer-Blueberry",    # Slot 1 (Spieler 2: Blueberry Cyan)
+    "Scoring-Snowberry",    # Slot 2 (Spieler 3: Snowberry White-Blue)
+    "Triple-Strawberry",    # Slot 3 (Spieler 4: Strawberry Red)
+    "Double-Dewberry",      # Slot 4 (Spieler 5: Dewberry Purple)
+    "Checkout-Cherry",      # Slot 5 (Spieler 6: Cherry)
+    "Flight-Huckleberry",   # Slot 6 (Spieler 7: Huckleberry Blue)
+    "Master-Mulberry"       # Slot 7 (Spieler 8: Mulberry Magenta)
 ]
 
 GAME_TO_FILE = {
@@ -495,16 +495,22 @@ class OnlineSession:
         suffix = uuid.uuid4().hex[:4].upper()
         return f"Lobby-{suffix}"
 
-    def get_open_lobbies(self, target_game_name=None):
+    def get_open_lobby_entries(self, target_game_name=None):
         now = time.time()
-        open_list = []
+        entries = []
         for r_id, info in sorted(self.active_rooms.items()):
             if (now - info.get("ts", 0) < 6.0) and info.get("state") == "OPEN":
-                # FILTER: Nur Lobbys zulassen, die exakt dieselbe Disziplin (Spiel) hosten
                 if target_game_name and info.get("game_name") != target_game_name:
                     continue
-                open_list.append(r_id)
-        return open_list
+                entries.append({
+                    "room_id": r_id,
+                    "players_count": int(info.get("players_count", 1)),
+                    "option": info.get("option", "")
+                })
+        return entries
+
+    def get_open_lobbies(self, target_game_name=None):
+        return [e["room_id"] for e in self.get_open_lobby_entries(target_game_name=target_game_name)]
 
     def publish_room(self, payload, qos=0):
         if not self.client or not self.connected or not self.room_topic:
@@ -1143,6 +1149,8 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
 
     last_broadcast = 0
     in_lobby = True
+    room_picker_active = False
+    room_picker_idx = 0
 
     while in_lobby:
         raw_data = None
@@ -1162,23 +1170,56 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
                     raw_data = "BTN:START"
                 elif ev.key == pygame.K_b:
                     raw_data = "BTN:BLUE"
+                elif ev.key == pygame.K_r:
+                    raw_data = "BTN:RED"
+                elif ev.key == pygame.K_g:
+                    raw_data = "BTN:GREY"
+
+        open_entries = session.get_open_lobby_entries(target_game_name=game_name) if not is_host else []
+        open_lobbies = [e["room_id"] for e in open_entries]
 
         if raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
             session.disconnect()
             return "menu"
 
+        elif not is_host and room_picker_active:
+            if len(open_lobbies) <= 1:
+                room_picker_active = False
+                if len(open_lobbies) == 1 and session.room_id != open_lobbies[0]:
+                    session.players = []
+                    session.local_slots = []
+                    session.handshake_ok = False
+                    session.join_room_topic(open_lobbies[0])
+            else:
+                if room_picker_idx >= len(open_lobbies):
+                    room_picker_idx = 0
+                if raw_data in ("BTN:BLUE", "BTN:GREY"):
+                    room_picker_idx = (room_picker_idx + 1) % len(open_lobbies)
+                    raw_data = None
+                elif raw_data == "BTN:RED":
+                    room_picker_idx = (room_picker_idx - 1) % len(open_lobbies)
+                    raw_data = None
+                elif raw_data == "BTN:START":
+                    chosen_room = open_lobbies[room_picker_idx]
+                    if session.room_id and session.room_id != chosen_room and session.local_slots:
+                        session.notify_leaving("Gast hat den Raum gewechselt")
+                    session.players = []
+                    session.local_slots = []
+                    session.handshake_ok = False
+                    session.join_room_topic(chosen_room)
+                    session.handshake_status = f"Trete {chosen_room} bei..."
+                    room_picker_active = False
+                    raw_data = None
+
         elif raw_data == "BTN:BLUE" and not is_host:
-            # Nur Lobbys durchschalten, die exakt zur eigenen Spielauswahl passen
-            open_lobbies = session.get_open_lobbies(target_game_name=game_name)
             if len(open_lobbies) > 1:
-                session.notify_leaving("Gast hat die Lobby gewechselt")
-                cur_idx = open_lobbies.index(session.room_id) if session.room_id in open_lobbies else -1
-                next_room = open_lobbies[(cur_idx + 1) % len(open_lobbies)]
-                session.players = []
-                session.local_slots = []
-                session.handshake_ok = False
-                session.join_room_topic(next_room)
-                session.handshake_status = f"Wechsle zu {next_room}..."
+                if session.room_id in open_lobbies:
+                    room_picker_idx = open_lobbies.index(session.room_id)
+                else:
+                    room_picker_idx = 0
+                room_picker_active = True
+                session.handshake_status = f"{len(open_lobbies)} aktive Räume gefunden – Raum wählen & START drücken!"
+            raw_data = None
 
         elif raw_data == "BTN:START" and is_host and session.room_id:
             if len(session.players) >= 1 and session.connected:
@@ -1197,20 +1238,31 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
 
         if session.connected:
             if not is_host:
-                # FILTER: Dem Gast nur Lobbys vorschlagen, die exakt das am Automaten eingestellte Spiel hosten
-                open_lobbies = session.get_open_lobbies(target_game_name=game_name)
-                if not session.room_id and open_lobbies:
-                    session.join_room_topic(open_lobbies[0])
-                    session.handshake_status = f"Lobby {open_lobbies[0]} gefunden – prüfe Versionen..."
-                elif session.room_id and session.room_id not in open_lobbies and not session.local_slots:
-                    if open_lobbies:
+                if len(open_lobbies) == 1:
+                    room_picker_active = False
+                    only_room = open_lobbies[0]
+                    if not session.room_id:
+                        session.join_room_topic(only_room)
+                        session.handshake_status = f"Einziger Raum {only_room} gefunden – verbinde direkt..."
+                    elif session.room_id != only_room and not session.local_slots:
+                        session.join_room_topic(only_room)
+                        session.handshake_status = f"Wechsle direkt zu {only_room}..."
+                elif len(open_lobbies) > 1 and not session.room_id and not room_picker_active:
+                    room_picker_active = True
+                    room_picker_idx = 0
+                    session.handshake_status = f"{len(open_lobbies)} aktive Räume verfügbar – bitte Raum wählen!"
+                elif session.room_id and session.room_id not in open_lobbies and not session.local_slots and not room_picker_active:
+                    if len(open_lobbies) == 1:
                         session.join_room_topic(open_lobbies[0])
+                    elif len(open_lobbies) > 1:
+                        room_picker_active = True
+                        room_picker_idx = 0
 
             if time.time() - last_broadcast > 1.2:
                 last_broadcast = time.time()
                 if is_host and session.room_id:
                     session.broadcast_lobby_state()
-                elif not is_host and session.room_id:
+                elif not is_host and session.room_id and not room_picker_active:
                     if local_players > 8:
                         session.join_rejected_reason = f"Zu viele Spieler lokal eingestellt ({local_players} > max. 8)!"
                         session.handshake_status = f"ZU VIELE SPIELER: {session.join_rejected_reason}"
@@ -1276,30 +1328,61 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
         card_w = int(box_w * 0.66)
         card_x = box_x + int(box_w * 0.05)
 
-        for s_idx in range(8):
-            berry_name = ONLINE_PLAYER_NAMES[s_idx]
-            p_entry = next((p for p in session.players if p["slot"] == s_idx), None)
-            cy = slot_y + s_idx * slot_h
-            ch = slot_h - 6
+        if not is_host and room_picker_active and len(open_entries) > 1:
+            picker_title = sub_font.render(f"AKTIVE RÄUME FÜR {game_name.upper()} ({len(open_entries)} gefunden) – RAUM WÄHLEN:", True, NEON_CYAN)
+            screen.blit(picker_title, (card_x, slot_y - 2))
+            list_top_y = slot_y + int(box_h * 0.055)
+            max_vis = min(6, len(open_entries))
+            row_step = max(42, int((box_h * 0.56) / max(1, max_vis)))
+            start_off = 0
+            if room_picker_idx >= max_vis:
+                start_off = room_picker_idx - max_vis + 1
 
-            if p_entry:
-                is_me = (p_entry["client_id"] == session.client_id)
-                tag = "LOKAL (Dieser Automat)" if is_me else "ONLINE VERBUNDEN"
-                border_c = NEON_GREEN if is_me else NEON_CYAN
-                bg_c = (12, 50, 42) if is_me else (12, 38, 56)
-                txt_c = WHITE
-                line_str = f"Slot {s_idx + 1}:  {berry_name:<20}  •  [{tag}]"
-            else:
-                border_c = (35, 65, 80)
-                bg_c = (10, 22, 34)
-                txt_c = (110, 130, 145)
-                line_str = f"Slot {s_idx + 1}:  {berry_name:<20}  •  [ Frei / Wartet ]"
+            for v_i in range(max_vis):
+                e_idx = start_off + v_i
+                if e_idx >= len(open_entries):
+                    break
+                ent = open_entries[e_idx]
+                is_sel = (e_idx == room_picker_idx)
+                p_cnt = ent["players_count"]
+                opt_str = f"  •  {ent['option']}" if ent.get("option") else ""
+                active_mark = "  [AKTIV]" if ent["room_id"] == session.room_id else ""
+                prefix = "▶ " if is_sel else "  "
+                row_txt = f"{prefix}{ent['room_id']}   |   Spieler im Raum: {p_cnt}/8{opt_str}{active_mark}"
+                ry = list_top_y + v_i * row_step
+                rh = row_step - 8
+                bg_c = (16, 56, 48) if is_sel else (10, 22, 34)
+                bd_c = NEON_GREEN if is_sel else (40, 75, 95)
+                tx_c = GOLD if is_sel else WHITE
+                pygame.draw.rect(screen, bg_c, (card_x, ry, card_w, rh), border_radius=8)
+                pygame.draw.rect(screen, bd_c, (card_x, ry, card_w, rh), width=3 if is_sel else 2, border_radius=8)
+                r_surf = list_font.render(row_txt, True, tx_c)
+                screen.blit(r_surf, (card_x + 14, ry + (rh - r_surf.get_height()) // 2))
+        else:
+            for s_idx in range(8):
+                berry_name = ONLINE_PLAYER_NAMES[s_idx]
+                p_entry = next((p for p in session.players if p["slot"] == s_idx), None)
+                cy = slot_y + s_idx * slot_h
+                ch = slot_h - 6
 
-            pygame.draw.rect(screen, bg_c, (card_x, cy, card_w, ch), border_radius=8)
-            pygame.draw.rect(screen, border_c, (card_x, cy, card_w, ch), width=2, border_radius=8)
+                if p_entry:
+                    is_me = (p_entry["client_id"] == session.client_id)
+                    tag = "LOKAL (Dieser Automat)" if is_me else "ONLINE VERBUNDEN"
+                    border_c = NEON_GREEN if is_me else NEON_CYAN
+                    bg_c = (12, 50, 42) if is_me else (12, 38, 56)
+                    txt_c = WHITE
+                    line_str = f"Slot {s_idx + 1}:  {berry_name:<20}  •  [{tag}]"
+                else:
+                    border_c = (35, 65, 80)
+                    bg_c = (10, 22, 34)
+                    txt_c = (110, 130, 145)
+                    line_str = f"Slot {s_idx + 1}:  {berry_name:<20}  •  [ Frei / Wartet ]"
 
-            s_surf = list_font.render(line_str, True, txt_c)
-            screen.blit(s_surf, (card_x + 16, cy + (ch - s_surf.get_height()) // 2))
+                pygame.draw.rect(screen, bg_c, (card_x, cy, card_w, ch), border_radius=8)
+                pygame.draw.rect(screen, border_c, (card_x, cy, card_w, ch), width=2, border_radius=8)
+
+                s_surf = list_font.render(line_str, True, txt_c)
+                screen.blit(s_surf, (card_x + 16, cy + (ch - s_surf.get_height()) // 2))
 
         right_center_x = box_x + int(box_w * 0.845)
 
@@ -1344,9 +1427,11 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
         if is_host:
             hint_str = "START drücken: Online-Match starten   |   SPIELERWECHSEL: Abbrechen"
         else:
-            open_cnt = len(session.get_open_lobbies(target_game_name=game_name))
-            if open_cnt > 1:
-                hint_str = f"BLAU: Lobby wechseln ({open_cnt} passende offen)   |   SPIELERWECHSEL: Abbrechen"
+            open_cnt = len(open_lobbies)
+            if room_picker_active and open_cnt > 1:
+                hint_str = "BLAU/GRAU: Weiter  •  ROT: Zurück  •  START: Raum wählen   |   SPIELERWECHSEL: Abbrechen"
+            elif open_cnt > 1:
+                hint_str = f"BLAU: Raumliste öffnen ({open_cnt} Räume offen)   |   SPIELERWECHSEL: Abbrechen"
             else:
                 hint_str = "Warte auf Spielstart durch den Host...   |   SPIELERWECHSEL: Abbrechen"
 
