@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.3.6
+# Version: 1.3.7
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.3.6"
+VERSION = "1.3.7"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1: Raspberry Pink)
@@ -782,7 +782,7 @@ class OnlineDisplayProxy:
         self.darts_left = 3
         self.serial_proxy = None
         sw, sh = screen.get_width(), screen.get_height()
-        self.side_col_w = max(24, int(sw * 0.032))
+        self.side_col_w = max(24, min(int(sw * 0.044), int(sh * 0.056)))
         self.v_font = pygame.font.SysFont("arial", max(13, int(self.side_col_w * 0.62)), bold=True)
         self.banner_font = pygame.font.SysFont("arial", int(sh * 0.021), bold=True)
         self.alert_font = pygame.font.SysFont("arial", int(sh * 0.034), bold=True)
@@ -889,9 +889,10 @@ class OnlineDisplayProxy:
 
                 # Links senkrecht (unten -> oben): Online-Modus & aktive Lobby
                 room_txt = self._session.room_id if self._session.room_id else "ONLINE"
+                room_label = room_txt.upper()
                 left_lines = [
                     ("ONLINE-SPIEL", (0, 216, 255)),
-                    (f"LOBBY: {room_txt}", (255, 205, 45))
+                    (room_label, (255, 205, 45))
                 ]
                 self._draw_vertical_column(
                     sw, sh,
