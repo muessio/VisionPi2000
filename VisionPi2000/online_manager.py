@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.2.7
+# Version: 1.2.8
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.2.7"
+VERSION = "1.2.8"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
@@ -53,7 +53,8 @@ GAME_TO_FILE = {
     "Shanghai": "game_shanghai.py",
     "Around the Clock": "game_aroundclock.py",
     "Fruit Splasher": "game_fruit_splasher.py",
-    "Cyber Rallye": "game_cyber_rallye.py"
+    "Cyber Rallye": "game_cyber_rallye.py",
+    "Circuit Stack": "game_circuit_stack.py"
 }
 
 DISCOVERY_TOPIC = "visionpi2000/v1/discovery"

@@ -1,5 +1,5 @@
 # Datei: game_spieleanleitung.py
-# Version: 1.2.9
+# Version: 1.3.0
 # Spieleanleitung im VisionPi2000 Cyber-Circuit-Design (Detaillierte Profi-Edition, 4:3 & 16:9)
 
 import pygame
@@ -7,7 +7,7 @@ import os
 import random
 import json
 
-VERSION = "1.2.9"
+VERSION = "1.3.0"
 GAMES = ["Spieleanleitung"]
 OPTIONS = [
     "301 / 501 / 701 (X01)", 
@@ -18,6 +18,7 @@ OPTIONS = [
     "Elimination",
     "Fruit Splasher",
     "Cyber Rallye",
+    "Circuit Stack",
     "Bedienung, Modi & Bot"
 ]
 
@@ -108,6 +109,17 @@ EXPLANATIONS = {
         "  NITRO (+60/+100 km & durchbricht Schranken), TURBO (2x Punkte), EMP (Führender -40 km) oder PANNE (0).",
         "• Battle-Rallye (600 km): Überholst du einen Mitspieler auf der Strecke, bremst der Crash ihn um 30 km aus!",
         "• Hardware-Display: Die Spieleranzeigen zeigen die gefahrenen km, die 6 Cricket-Balken deine Etappen."
+    ],
+    "Circuit Stack": [
+        "ZIEL: Räume die 21 vernetzten Power-Nodes der 6-reihigen Cyber-Pyramide ab und hol dir den Highscore!",
+        "• Treffer & Integrität: Jede Zahl (1–20) hält 3 Treffer aus (Single = 1, Double = 2, Triple = 3 Treffer).",
+        "  Der Zustand wechselt sichtbar von Cyan (100 %) über Gold (66 %) auf pulsierendes Rot (33 %).",
+        "• Core-Node (Bullseye): Der violette Bullseye-Node hat nur 2 Integritätsstufen – ein Double Bull",
+        "  oder zwei Single Bulls schalten ihn sofort ab!",
+        "• Punktewertung: Jeder Treffer auf einen noch aktiven Node zählt seinen vollen Segmentwert.",
+        "• KASKADEN-BONUS: Fällt ein Node, stürzen alle darüber liegenden Nodes ohne Halt sofort mit ab",
+        "  und addieren ihren einfachen Nennwert (Bull = 25) als Kettenreaktions-Bonus auf dein Konto!",
+        "• Siegbedingung: Nach 7 Runden (Blitz: 5, Marathon: 10) gewinnt der Spieler mit den meisten Punkten."
     ],
     "Bedienung, Modi & Bot": [
         "STEUERUNG AM AUTOMATEN, SONDERFUNKTIONEN & SPIELMODI:",
