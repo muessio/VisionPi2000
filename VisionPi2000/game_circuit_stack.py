@@ -1,5 +1,5 @@
 # Datei: game_circuit_stack.py
-# Version: 1.0.0
+# Version: 1.0.1
 # VisionPi2000 - Circuit Stack (Cyber-Circuit Design, 21-Node-Pyramide mit Kaskaden-Bonus, Static-Layer-Compositing & LRU-Caching)
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 from collections import OrderedDict
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 GAMES = ["Circuit Stack"]
 OPTIONS = [
     "Standard (7 Runden)",
@@ -17,15 +17,16 @@ OPTIONS = [
 ]
 
 PLAYER_COLORS = [
-    (0, 255, 157),   # Neon-Grün
-    (0, 216, 255),   # Neon-Cyan
-    (255, 205, 45),  # Gold
-    (255, 70, 110),  # Neon-Pink/Rot
-    (175, 95, 255),  # Neon-Violett
-    (255, 145, 40),  # Cyber-Orange
-    (110, 235, 255), # Eis-Cyan
-    (255, 110, 210)  # Magenta
+    (255, 0, 90),     # Spieler 1: Raspberry Pink
+    (255, 45, 45),    # Spieler 2: Strawberry Red
+    (0, 180, 255),    # Spieler 3: Blueberry Cyan
+    (220, 0, 70),     # Spieler 4: Cherry
+    (160, 50, 255),   # Spieler 5: Dewberry Purple
+    (70, 100, 255),   # Spieler 6: Huckleberry Blue
+    (235, 245, 255),  # Spieler 7: Snowberry White-Blue
+    (210, 0, 180)     # Spieler 8: Mulberry Magenta
 ]
+BERRY_COLOR = (255, 215, 0)     # Gold für Bullseye-Berry
 
 PARTICLE_RADII = (4, 6, 8, 10)
 
@@ -605,7 +606,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     for i in range(total_players):
         px = top_x + i * (p_box_w + sb_gap)
         cur_pw = (top_x + top_w - px) if i == total_players - 1 else p_box_w
-        p_col = HIGHLIGHT if (is_berry_game and i == total_players - 1) else PLAYER_COLORS[i % len(PLAYER_COLORS)]
+        p_col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else PLAYER_COLORS[i % len(PLAYER_COLORS)]
         _get_cyber_player_card_surface(cur_pw, box_h, p_col, True, cut=10, div_ratio=0.34)
         _get_cyber_player_card_surface(cur_pw, box_h, p_col, False, cut=10, div_ratio=0.34)
 
@@ -765,7 +766,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         pygame.draw.line(scene_surf, NEON_GREEN, (top_x + 30, line_y), (top_x + top_w - 30, line_y), 2)
         pygame.draw.circle(scene_surf, HIGHLIGHT, (sw // 2, line_y), 4)
 
-        p_col = HIGHLIGHT if is_berry_turn_flag else PLAYER_COLORS[(active_player - 1) % len(PLAYER_COLORS)]
+        p_col = BERRY_COLOR if is_berry_turn_flag else PLAYER_COLORS[(active_player - 1) % len(PLAYER_COLORS)]
         p_title = "Bullseye-Berry" if is_berry_turn_flag else f"Spieler {active_player}"
         name_surf = _render_text_cached(big_font, f"▶  {p_title}  ◀", p_col)
         scene_surf.blit(name_surf, ((sw - name_surf.get_width()) // 2, top_y + int(sh * 0.056)))
@@ -801,7 +802,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         for i in range(total_players):
             px = top_x + i * (p_box_w + sb_gap)
             cur_pw = (top_x + top_w - px) if i == total_players - 1 else p_box_w
-            col = HIGHLIGHT if (is_berry_game and i == total_players - 1) else PLAYER_COLORS[i % len(PLAYER_COLORS)]
+            col = BERRY_COLOR if (is_berry_game and i == total_players - 1) else PLAYER_COLORS[i % len(PLAYER_COLORS)]
             is_act = (i == active_player - 1)
 
             draw_cyber_player_card(scene_surf, px, sb_y, cur_pw, box_h, col, is_act, cut=10, div_ratio=0.34)
@@ -1236,7 +1237,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 txt_head = _render_text_cached(win_font, "GRID BREAKER!", NEON_GREEN)
                 screen.blit(txt_head, ((sw - txt_head.get_width()) // 2, pop_y + int(pop_h * 0.08)))
 
-                win_col = HIGHLIGHT if (is_berry_game and winner_idx == total_players - 1) else PLAYER_COLORS[winner_idx % len(PLAYER_COLORS)]
+                win_col = BERRY_COLOR if (is_berry_game and winner_idx == total_players - 1) else PLAYER_COLORS[winner_idx % len(PLAYER_COLORS)]
                 winner_name = "Bullseye-Berry" if (is_berry_game and winner_idx == total_players - 1) else f"Spieler {winner_idx + 1}"
                 txt_winner = _render_text_cached(big_font, f"{winner_name} gewinnt ({scores[winner_idx]} Pkt)!", win_col)
                 screen.blit(txt_winner, ((sw - txt_winner.get_width()) // 2, pop_y + int(pop_h * 0.42)))
