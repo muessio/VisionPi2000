@@ -1,5 +1,5 @@
 # Datei: game_fruit_splasher.py
-# Version: 1.4.0
+# Version: 1.4.1
 # VisionPi2000 - Fruit Splasher (Cyber-Circuit Design, Static-Layer-Compositing, LRU-Caching & Smooth Particle-Blitting)
 
 import pygame
@@ -10,7 +10,7 @@ import time
 import json
 from collections import OrderedDict
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 GAMES = ["Fruit Splasher"]
 OPTIONS = [
     "Juice Press (Standard - 3 Beeren)",
@@ -22,12 +22,12 @@ OPTIONS = [
 
 BERRY_PROFILES = [
     {"name": "Bullseye-Berry",     "fruit": "Raspberry",   "color": (255, 0, 90),    "hi": (255, 130, 170), "style": "cluster"},
-    {"name": "Triple-Strawberry",  "fruit": "Strawberry",  "color": (255, 35, 55),   "hi": (255, 160, 170), "style": "strawberry"},
     {"name": "Bouncer-Blueberry",  "fruit": "Blueberry",   "color": (0, 160, 255),   "hi": (150, 225, 255), "style": "round"},
-    {"name": "Checkout-Cherry",    "fruit": "Cherry",      "color": (220, 0, 55),    "hi": (255, 150, 175), "style": "cherry"},
-    {"name": "Double-Dewberry",    "fruit": "Dewberry",    "color": (150, 40, 255),  "hi": (215, 170, 255), "style": "cluster"},
-    {"name": "Flight-Huckleberry", "fruit": "Huckleberry", "color": (60, 90, 255),   "hi": (170, 190, 255), "style": "round"},
     {"name": "Scoring-Snowberry",  "fruit": "Snowberry",   "color": (225, 240, 255), "hi": (255, 255, 255), "style": "round"},
+    {"name": "Triple-Strawberry",  "fruit": "Strawberry",  "color": (255, 35, 55),   "hi": (255, 160, 170), "style": "strawberry"},
+    {"name": "Double-Dewberry",    "fruit": "Dewberry",    "color": (150, 40, 255),  "hi": (215, 170, 255), "style": "cluster"},
+    {"name": "Checkout-Cherry",    "fruit": "Cherry",      "color": (220, 0, 55),    "hi": (255, 150, 175), "style": "cherry"},
+    {"name": "Flight-Huckleberry", "fruit": "Huckleberry", "color": (60, 90, 255),   "hi": (170, 190, 255), "style": "round"},
     {"name": "Master-Mulberry",    "fruit": "Mulberry",    "color": (200, 0, 175),   "hi": (255, 150, 240), "style": "cluster"}
 ]
 

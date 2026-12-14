@@ -1,5 +1,5 @@
 # Datei: game_cyber_rallye.py
-# Version: 1.2.0
+# Version: 1.2.1
 # VisionPi2000 - Cyber Rallye (Static-Layer-Compositing, LRU-Caching, Wurfkorrektur ROT/GRAU & Non-Blocking Win-Refresh)
 
 import pygame
@@ -9,7 +9,7 @@ import random
 import time
 from collections import OrderedDict
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 GAMES = ["Cyber Rallye"]
 OPTIONS = [
     "Sprint (500 km)",
@@ -18,14 +18,14 @@ OPTIONS = [
 ]
 
 RACER_COLORS = [
-    (255, 0, 90),    # Spieler 1 - Neon Pink/Rot
-    (0, 216, 255),   # Spieler 2 - Neon Cyan
-    (0, 255, 157),   # Spieler 3 - Neon Grün
-    (255, 205, 45),  # Spieler 4 - Gold
-    (175, 70, 255),  # Spieler 5 - Violett
-    (255, 115, 30),  # Spieler 6 - Orange
-    (120, 235, 255), # Spieler 7 - Eisblau
-    (255, 80, 200)   # Spieler 8 - Magenta
+    (255, 0, 90),     # Spieler 1: Raspberry Pink
+    (0, 180, 255),    # Spieler 2: Blueberry Cyan
+    (235, 245, 255),  # Spieler 3: Snowberry White-Blue
+    (255, 45, 45),    # Spieler 4: Strawberry Red
+    (160, 50, 255),   # Spieler 5: Dewberry Purple
+    (220, 0, 70),     # Spieler 6: Cherry
+    (70, 100, 255),   # Spieler 7: Huckleberry Blue
+    (210, 0, 180)     # Spieler 8: Mulberry Magenta
 ]
 BERRY_COLOR = (255, 215, 0)
 

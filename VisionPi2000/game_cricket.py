@@ -1,5 +1,5 @@
 # Datei: game_cricket.py
-# Version: 1.2.0
+# Version: 1.2.1
 # VisionPi2000 - Cricket - Cyber-Circuit-Design, Berry-Rahmenfarben, Vertikale Dynamik & You-Pick-It
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 GAMES = ["Cricket"]
 OPTIONS = [
     "Standard",
@@ -21,12 +21,12 @@ OPTIONS = [
 
 PLAYER_COLORS = [
     (255, 0, 90),     # Spieler 1: Raspberry Pink
-    (255, 45, 45),    # Spieler 2: Strawberry Red
-    (0, 180, 255),    # Spieler 3: Blueberry Cyan
-    (220, 0, 70),     # Spieler 4: Cherry
+    (0, 180, 255),    # Spieler 2: Blueberry Cyan
+    (235, 245, 255),  # Spieler 3: Snowberry White-Blue
+    (255, 45, 45),    # Spieler 4: Strawberry Red
     (160, 50, 255),   # Spieler 5: Dewberry Purple
-    (70, 100, 255),   # Spieler 6: Huckleberry Blue
-    (235, 245, 255),  # Spieler 7: Snowberry White-Blue
+    (220, 0, 70),     # Spieler 6: Cherry
+    (70, 100, 255),   # Spieler 7: Huckleberry Blue
     (210, 0, 180)     # Spieler 8: Mulberry Magenta
 ]
 BERRY_COLOR = (255, 215, 0)     # Gold für Bullseye-Berry
