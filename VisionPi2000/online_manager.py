@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.2.9
+# Version: 1.3.2
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.2.9"
+VERSION = "1.3.2"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
@@ -775,9 +775,12 @@ class OnlineDisplayProxy:
         self.active_player_idx = 0
         self.darts_left = 3
         self.serial_proxy = None
-        sh = screen.get_height()
+        sw, sh = screen.get_width(), screen.get_height()
+        self.side_col_w = max(24, int(sw * 0.032))
+        self.v_font = pygame.font.SysFont("arial", max(13, int(self.side_col_w * 0.62)), bold=True)
         self.banner_font = pygame.font.SysFont("arial", int(sh * 0.021), bold=True)
         self.alert_font = pygame.font.SysFont("arial", int(sh * 0.034), bold=True)
+        self._v_cache = {}
 
     def set_active_player(self, active_player_idx):
         self.active_player_idx = active_player_idx
@@ -796,9 +799,61 @@ class OnlineDisplayProxy:
             except Exception:
                 pass
 
+    def _render_vertical_text(self, text, color, angle):
+        """Erzeugt und cacht senkrecht gedrehten Text (angle=90: unten->oben, angle=-90: oben->unten)."""
+        key = (text, color, angle)
+        cached = self._v_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._v_cache) > 48:
+            self._v_cache.clear()
+        base = self.v_font.render(text, True, color)
+        rotated = pygame.transform.rotate(base, angle)
+        try:
+            if pygame.display.get_surface() is not None:
+                rotated = rotated.convert_alpha()
+        except Exception:
+            pass
+        self._v_cache[key] = rotated
+        return rotated
+
+    def _draw_vertical_column(self, sw, sh, x, lines, fg_col, bg_col, border_col, angle):
+        """Zeichnet eine schmale senkrechte Randleiste links oder rechts ohne das Spielbild zu verkleinern."""
+        col_w = self.side_col_w
+        margin_y = int(sh * 0.03)
+        col_h = sh - 2 * margin_y
+        if col_w <= 8 or col_h <= 40:
+            return
+
+        pygame.draw.rect(self._screen, bg_col, (x, margin_y, col_w, col_h), border_radius=6)
+        pygame.draw.rect(self._screen, border_col, (x, margin_y, col_w, col_h), width=2, border_radius=6)
+
+        avail_h = col_h - 24
+        rendered = [self._render_vertical_text(t, c, angle) for t, c in lines if t]
+        if not rendered:
+            return
+
+        total_h = sum(s.get_height() for s in rendered)
+        if total_h > avail_h and total_h > 0:
+            ratio = avail_h / float(total_h)
+            scaled = []
+            for s in rendered:
+                nw = max(8, int(round(s.get_width() * ratio)))
+                nh = max(12, int(round(s.get_height() * ratio)))
+                scaled.append(pygame.transform.smoothscale(s, (nw, nh)))
+            rendered = scaled
+            total_h = sum(s.get_height() for s in rendered)
+
+        gap = max(4, (avail_h - total_h) // (len(rendered) + 1)) if len(rendered) > 1 else 0
+        cur_y = margin_y + 12 + (gap if len(rendered) > 1 else max(0, (avail_h - total_h) // 2))
+        for s in rendered:
+            sx = x + (col_w - s.get_width()) // 2
+            self._screen.blit(s, (sx, cur_y))
+            cur_y += s.get_height() + gap
+
     def draw_online_hud(self):
         try:
-            # WICHTIG: Auch beim Zeichnen (jeden Frame) den Netzwerk-Poll triggern,
+            # Auch beim Zeichnen (jeden Frame) den Netzwerk-Poll triggern,
             # falls das Spielmodul gerade in einer Animation steckt!
             if self.serial_proxy:
                 self.serial_proxy._poll()
@@ -825,24 +880,43 @@ class OnlineDisplayProxy:
                 p_info = self._session.players[idx]
                 p_name = p_info["name"]
                 is_local = (idx in self._session.local_slots)
-                status_txt = "DU BIST AM WURF" if is_local else "ONLINE-GEGNER WIRFT"
-                border_col = (0, 255, 157) if is_local else (255, 56, 76)
-                bg_col = (8, 36, 30) if is_local else (45, 12, 18)
 
-                text = f"VisionPi2000 [{self._session.room_id}]  •  Spieler {idx + 1}: {p_name} ({status_txt})"
-                surf = self.banner_font.render(text, True, (255, 255, 255))
-                pad_x, pad_y = 20, 5
-                rect_w = surf.get_width() + pad_x * 2
-                rect_h = surf.get_height() + pad_y * 2
-                rect_x = (sw - rect_w) // 2
+                # Links senkrecht (oben -> unten): Online-Modus & aktive Lobby
+                room_txt = self._session.room_id if self._session.room_id else "ONLINE"
+                left_lines = [
+                    ("ONLINE-SPIEL", (0, 216, 255)),
+                    (f"LOBBY: {room_txt}", (255, 205, 45))
+                ]
+                self._draw_vertical_column(
+                    sw, sh,
+                    x=3,
+                    lines=left_lines,
+                    fg_col=(0, 216, 255),
+                    bg_col=(8, 22, 36),
+                    border_col=(0, 216, 255),
+                    angle=-90
+                )
 
-                pygame.draw.rect(
-                    self._screen, bg_col, (rect_x, 4, rect_w, rect_h), border_radius=8
+                # Rechts senkrecht (oben -> unten): Wer gerade am Wurf ist
+                if is_local:
+                    turn_txt = f"DU BIST AM WURF • S{idx + 1} {p_name}"
+                    turn_col = (0, 255, 157)
+                    bg_col = (8, 36, 30)
+                else:
+                    turn_txt = f"GEGNER AM WURF • S{idx + 1} {p_name}"
+                    turn_col = (255, 120, 132)
+                    bg_col = (45, 12, 18)
+
+                right_x = sw - self.side_col_w - 3
+                self._draw_vertical_column(
+                    sw, sh,
+                    x=right_x,
+                    lines=[(turn_txt, turn_col)],
+                    fg_col=turn_col,
+                    bg_col=bg_col,
+                    border_col=turn_col,
+                    angle=-90
                 )
-                pygame.draw.rect(
-                    self._screen, border_col, (rect_x, 4, rect_w, rect_h), width=2, border_radius=8
-                )
-                self._screen.blit(surf, (rect_x + pad_x, 4 + pad_y))
         except Exception:
             pass
 
