@@ -187,7 +187,7 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 14.12.2026 – Neues Spiel „Circuit Stack“, vereinheitlichte Spielerfarben, Online-Randleisten & Raumauswahl (`v1.3.5`)
+### 14.12.2026 – Neues Spiel „Circuit Stack“, vereinheitlichte Spielerfarben, Online-Randleisten & Raumauswahl (`v1.3.7`)
 
 - **Neues Spielmodul – Circuit Stack (`game_circuit_stack.py` v1.0.2):**
   - Taktisches Cyber-Circuit-Spiel mit 21-Node-Pyramide (`1–20` + Bullseye) in drei Varianten: *Standard (7 Runden)*, *Blitz (5 Runden)* und *Marathon (10 Runden)*.
@@ -195,7 +195,7 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
   - Vollständig in Hauptmenü (`visionpi.py` v1.3.5), Spieleanleitung (`game_spieleanleitung.py` v1.3.0), Asset-Preloader und `online_manager.py` integriert.
 - **Vereinheitlichte Spieler-Farbpalette (alle 9 Spielmodule):**
   - Alle Spielmodule (`game_x01.py`, `game_cricket.py`, `game_elimination.py`, `game_splitscore.py`, `game_shanghai.py`, `game_aroundclock.py`, `game_cyber_rallye.py`, `game_fruit_splasher.py` und `game_circuit_stack.py`) nutzen nun dieselbe 8-Farben-Berry-Palette (Spieler 1–8) sowie einheitliches Gold (`BERRY_COLOR`) für *Bullseye-Berry*.
-- **Online-Multiplayer (`online_manager.py` v1.3.6) & deterministische Synchronisation:**
+- **Online-Multiplayer (`online_manager.py` v1.3.7) & deterministische Synchronisation:**
   - **Überlagerungsfreie Online-Randleisten:** Das bisherige obere Online-Banner wurde durch zwei schmale, gecachte senkrechte Randleisten ersetzt – **links** (von unten nach oben) für Online-Modus und Lobby-ID, **rechts** (von oben nach unten) für die Anzeige, wer gerade am Wurf ist (`DU BIST AM WURF` / `GEGNER AM WURF`). Das Spielbild bleibt in voller Auflösung erhalten, ohne Pi oder Web-Livestream zusätzlich zu belasten.
   - **Raumauswahl-Liste bei mehreren Lobbys:** Ist genau ein passender Raum für die gewählte Disziplin offen, tritt der Gast direkt bei. Sind mehrere Räume offen, öffnet sich automatisch eine gefilterte Raumliste mit Raumnummer (`Lobby-XXXX`), aktueller Spielerzahl (`X/8`) und Option (Navigation über `BLAU`/`GRAU`/`ROT`, Bestätigung mit `START`).
   - **Spielerlimit-Rückmeldung & abgestimmte Spielernamen:** Überschreitet die lokale Spieleranzahl die freien Slots der Lobby (max. 8 Spieler gesamt), zeigt der Gast-Automat eine klare rote Warnbox (*„BEITRITT NICHT MÖGLICH – ZU VIELE SPIELER!“*) inklusive Anzahl der freien Slots. Zudem stimmt die Reihenfolge von `ONLINE_PLAYER_NAMES` nun exakt mit der neuen 8-Farben-Berry-Palette überein.
