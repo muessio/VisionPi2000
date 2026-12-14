@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.3.4
+# Version: 1.3.5
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.3.4"
+VERSION = "1.3.5"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
@@ -799,27 +799,28 @@ class OnlineDisplayProxy:
             except Exception:
                 pass
 
-    def _get_upright_char_surf(self, ch, color):
-        """Rendert und cacht ein einzelnes Zeichen aufrecht für senkrechte Buchstabenspalten."""
-        key = ("upright_ch", ch, color)
+    def _render_vertical_text(self, text, color, angle):
+        """Erzeugt und cacht senkrecht gedrehten Text (angle=90: unten->oben, angle=-90: oben->unten)."""
+        key = (text, color, angle)
         cached = self._v_cache.get(key)
         if cached is not None:
             return cached
-        if len(self._v_cache) > 160:
+        if len(self._v_cache) > 48:
             self._v_cache.clear()
-        s = self.v_font.render(ch, True, color)
+        base = self.v_font.render(text, True, color)
+        rotated = pygame.transform.rotate(base, angle)
         try:
             if pygame.display.get_surface() is not None:
-                s = s.convert_alpha()
+                rotated = rotated.convert_alpha()
         except Exception:
             pass
-        self._v_cache[key] = s
-        return s
+        self._v_cache[key] = rotated
+        return rotated
 
-    def _draw_vertical_column(self, sw, sh, x, lines, fg_col, bg_col, border_col, angle=0):
-        """Zeichnet aufrecht untereinander stehende Buchstaben/Zahlen in einer schmalen Randleiste."""
+    def _draw_vertical_column(self, sw, sh, x, lines, fg_col, bg_col, border_col, angle):
+        """Zeichnet eine schmale senkrechte Randleiste links oder rechts ohne das Spielbild zu verkleinern."""
         col_w = self.side_col_w
-        margin_y = int(sh * 0.025)
+        margin_y = int(sh * 0.03)
         col_h = sh - 2 * margin_y
         if col_w <= 8 or col_h <= 40:
             return
@@ -827,53 +828,28 @@ class OnlineDisplayProxy:
         pygame.draw.rect(self._screen, bg_col, (x, margin_y, col_w, col_h), border_radius=6)
         pygame.draw.rect(self._screen, border_col, (x, margin_y, col_w, col_h), width=2, border_radius=6)
 
-        avail_h = col_h - 16
-        if avail_h <= 20:
+        avail_h = col_h - 24
+        rendered = [self._render_vertical_text(t, c, angle) for t, c in lines if t]
+        if not rendered:
             return
 
-        # Baue eine Liste von (Zeichen, Farbe, ist_trenner) von oben nach unten
-        items = []
-        for l_idx, (txt, col) in enumerate(lines):
-            if not txt:
-                continue
-            if l_idx > 0 and items:
-                items.append(("-", (90, 120, 140), True))
-            for ch in txt:
-                if ch == " ":
-                    items.append(("", col, True))
-                else:
-                    items.append((ch, col, False))
+        total_h = sum(s.get_height() for s in rendered)
+        if total_h > avail_h and total_h > 0:
+            ratio = avail_h / float(total_h)
+            scaled = []
+            for s in rendered:
+                nw = max(8, int(round(s.get_width() * ratio)))
+                nh = max(12, int(round(s.get_height() * ratio)))
+                scaled.append(pygame.transform.smoothscale(s, (nw, nh)))
+            rendered = scaled
+            total_h = sum(s.get_height() for s in rendered)
 
-        if not items:
-            return
-
-        # Höhe jedes Zeichens bestimmen (Leerzeichen/Trenner etwas kompakter)
-        sample_h = self._get_upright_char_surf("A", fg_col).get_height()
-        step_h = max(10, int(sample_h * 0.88))
-        space_h = max(5, int(step_h * 0.45))
-
-        raw_heights = [space_h if ch == "" else step_h for ch, _, _ in items]
-        total_raw_h = sum(raw_heights)
-        scale_y = min(1.0, avail_h / float(max(1, total_raw_h)))
-
-        cur_y = margin_y + 8 + max(0, (avail_h - int(round(total_raw_h * scale_y))) // 2)
-        max_glyph_w = max(6, col_w - 6)
-
-        for (ch, col, _), rh in zip(items, raw_heights):
-            adv_h = max(8, int(round(rh * scale_y)))
-            if ch:
-                gs = self._get_upright_char_surf(ch, col)
-                gw, gh = gs.get_width(), gs.get_height()
-                target_gh = max(8, min(gh, int(round(adv_h * 0.96))))
-                if gw > max_glyph_w or target_gh != gh:
-                    w_ratio = max_glyph_w / float(max(1, gw))
-                    h_ratio = target_gh / float(max(1, gh))
-                    r_use = min(w_ratio, h_ratio)
-                    gs = pygame.transform.smoothscale(gs, (max(4, int(round(gw * r_use))), max(6, int(round(gh * r_use)))))
-                gx = x + (col_w - gs.get_width()) // 2
-                gy = cur_y + (adv_h - gs.get_height()) // 2
-                self._screen.blit(gs, (gx, gy))
-            cur_y += adv_h
+        gap = max(4, (avail_h - total_h) // (len(rendered) + 1)) if len(rendered) > 1 else 0
+        cur_y = margin_y + 12 + (gap if len(rendered) > 1 else max(0, (avail_h - total_h) // 2))
+        for s in rendered:
+            sx = x + (col_w - s.get_width()) // 2
+            self._screen.blit(s, (sx, cur_y))
+            cur_y += s.get_height() + gap
 
     def draw_online_hud(self):
         try:
@@ -905,7 +881,7 @@ class OnlineDisplayProxy:
                 p_name = p_info["name"]
                 is_local = (idx in self._session.local_slots)
 
-                # Links senkrecht (oben -> unten): Online-Modus & aktive Lobby
+                # Links senkrecht (unten -> oben): Online-Modus & aktive Lobby
                 room_txt = self._session.room_id if self._session.room_id else "ONLINE"
                 left_lines = [
                     ("ONLINE-SPIEL", (0, 216, 255)),
@@ -918,10 +894,10 @@ class OnlineDisplayProxy:
                     fg_col=(0, 216, 255),
                     bg_col=(8, 22, 36),
                     border_col=(0, 216, 255),
-                    angle=-90
+                    angle=90
                 )
 
-                # Rechts senkrecht (Buchstaben untereinander): Wer gerade am Wurf ist
+                # Rechts senkrecht (oben -> unten): Wer gerade am Wurf ist
                 if is_local:
                     turn_txt = f"DU BIST AM WURF • S{idx + 1} {p_name}"
                     turn_col = (0, 255, 157)
