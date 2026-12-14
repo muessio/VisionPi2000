@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.4-stable
+# Version: 1.3.5-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -33,6 +33,8 @@ try: import game_fruit_splasher
 except ImportError: game_fruit_splasher = None
 try: import game_cyber_rallye
 except ImportError: game_cyber_rallye = None
+try: import game_circuit_stack
+except ImportError: game_circuit_stack = None
 try: import game_spieleanleitung
 except ImportError: game_spieleanleitung = None
 try: import game_service
@@ -44,7 +46,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.4-stable"
+VERSION = "1.3.5-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -784,7 +786,7 @@ def preload_all_game_assets(sw, sh, is_16_9, raw_bg_surface):
         pygame._vp2000_cache = {}
     pygame._vp2000_cache.update(SHARED_GAME_ASSETS)
 
-    for mod in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_service, game_about, game_spieleanleitung, online_manager]:
+    for mod in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_circuit_stack, game_service, game_about, game_spieleanleitung, online_manager]:
         if mod is not None:
             if hasattr(mod, "_ASSET_CACHE") and isinstance(mod._ASSET_CACHE, dict):
                 mod._ASSET_CACHE.update(SHARED_GAME_ASSETS)
@@ -1392,6 +1394,7 @@ def main():
         "Around the Clock": getattr(game_aroundclock, "VERSION", "-") if game_aroundclock else "-",
         "Fruit Splasher": getattr(game_fruit_splasher, "VERSION", "-") if game_fruit_splasher else "-",
         "Cyber Rallye": getattr(game_cyber_rallye, "VERSION", "-") if game_cyber_rallye else "-",
+        "Circuit Stack": getattr(game_circuit_stack, "VERSION", "-") if game_circuit_stack else "-",
         "Online-Engine": getattr(online_manager, "VERSION", "-") if online_manager else "-",
         "Web-Streamer": getattr(web_streamer, "VERSION", "-") if web_streamer else "-",
         "Service-Menü": getattr(game_service, "VERSION", "-") if game_service else "-",
@@ -1481,7 +1484,7 @@ def main():
     info_hint_font = pygame.font.SysFont("arial", int(TARGET_HEIGHT * 0.033), bold=True)
 
     game_registry = []
-    for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye]:
+    for m in [game_x01, game_cricket, game_elimination, game_splitscore, game_shanghai, game_aroundclock, game_fruit_splasher, game_cyber_rallye, game_circuit_stack]:
         if m and hasattr(m, 'GAMES') and hasattr(m, 'OPTIONS'):
             for g in m.GAMES: 
                 game_registry.append({"name": g, "options": m.OPTIONS, "module": m})
@@ -1684,6 +1687,7 @@ def main():
                     ("Around the Clock", game_aroundclock),
                     ("Fruit Splasher", game_fruit_splasher),
                     ("Cyber Rallye", game_cyber_rallye),
+                    ("Circuit Stack", game_circuit_stack),
                     ("Online-Engine", online_manager),
                     ("Web-Streamer", web_streamer),
                     ("Spieleanleitung", game_spieleanleitung),
