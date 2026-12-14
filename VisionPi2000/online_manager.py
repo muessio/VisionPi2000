@@ -1,5 +1,5 @@
 # Datei: online_manager.py
-# Version: 1.2.8
+# Version: 1.2.9
 # P2P / MQTT Online-Engine (Zwei-Stufen-Exit für alle Spielmodule, Crash-sicher, Surface-Cache, Disziplin-Filter, Handy-Videochat QR)
 
 import sys
@@ -30,7 +30,7 @@ try:
 except Exception:
     QR_LIB_AVAILABLE = False
 
-VERSION = "1.2.8"
+VERSION = "1.2.9"
 
 ONLINE_PLAYER_NAMES = [
     "Bullseye-Berry",       # Slot 0 (Spieler 1 / Host)
@@ -382,6 +382,8 @@ class OnlineSession:
         self.handshake_ok = False
         self.handshake_status = "Suche nach kollisionsfreien Lobbys..."
         self.reported_mismatch = False
+        self.join_rejected_reason = ""
+        self.join_rejected_until = 0.0
 
         self.peer_heartbeats = {}
         self.remote_aborted = False
@@ -481,6 +483,8 @@ class OnlineSession:
         self.room_id = new_room_id
         self.room_topic = f"visionpi2000/v1/room/{new_room_id}"
         self.reported_mismatch = False
+        self.join_rejected_reason = ""
+        self.join_rejected_until = 0.0
         if self.connected and new_room_id and self.client:
             try:
                 self.client.subscribe(self.room_topic, qos=0)
@@ -656,15 +660,25 @@ class OnlineSession:
             if msg_type == "guest_hello" and not self.match_started:
                 req_count = max(1, min(8, int(data.get("local_players", 1))))
                 existing = [p for p in self.players if p["client_id"] == sender]
-                if not existing and len(self.players) + req_count <= 8:
-                    for _ in range(req_count):
-                        slot_idx = len(self.players)
-                        self.players.append({
-                            "slot": slot_idx,
-                            "name": ONLINE_PLAYER_NAMES[slot_idx],
-                            "client_id": sender
+                if not existing:
+                    if len(self.players) + req_count <= 8:
+                        for _ in range(req_count):
+                            slot_idx = len(self.players)
+                            self.players.append({
+                                "slot": slot_idx,
+                                "name": ONLINE_PLAYER_NAMES[slot_idx],
+                                "client_id": sender
+                            })
+                        self.handshake_status = f"{self.room_id} bereit – {len(self.players)} Spieler verbunden (SHA-256 OK)!"
+                    else:
+                        free_slots = max(0, 8 - len(self.players))
+                        rej_txt = f"Zu viele Spieler! ({req_count} lokal, nur noch {free_slots} von 8 Slots frei)"
+                        self.handshake_status = f"BEITRITT ABGELEHNT ({sender[:8]}): {rej_txt}"
+                        self.publish_room({
+                            "type": "guest_join_rejected",
+                            "target_client_id": sender,
+                            "reason": rej_txt
                         })
-                self.handshake_status = f"{self.room_id} bereit – {len(self.players)} Spieler verbunden (SHA-256 OK)!"
                 self.broadcast_lobby_state()
 
             elif msg_type == "guest_version_mismatch" and not self.match_started:
@@ -677,7 +691,13 @@ class OnlineSession:
                     self.incoming_serial_queue.put(cmd)
 
         else:
-            if msg_type == "host_lobby":
+            if msg_type == "guest_join_rejected" and data.get("target_client_id") == self.client_id:
+                reason = data.get("reason", "Zu viele Spieler für diese Lobby (max. 8 Spieler gesamt)!")
+                self.join_rejected_reason = reason
+                self.join_rejected_until = time.time() + 10.0
+                self.handshake_status = f"ZU VIELE SPIELER: {reason}"
+
+            elif msg_type == "host_lobby":
                 self.game_name = data.get("game_name", "501")
                 self.option = data.get("option", "Standard")
                 self.host_manifest = data.get("manifest", {})
@@ -692,12 +712,21 @@ class OnlineSession:
                 if ok:
                     self.reported_mismatch = False
                     if self.local_slots:
+                        self.join_rejected_reason = ""
+                        self.join_rejected_until = 0.0
                         my_names = ", ".join(
                             [ONLINE_PLAYER_NAMES[s] for s in self.local_slots]
                         )
                         self.handshake_status = f"Handshake OK ({self.room_id})! Du bist: {my_names}"
                     else:
-                        self.handshake_status = f"Code verifiziert ({self.room_id})! Fordere Slot an..."
+                        free_slots = max(0, 8 - len(self.players))
+                        if free_slots == 0:
+                            self.join_rejected_reason = "Lobby ist bereits voll (8/8 Spieler belegt)!"
+                            self.handshake_status = f"ZU VIELE SPIELER: {self.join_rejected_reason}"
+                        elif self.join_rejected_reason and time.time() < self.join_rejected_until:
+                            self.handshake_status = f"ZU VIELE SPIELER: {self.join_rejected_reason}"
+                        else:
+                            self.handshake_status = f"Code verifiziert ({self.room_id})! Fordere Slot an..."
                 else:
                     err_str = " | ".join(errors)
                     self.handshake_status = "VERSION KONFLIKT: " + err_str
@@ -1108,7 +1137,14 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
                 if is_host and session.room_id:
                     session.broadcast_lobby_state()
                 elif not is_host and session.room_id:
-                    if session.handshake_ok and not session.local_slots:
+                    if local_players > 8:
+                        session.join_rejected_reason = f"Zu viele Spieler lokal eingestellt ({local_players} > max. 8)!"
+                        session.handshake_status = f"ZU VIELE SPIELER: {session.join_rejected_reason}"
+                    elif session.handshake_ok and not session.local_slots:
+                        if len(session.players) + local_players > 8:
+                            free_slots = max(0, 8 - len(session.players))
+                            session.join_rejected_reason = f"Zu viele Spieler! ({local_players} lokal, nur noch {free_slots} Slots frei)"
+                            session.handshake_status = f"ZU VIELE SPIELER: {session.join_rejected_reason}"
                         session.publish_room({
                             "type": "guest_hello",
                             "local_players": local_players
@@ -1150,7 +1186,7 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
             stat_col, stat_txt = GOLD, "Verbinde mit MQTT-Broker..."
         else:
             stat_col = NEON_GREEN if session.handshake_ok else GOLD
-            if "KONFLIKT" in session.handshake_status:
+            if "KONFLIKT" in session.handshake_status or "ZU VIELE SPIELER" in session.handshake_status or "ABGELEHNT" in session.handshake_status:
                 stat_col = NEON_RED
             stat_txt = session.handshake_status
 
@@ -1202,6 +1238,18 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
             av_y = (box_y + int(box_h * 0.175)) if session.room_id else (box_y + int(box_h * 0.30))
             screen.blit(av_scaled, (av_x, av_y))
 
+        if not is_host and session.join_rejected_reason and not session.local_slots:
+            rej_w = min(card_w, int(box_w * 0.66))
+            rej_h = int(box_h * 0.13)
+            rej_x = card_x + (card_w - rej_w) // 2
+            rej_y = box_y + box_h - int(box_h * 0.22)
+            pygame.draw.rect(screen, (58, 14, 22), (rej_x, rej_y, rej_w, rej_h), border_radius=8)
+            pygame.draw.rect(screen, NEON_RED, (rej_x, rej_y, rej_w, rej_h), width=2, border_radius=8)
+            r_line1 = small_font.render("BEITRITT NICHT MÖGLICH – ZU VIELE SPIELER!", True, NEON_RED)
+            r_line2 = qr_font.render(session.join_rejected_reason, True, GOLD)
+            screen.blit(r_line1, (rej_x + (rej_w - r_line1.get_width()) // 2, rej_y + int(rej_h * 0.16)))
+            screen.blit(r_line2, (rej_x + (rej_w - r_line2.get_width()) // 2, rej_y + int(rej_h * 0.58)))
+
         # QR-Code für Handy-Videochat (Jitsi-Raum passend zur aktuellen Lobby-ID)
         if session.room_id:
             clean_room = session.room_id.replace("-", "_")
@@ -1234,8 +1282,6 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
         pygame.display.flip()
         clock.tick(30)
 
-    random.seed(session.match_seed)
-
     total_online_players = max(1, min(8, len(session.players)))
     disp_proxy = OnlineDisplayProxy(display, session, screen)
     ser_proxy = OnlineSerialProxy(ser, session, disp_proxy)
@@ -1248,6 +1294,7 @@ def run_online_lobby_and_match(screen, ser, display, local_players, game_name, o
 
     pygame.display.flip = hooked_flip
     try:
+        random.seed(session.match_seed)
         game_mod.run_game(
             screen,
             ser_proxy,

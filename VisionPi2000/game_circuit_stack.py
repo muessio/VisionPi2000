@@ -1,5 +1,5 @@
 # Datei: game_circuit_stack.py
-# Version: 1.0.1
+# Version: 1.0.2
 # VisionPi2000 - Circuit Stack (Cyber-Circuit Design, 21-Node-Pyramide mit Kaskaden-Bonus, Static-Layer-Compositing & LRU-Caching)
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 from collections import OrderedDict
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 GAMES = ["Circuit Stack"]
 OPTIONS = [
     "Standard (7 Runden)",
@@ -405,10 +405,11 @@ def _get_node_surface(w, h, num_val, hp, max_hp, num_font):
     return surf
 
 
-def _create_pyramid():
+def _create_pyramid(rng=None):
     """Erzeugt eine 6-reihige Pyramide (21 Nodes: Zahlen 1..20 + Bullseye 25)."""
+    r_gen = rng if rng is not None else random
     nums = list(range(1, 21)) + [25]
-    random.shuffle(nums)
+    r_gen.shuffle(nums)
     pyramid = []
     idx = 0
     for row in range(6):
@@ -432,8 +433,9 @@ def _clone_pyramid(pyramid):
     return [[dict(n) for n in row] for row in pyramid]
 
 
-def _get_bot_hit(pyramid, mode):
+def _get_bot_hit(pyramid, mode, rng=None):
     """Bot wählt bevorzugt aktive Nodes in unteren Reihen (für Kaskaden-Bonus)."""
+    r_gen = rng if rng is not None else random
     diff = 1 if "Stufe 1" in mode else (2 if "Stufe 2" in mode else 3)
     alive_nodes = []
     for r in range(5, -1, -1):
@@ -441,29 +443,29 @@ def _get_bot_hit(pyramid, mode):
             if n["hp"] > 0:
                 alive_nodes.append(n)
     if not alive_nodes:
-        return str(random.randint(1, 20))
+        return str(r_gen.randint(1, 20))
 
     # Gewichtung: untere Reihen & bereits angeschlagene Nodes bevorzugen
     if diff >= 2:
         bottom_pool = [n for n in alive_nodes if n["row"] >= 3]
-        target_node = random.choice(bottom_pool if bottom_pool else alive_nodes)
+        target_node = r_gen.choice(bottom_pool if bottom_pool else alive_nodes)
     else:
-        target_node = random.choice(alive_nodes)
+        target_node = r_gen.choice(alive_nodes)
 
     target = target_node["val"]
     if diff == 1:
-        if random.random() < 0.45:
+        if r_gen.random() < 0.45:
             return "b" if target == 25 else str(target)
-        return str(random.randint(1, 20))
+        return str(r_gen.randint(1, 20))
     elif diff == 2:
-        r = random.random()
+        r = r_gen.random()
         if target == 25:
-            return "db" if r < 0.25 else ("b" if r < 0.65 else str(random.randint(1, 20)))
-        return f"t{target}" if r < 0.22 else (f"d{target}" if r < 0.48 else (str(target) if r < 0.82 else str(random.randint(1, 20))))
+            return "db" if r < 0.25 else ("b" if r < 0.65 else str(r_gen.randint(1, 20)))
+        return f"t{target}" if r < 0.22 else (f"d{target}" if r < 0.48 else (str(target) if r < 0.82 else str(r_gen.randint(1, 20))))
     else:
-        r = random.random()
+        r = r_gen.random()
         if target == 25:
-            return "db" if r < 0.50 else ("b" if r < 0.85 else str(random.randint(1, 20)))
+            return "db" if r < 0.50 else ("b" if r < 0.85 else str(r_gen.randint(1, 20)))
         return f"t{target}" if r < 0.48 else (f"d{target}" if r < 0.78 else (str(target) if r < 0.94 else "b"))
 
 
@@ -522,6 +524,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     is_berry_game = "Bullseye-Berry" in mode
     total_players = min(8, players + 1 if is_berry_game else players)
 
+    game_rng = random.Random(random.randrange(1, 2**31))
     max_rounds = 5 if "5 Runden" in option else (10 if "10 Runden" in option else 7)
 
     sw, sh = screen.get_width(), screen.get_height()
@@ -622,7 +625,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     just_rebuilt_scene = False
     pulse_nodes = []
 
-    pyramid = _create_pyramid()
+    pyramid = _create_pyramid(game_rng)
     scores = [0] * total_players
     particles = []
     banner_text = ""
@@ -633,16 +636,16 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         if len(particles) > 64:
             del particles[:-28]
         for _ in range(count):
-            ang = random.uniform(0, math.pi * 2)
-            spd = random.uniform(3.2, 12.5)
-            rad = random.choice(PARTICLE_RADII)
+            ang = game_rng.uniform(0, math.pi * 2)
+            spd = game_rng.uniform(3.2, 12.5)
+            rad = game_rng.choice(PARTICLE_RADII)
             p_surf = _get_particle_surface(color, rad)
             particles.append([
                 float(cx), float(cy),
                 math.cos(ang) * spd,
                 math.sin(ang) * spd - 1.8,
                 rad + 1, p_surf,
-                float(random.randint(16, 28))
+                float(game_rng.randint(16, 28))
             ])
 
     darts_thrown, active_player = 0, 1
@@ -1020,9 +1023,9 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
             if is_berrys_turn and switch_delay_timer == 0 and darts_thrown < 3 and current_state == "GAME":
                 if bot_timer == 0:
-                    bot_timer = now_ms + random.randint(1100, 1650)
+                    bot_timer = now_ms + game_rng.randint(1100, 1650)
                 elif now_ms > bot_timer:
-                    raw_data = f"HIT:{_get_bot_hit(pyramid, mode)}"
+                    raw_data = f"HIT:{_get_bot_hit(pyramid, mode, game_rng)}"
                     bot_timer = 0
 
             if raw_data == "MISS:1" and now_ms < piezo_block_until:
@@ -1084,7 +1087,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
                             # Falls komplette Pyramide abgeräumt wurde -> neue Pyramide spawnen!
                             if _count_alive() == 0:
-                                pyramid = _create_pyramid()
+                                pyramid = _create_pyramid(game_rng)
                                 banner_text = f"GRID CLEARED! NEUE PYRAMIDE! (+{total_gain} PKT)"
                                 banner_col = NEON_CYAN
                                 banner_until = now_ms + 2400
@@ -1139,7 +1142,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
             elif raw_data == "BTN:START":
                 if sound_switch:
                     sound_switch.play()
-                pyramid = _create_pyramid()
+                pyramid = _create_pyramid(game_rng)
                 scores = [0] * total_players
                 particles.clear()
                 undo_stack.clear()

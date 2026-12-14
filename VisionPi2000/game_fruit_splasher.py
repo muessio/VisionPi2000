@@ -1,5 +1,5 @@
 # Datei: game_fruit_splasher.py
-# Version: 1.4.1
+# Version: 1.4.2
 # VisionPi2000 - Fruit Splasher (Cyber-Circuit Design, Static-Layer-Compositing, LRU-Caching & Smooth Particle-Blitting)
 
 import pygame
@@ -10,7 +10,7 @@ import time
 import json
 from collections import OrderedDict
 
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 GAMES = ["Fruit Splasher"]
 OPTIONS = [
     "Juice Press (Standard - 3 Beeren)",
@@ -524,24 +524,25 @@ def draw_berry_icon(surface, cx, cy, radius, profile, pump_stage=0, max_stage=7,
     return r
 
 
-def get_bot_hit(target_nums, mode):
+def get_bot_hit(target_nums, mode, rng=None):
+    r_gen = rng if rng is not None else random
     diff = 1 if "Stufe 1" in mode else (2 if "Stufe 2" in mode else 3)
     valid = [t for t in target_nums if t is not None]
-    target = random.choice(valid) if valid else 20
+    target = r_gen.choice(valid) if valid else 20
 
     if diff == 1:
-        if random.random() < 0.45:
+        if r_gen.random() < 0.45:
             return "b" if target == 25 else str(target)
-        return str(random.randint(1, 20))
+        return str(r_gen.randint(1, 20))
     elif diff == 2:
-        r = random.random()
+        r = r_gen.random()
         if target == 25:
-            return "db" if r < 0.25 else ("b" if r < 0.65 else str(random.randint(1, 20)))
-        return f"t{target}" if r < 0.22 else (f"d{target}" if r < 0.45 else (str(target) if r < 0.8 else str(random.randint(1, 20))))
+            return "db" if r < 0.25 else ("b" if r < 0.65 else str(r_gen.randint(1, 20)))
+        return f"t{target}" if r < 0.22 else (f"d{target}" if r < 0.45 else (str(target) if r < 0.8 else str(r_gen.randint(1, 20))))
     else:
-        r = random.random()
+        r = r_gen.random()
         if target == 25:
-            return "db" if r < 0.5 else ("b" if r < 0.85 else str(random.randint(1, 20)))
+            return "db" if r < 0.5 else ("b" if r < 0.85 else str(r_gen.randint(1, 20)))
         return f"t{target}" if r < 0.5 else (f"d{target}" if r < 0.78 else (str(target) if r < 0.92 else "b"))
 
 
@@ -735,17 +736,18 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     just_rebuilt_scene = False
     pulse_targets = []
 
+    game_rng = random.Random(random.randrange(1, 2**31))
     scores = [0] * total_players
     pump_levels = [0] * total_players
     player_targets = []
     used_t = []
     for _ in range(total_players):
         avail = [n for n in range(1, 21) if n not in used_t]
-        pick = random.choice(avail) if avail else random.randint(1, 20)
+        pick = game_rng.choice(avail) if avail else game_rng.randint(1, 20)
         used_t.append(pick)
         player_targets.append(pick)
 
-    hunt_targets = random.sample(range(1, 21), 6) + [25]
+    hunt_targets = game_rng.sample(range(1, 21), 6) + [25]
     hunt_profiles = [BERRY_PROFILES[i % len(BERRY_PROFILES)] for i in range(6)] + [GOLDEN_BERRY]
 
     # Partikel-Format: [x, y, vx, vy, half, surf, life] (Surface direkt hinterlegt -> 0 Dict-Lookups pro Frame)
@@ -759,9 +761,9 @@ def run_game(screen, ser, display, players, game_name, option, mode):
         if len(particles) > 64:
             del particles[:-28]
         for _ in range(count):
-            ang = random.uniform(0, math.pi * 2)
-            spd = random.uniform(3.5, 13.5)
-            rad = random.choice(PARTICLE_RADII)
+            ang = game_rng.uniform(0, math.pi * 2)
+            spd = game_rng.uniform(3.5, 13.5)
+            rad = game_rng.choice(PARTICLE_RADII)
             p_surf = _get_particle_surface(color, rad)
             particles.append([
                 float(cx),
@@ -770,7 +772,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 math.sin(ang) * spd - 2.0,
                 rad + 1,
                 p_surf,
-                float(random.randint(18, 30))
+                float(game_rng.randint(18, 30))
             ])
 
     darts_thrown, active_player = 0, 1
@@ -1219,10 +1221,10 @@ def run_game(screen, ser, display, players, game_name, option, mode):
 
             if is_berrys_turn and switch_delay_timer == 0 and darts_thrown < 3 and current_state == "GAME":
                 if bot_timer == 0:
-                    bot_timer = now_ms + random.randint(1100, 1650)
+                    bot_timer = now_ms + game_rng.randint(1100, 1650)
                 elif now_ms > bot_timer:
                     bot_targets = hunt_targets if is_hunt_mode else [player_targets[active_player - 1], 25]
-                    raw_data = f"HIT:{get_bot_hit(bot_targets, mode)}"
+                    raw_data = f"HIT:{get_bot_hit(bot_targets, mode, game_rng)}"
                     bot_timer = 0
 
             if raw_data == "MISS:1" and now_ms < piezo_block_until:
@@ -1269,7 +1271,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                                 pump_levels[p_idx] = 0
                                 scores[p_idx] += 1
                                 avail = [n for n in range(1, 21) if n not in player_targets]
-                                player_targets[p_idx] = random.choice(avail) if avail else random.randint(1, 20)
+                                player_targets[p_idx] = game_rng.choice(avail) if avail else game_rng.randint(1, 20)
 
                                 spawn_splash(sw // 2, int(sh * 0.52), p_profile["color"], count=38)
                                 splash_banner_text = "SPLASH! (+1)"
@@ -1314,8 +1316,8 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                             if seg != 25:
                                 free_nums = [n for n in range(1, 21) if n not in hunt_targets]
                                 if free_nums:
-                                    hunt_targets[h_idx] = random.choice(free_nums)
-                                hunt_profiles[h_idx] = random.choice(BERRY_PROFILES)
+                                    hunt_targets[h_idx] = game_rng.choice(free_nums)
+                                hunt_profiles[h_idx] = game_rng.choice(BERRY_PROFILES)
 
                             if seg == 25 or mult == 3:
                                 if sound_champ:
@@ -1368,8 +1370,14 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                     sound_switch.play()
                 scores = [0] * total_players
                 pump_levels = [0] * total_players
-                player_targets = random.sample(range(1, 21), total_players)
-                hunt_targets = random.sample(range(1, 21), 6) + [25]
+                used_reset = []
+                player_targets = []
+                for _ in range(total_players):
+                    avail_r = [n for n in range(1, 21) if n not in used_reset]
+                    pk_r = game_rng.choice(avail_r) if avail_r else game_rng.randint(1, 20)
+                    used_reset.append(pk_r)
+                    player_targets.append(pk_r)
+                hunt_targets = game_rng.sample(range(1, 21), 6) + [25]
                 particles.clear()
                 undo_stack.clear()
                 redo_stack.clear()

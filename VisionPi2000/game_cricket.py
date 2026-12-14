@@ -1,5 +1,5 @@
 # Datei: game_cricket.py
-# Version: 1.2.1
+# Version: 1.2.2
 # VisionPi2000 - Cricket - Cyber-Circuit-Design, Berry-Rahmenfarben, Vertikale Dynamik & You-Pick-It
 
 import pygame
@@ -8,7 +8,7 @@ import os
 import random
 import time
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 GAMES = ["Cricket"]
 OPTIONS = [
     "Standard",
@@ -308,7 +308,8 @@ def trigger_victory(ser, display=None):
             pass
 
 
-def get_bot_hit(marks, slot_targets, p_idx, mode):
+def get_bot_hit(marks, slot_targets, p_idx, mode, rng=None):
+    r_gen = rng if rng is not None else random
     diff = 1 if "Stufe 1" in mode else (2 if "Stufe 2" in mode else 3)
     
     open_slots = []
@@ -317,17 +318,17 @@ def get_bot_hit(marks, slot_targets, p_idx, mode):
             open_slots.append(slot_targets[s])
             
     if open_slots:
-        target = random.choice(open_slots)
+        target = r_gen.choice(open_slots)
     else:
         target = slot_targets[0] if slot_targets[0] is not None else 20
 
     if diff == 1:
-        return "b" if target == 25 else str(random.choice([1, 5, target]))
+        return "b" if target == 25 else str(r_gen.choice([1, 5, target]))
     elif diff == 2:
-        r = random.random()
-        return f"t{target}" if target != 25 and r < 0.3 else (str(target) if target != 25 and r < 0.8 else ("b" if target == 25 else str(random.randint(1, 20))))
+        r = r_gen.random()
+        return f"t{target}" if target != 25 and r < 0.3 else (str(target) if target != 25 and r < 0.8 else ("b" if target == 25 else str(r_gen.randint(1, 20))))
     else:
-        r = random.random()
+        r = r_gen.random()
         return f"t{target}" if target != 25 and r < 0.6 else (str(target) if target != 25 and r < 0.9 else ("db" if target == 25 and r < 0.5 else "b"))
 
 
@@ -412,11 +413,12 @@ def run_game(screen, ser, display, players, game_name, option, mode):
     HIGHLIGHT, WHITE, RED_COL = (255, 205, 45), (255, 255, 255), (255, 56, 76)
     NEON_GREEN, NEON_CYAN = (0, 255, 157), (0, 216, 255)
 
+    game_rng = random.Random(random.randrange(1, 2**31))
     if is_pick_it:
         slot_targets = [None, None, None, None, None, None, 25]
         current_state = "PICK_NUMBERS"
     elif is_crazy:
-        rand_nums = random.sample(range(1, 21), 6)
+        rand_nums = game_rng.sample(range(1, 21), 6)
         rand_nums.sort(reverse=True)
         slot_targets = rand_nums + [25]
         current_state = "GAME"
@@ -644,9 +646,9 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                 sync_hw_display(); bot_timer = 0; is_berrys_turn = (is_berry_game and active_player == total_players)
 
             if is_berrys_turn and switch_delay_timer == 0 and darts_thrown < 3:
-                if bot_timer == 0: bot_timer = pygame.time.get_ticks() + random.randint(1200, 1800) 
+                if bot_timer == 0: bot_timer = pygame.time.get_ticks() + game_rng.randint(1200, 1800) 
                 elif pygame.time.get_ticks() > bot_timer:
-                    raw_data = f"HIT:{get_bot_hit(marks, slot_targets, active_player-1, mode)}"
+                    raw_data = f"HIT:{get_bot_hit(marks, slot_targets, active_player-1, mode, game_rng)}"
                     bot_timer = 0 
 
             if raw_data == "MISS:1" and pygame.time.get_ticks() < piezo_block_until:
@@ -717,7 +719,7 @@ def run_game(screen, ser, display, players, game_name, option, mode):
                     slot_targets = [None, None, None, None, None, None, 25]
                     current_state = "PICK_NUMBERS"
                 elif is_crazy:
-                    rand_nums = random.sample(range(1, 21), 6)
+                    rand_nums = game_rng.sample(range(1, 21), 6)
                     rand_nums.sort(reverse=True)
                     slot_targets = rand_nums + [25]
                     current_state = "GAME"
