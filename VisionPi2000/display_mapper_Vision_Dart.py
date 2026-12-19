@@ -1,5 +1,5 @@
 # Datei: display_mapper_Vision_Dart.py
-# Version: 1.1.7
+# Version: 1.1.8
 
 import time
 
@@ -422,6 +422,14 @@ class LoewenDisplay:
     def clear_buffer(self):
         self.buffer = [[0 for _ in range(8)] for _ in range(9)]
 
+    def force_resync(self):
+        """Stellt nach einem seriellen Reconnect Licht und kompletten 7-Segment-Puffer neu her."""
+        if not self.ser:
+            return
+        self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
+        self.set_light(self.light_state)
+        self.update()
+
     def clear_all(self):
         self._stuck_active = False
         self._saved_buffer = None
@@ -430,11 +438,14 @@ class LoewenDisplay:
             self.last_sent = [[0 for _ in range(8)] for _ in range(9)]
             return
         try:
-            self.ser.write(b"CLEAR\n")
+            written = self.ser.write(b"CLEAR\n")
             self.ser.flush()
-            time.sleep(0.03)
-            self.last_sent = [[0 for _ in range(8)] for _ in range(9)]
-        except:
+            time.sleep(0.02)
+            if written:
+                self.last_sent = [[0 for _ in range(8)] for _ in range(9)]
+            else:
+                self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
+        except Exception:
             self.last_sent = [[-1 for _ in range(8)] for _ in range(9)]
 
     def update(self):
@@ -444,13 +455,15 @@ class LoewenDisplay:
         if all_full:
             if not all(self.last_sent[c][d] == 255 for c in range(9) for d in range(8)):
                 try:
-                    self.ser.write(b"FILL\n")
+                    written = self.ser.write(b"FILL\n")
                     self.ser.flush()
-                    for c in range(9):
-                        for d in range(8):
-                            self.last_sent[c][d] = 255
-                    time.sleep(0.03)
-                except: pass
+                    if written:
+                        for c in range(9):
+                            for d in range(8):
+                                self.last_sent[c][d] = 255
+                        time.sleep(0.02)
+                except Exception:
+                    pass
             return
 
         for chip in range(9):
@@ -458,8 +471,11 @@ class LoewenDisplay:
                 val = self.buffer[chip][digit]
                 if val != self.last_sent[chip][digit]:
                     try:
-                        self.ser.write(f"RAW:{chip}:{digit}:{val}\n".encode('ascii'))
+                        written = self.ser.write(f"RAW:{chip}:{digit}:{val}\n".encode('ascii'))
                         self.ser.flush()
+                        if not written:
+                            return
                         self.last_sent[chip][digit] = val
-                        time.sleep(0.012)
-                    except: pass
+                        time.sleep(0.005)
+                    except Exception:
+                        return
