@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.9 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit, Menü-Fallback & TEST:ON-Lasttrigger)
+// Version 1.9.0 (Zero-Heap C-Strings + Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR/PIEZO 1.1V-Ref & Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit, Menü-Fallback & TEST:ON-Lasttrigger)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.9";
+const char* FIRMWARE_VERSION = "1.9.0";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -34,7 +34,7 @@ byte displayMem[5][2][8] = {0};
 char cmdBuffer[64];
 int cmdIndex = 0;
 
-const String dartBoard[4][16] = {
+const char* const dartBoard[4][16] = {
   {"d12", "12", "d9", "9", "d14", "14", "d11", "11", "d8", "8", "-",  "t12", "t9", "t14", "t11", "t8"},
   {"d16", "16", "d7", "7", "d19", "19", "d3", "3", "d17", "17", "db", "t16", "t7", "t19", "t3", "t17"},
   {"d2",  "2",  "d15", "15", "d10", "10", "d6", "6", "d13", "13", "b",  "t2",  "t15", "t10", "t6", "t13"},
@@ -227,7 +227,7 @@ void scanInitialMatrixState() {
     digitalWrite(rowPins[r], LOW);
     delayMicroseconds(100);
     for (int c = 0; c < 16; c++) {
-      if (digitalRead(colPins[c]) == LOW && dartBoard[r][c] != "-") {
+      if (digitalRead(colPins[c]) == LOW && dartBoard[r][c][0] != '-') {
         segPressed[r][c] = true;
         segPressStart[r][c] = now;
       }
@@ -308,36 +308,46 @@ void sendVccReport() {
 }
 // ------------------------------------------------------------------------------------------------
 
-void processSerialCommand(String command) {
-  command.trim();
-  if (command.length() == 0) return;
+void processSerialCommand(char* command) {
+  if (command == NULL) return;
 
-  if (command == "LIGHT:ON") {
+  // Führende Leerzeichen/Steuerzeichen überspringen
+  while (*command == ' ' || *command == '\t' || *command == '\r' || *command == '\n') {
+    command++;
+  }
+  // Nachfolgende Leerzeichen/Steuerzeichen abschneiden
+  int len = strlen(command);
+  while (len > 0 && (command[len - 1] == ' ' || command[len - 1] == '\t' || command[len - 1] == '\r' || command[len - 1] == '\n')) {
+    command[--len] = '\0';
+  }
+  if (len == 0) return;
+
+  if (strcmp(command, "LIGHT:ON") == 0) {
     digitalWrite(lightRelayPin, HIGH);
   }
-  else if (command == "LIGHT:OFF") {
+  else if (strcmp(command, "LIGHT:OFF") == 0) {
     digitalWrite(lightRelayPin, LOW);
   }
-  else if (command.startsWith("LAMP:START:")) {
-    modeLampStart = command.substring(11).toInt();
+  else if (strncmp(command, "LAMP:START:", 11) == 0) {
+    modeLampStart = atoi(command + 11);
   }
-  else if (command.startsWith("LAMP:PLAYER:")) {
-    modeLampPlayer = command.substring(12).toInt();
+  else if (strncmp(command, "LAMP:PLAYER:", 12) == 0) {
+    modeLampPlayer = atoi(command + 12);
   }
-  else if (command == "CLEAR") {
+  else if (strcmp(command, "CLEAR") == 0) {
     vccLoadTestPending = false;
     clearAllDisplays();
   }
-  else if (command == "FILL" || command == "TEST:ON") {
+  else if (strcmp(command, "FILL") == 0 || strcmp(command, "TEST:ON") == 0) {
     fillAllDisplays();
     vccLoadTestPending = true;
     vccLoadTestTriggerMs = millis();
   }
-  else if (command == "TEST:OFF") {
+  else if (strcmp(command, "TEST:OFF") == 0) {
     vccLoadTestPending = false;
     clearAllDisplays();
   }
-  else if (command == "STUCK:IGNORE") {
+  else if (strcmp(command, "STUCK:IGNORE") == 0) {
     // Not-Bypass: aktuell klemmende Segmente für diese Sitzung ignorieren
     for (int r = 0; r < 4; r++) {
       for (int c = 0; c < 16; c++) {
@@ -350,34 +360,34 @@ void processSerialCommand(String command) {
     anyStuckActive = false;
     Serial.println("STUCK:CLEAR");
   }
-  else if (command == "STUCK:CHECK") {
+  else if (strcmp(command, "STUCK:CHECK") == 0) {
     reportCurrentStuckState();
   }
-  else if (command == "IR:OFF") {
+  else if (strcmp(command, "IR:OFF") == 0) {
     irSensorEnabled = false;
   }
-  else if (command == "IR:ON") {
+  else if (strcmp(command, "IR:ON") == 0) {
     irSensorEnabled = true;
   }
-  else if (command == "PIEZO:OFF") {
+  else if (strcmp(command, "PIEZO:OFF") == 0) {
     piezoSensorEnabled = false;
     piezoTriggered = false;
     piezoHitTime = 0;
     lastVccStartMs = millis();
   }
-  else if (command == "PIEZO:ON") {
+  else if (strcmp(command, "PIEZO:ON") == 0) {
     piezoSensorEnabled = true;
     piezoTriggered = false;
     piezoHitTime = 0;
     lastVccStartMs = millis();
   }
-  else if (command == "PIEZO?") {
+  else if (strcmp(command, "PIEZO?") == 0) {
     lastVccStartMs = millis();
     Serial.print("PIEZO:");
     Serial.println(piezoThreshold);
   }
-  else if (command.startsWith("PIEZO:")) {
-    int val = command.substring(6).toInt();
+  else if (strncmp(command, "PIEZO:", 6) == 0) {
+    int val = atoi(command + 6);
     if (val >= PIEZO_THRESHOLD_MIN && val <= PIEZO_THRESHOLD_MAX) {
       piezoThreshold = val;
     } else if (val > 0) {
@@ -389,11 +399,11 @@ void processSerialCommand(String command) {
     Serial.print("PIEZO:");
     Serial.println(piezoThreshold);
   }
-  else if (command == "VER?") {
+  else if (strcmp(command, "VER?") == 0) {
     Serial.print("VER:");
     Serial.println(FIRMWARE_VERSION);
   }
-  else if (command == "VCC?") {
+  else if (strcmp(command, "VCC?") == 0) {
     if (currentVccMv == 0) {
       currentVccMv = readVccMillivoltsBlocking();
       if (currentVccMv > 0 && (minVccMv == 0 || currentVccMv < minVccMv)) {
@@ -402,7 +412,7 @@ void processSerialCommand(String command) {
     }
     sendVccReport();
   }
-  else if (command == "VCC:RESET") {
+  else if (strcmp(command, "VCC:RESET") == 0) {
     uint16_t freshMv = readVccMillivoltsBlocking();
     if (freshMv > 0) {
       currentVccMv = freshMv;
@@ -414,27 +424,28 @@ void processSerialCommand(String command) {
     lastVccReportMs = lastVccStartMs;
     sendVccReport();
   }
-  else if (command.startsWith("RAW:")) {
-    int firstColon = command.indexOf(':');
-    int secondColon = command.indexOf(':', firstColon + 1);
-    int thirdColon = command.indexOf(':', secondColon + 1);
-    
-    if (secondColon > 0 && thirdColon > 0) {
-      int chip  = command.substring(firstColon + 1, secondColon).toInt();
-      int digit = command.substring(secondColon + 1, thirdColon).toInt();
-      int value = command.substring(thirdColon + 1).toInt();
-      
-      if (chip >= 0 && chip < 10 && digit >= 0 && digit < 8) {
-        int chain = chip / 2;      
-        int chipIdx = chip % 2;   
-        
-        if (chain == 4) {
-          displayMem[4][0][digit] = (byte)value; 
-        } else {
-          displayMem[chain][chipIdx][digit] = (byte)value; 
+  else if (strncmp(command, "RAW:", 4) == 0) {
+    char* p1 = command + 4;
+    char* p2 = strchr(p1, ':');
+    if (p2 != NULL) {
+      char* p3 = strchr(p2 + 1, ':');
+      if (p3 != NULL) {
+        int chip  = atoi(p1);
+        int digit = atoi(p2 + 1);
+        int value = atoi(p3 + 1);
+
+        if (chip >= 0 && chip < 10 && digit >= 0 && digit < 8) {
+          int chain = chip / 2;
+          int chipIdx = chip % 2;
+
+          if (chain == 4) {
+            displayMem[4][0][digit] = (byte)value;
+          } else {
+            displayMem[chain][chipIdx][digit] = (byte)value;
+          }
+
+          updateDigitForAllStrands(digit);
         }
-        
-        updateDigitForAllStrands(digit);
       }
     }
   }
@@ -523,7 +534,7 @@ void loop() {
     if (c == '\n' || c == '\r') {
       if (cmdIndex > 0) {
         cmdBuffer[cmdIndex] = '\0';
-        processSerialCommand(String(cmdBuffer));
+        processSerialCommand(cmdBuffer);
         cmdIndex = 0;
         break;
       }
@@ -538,7 +549,7 @@ void loop() {
     digitalWrite(rowPins[r], LOW);
     delayMicroseconds(100);        // Einschwingzeit für hochohmige Folienkontakte
     for (int c = 0; c < 16; c++) {
-      if (dartBoard[r][c] == "-") continue;
+      if (dartBoard[r][c][0] == '-') continue;
 
       bool isClosed = (digitalRead(colPins[c]) == LOW);
 
