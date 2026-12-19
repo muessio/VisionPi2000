@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.6-main
+# Version: 1.3.5-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -46,7 +46,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.6-main"
+VERSION = "1.3.5-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -907,10 +907,10 @@ class ScreenSaver:
 
 
 def init_serial():
-    for port in sorted(glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*')):
+    for port in glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*'):
         try:
-            ser = serial.Serial(port, 115200, timeout=0.01, write_timeout=0.2)
-            time.sleep(2.5)
+            ser = serial.Serial(port, 115200, timeout=0.01)
+            time.sleep(2.5) 
             return ser
         except Exception:
             continue
@@ -978,100 +978,11 @@ class ArduinoSerialProxy:
     def __init__(self, ser, display, ir_enabled=True, piezo_enabled=True):
         self._ser = ser
         self._display = display
-        self._io_lock = threading.RLock()
-        self._reconnect_lock = threading.Lock()
-        self._reconnecting = False
+        self._io_lock = threading.Lock()
         self.ir_enabled = bool(ir_enabled)
         self.piezo_enabled = bool(piezo_enabled)
-        self.piezo_threshold = 60
-        self._last_lamp_start = None
-        self._last_lamp_player = None
         self.firmware_version = ""
         self.port_name = getattr(ser, "port", "") if ser is not None else ""
-        if self._ser is None:
-            self._ensure_reconnect_thread()
-
-    def set_display(self, display):
-        self._display = display
-
-    def _mark_disconnected(self):
-        """Schließt ein defektes Serial-Handle sauber und startet den nicht-blockierenden Reconnect."""
-        with self._io_lock:
-            old_ser = self._ser
-            self._ser = None
-            if old_ser is not None:
-                try:
-                    old_ser.close()
-                except Exception:
-                    pass
-        self._sync_arduino_info()
-        self._ensure_reconnect_thread()
-
-    def _ensure_reconnect_thread(self):
-        with self._reconnect_lock:
-            if self._reconnecting:
-                return
-            self._reconnecting = True
-            threading.Thread(target=self._reconnect_loop, daemon=True).start()
-
-    def _reconnect_loop(self):
-        backoff = 0.5
-        try:
-            while self._ser is None:
-                ports = sorted(glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*'))
-                new_ser = None
-                for port in ports:
-                    try:
-                        cand = serial.Serial(port, 115200, timeout=0.01, write_timeout=0.2)
-                        deadline = time.monotonic() + 2.5
-                        while time.monotonic() < deadline:
-                            try:
-                                if cand.in_waiting > 0:
-                                    raw = cand.readline()
-                                    if raw:
-                                        line = raw.decode('utf-8', 'ignore').strip()
-                                        if line:
-                                            self._consume_telemetry_line(line)
-                                            if line == "SYSTEM:READY":
-                                                break
-                            except Exception:
-                                break
-                            time.sleep(0.05)
-                        new_ser = cand
-                        break
-                    except Exception:
-                        continue
-
-                if new_ser is not None:
-                    with self._io_lock:
-                        self._ser = new_ser
-                        self.port_name = getattr(new_ser, "port", "")
-                    self._sync_arduino_info()
-                    self._resync_after_reconnect()
-                    return
-
-                time.sleep(backoff)
-                backoff = min(backoff * 1.5, 2.0)
-        finally:
-            with self._reconnect_lock:
-                self._reconnecting = False
-
-    def _resync_after_reconnect(self):
-        """Stellt nach einem USB-Reconnect Sensor-, Lampen- und Display-Zustand wieder her."""
-        try:
-            self.set_ir_enabled(self.ir_enabled)
-            self.set_piezo_enabled(self.piezo_enabled)
-            self.set_piezo_threshold(self.piezo_threshold)
-            if self._last_lamp_start is not None:
-                self.write(f"LAMP:START:{self._last_lamp_start}\n".encode("ascii"))
-            if self._last_lamp_player is not None:
-                self.write(f"LAMP:PLAYER:{self._last_lamp_player}\n".encode("ascii"))
-            self.write(b"VER?\nSTUCK:CHECK\n")
-            self.flush()
-            if self._display is not None and hasattr(self._display, "force_resync"):
-                self._display.force_resync()
-        except Exception:
-            pass
 
         self.vcc_current_v = None
         self.vcc_min_v = None
@@ -1294,7 +1205,6 @@ class ArduinoSerialProxy:
             val = max(10, min(200, int(threshold)))
         except Exception:
             val = 60
-        self.piezo_threshold = val
         if self._ser is not None:
             acquired = self._io_lock.acquire(timeout=0.5)
             try:
@@ -1318,13 +1228,7 @@ class ArduinoSerialProxy:
             return 1
         if self._ser is not None:
             try:
-                with self._io_lock:
-                    if self._ser is None:
-                        return 0
-                    return self._ser.in_waiting
-            except (serial.SerialException, OSError):
-                self._mark_disconnected()
-                return 0
+                return self._ser.in_waiting
             except Exception:
                 return 0
         return 0
@@ -1338,14 +1242,8 @@ class ArduinoSerialProxy:
         if self._ser is None:
             return b""
 
-        try:
-            with self._io_lock:
-                if self._ser is None:
-                    return b""
-                raw = self._ser.readline(*args, **kwargs)
-        except (serial.SerialException, OSError):
-            self._mark_disconnected()
-            return b""
+        with self._io_lock:
+            raw = self._ser.readline(*args, **kwargs)
         if raw:
             try:
                 line = raw.decode('utf-8', 'ignore').strip()
@@ -1360,53 +1258,22 @@ class ArduinoSerialProxy:
         return raw
 
     def write(self, data):
-        # Lampenstatus für automatischen Resync nach Reconnect merken
-        try:
-            if isinstance(data, (bytes, bytearray)):
-                txt = data.decode("ascii", "ignore")
-            else:
-                txt = str(data)
-            for part in txt.splitlines():
-                part = part.strip()
-                if part.startswith("LAMP:START:"):
-                    self._last_lamp_start = int(part.split(":")[2])
-                elif part.startswith("LAMP:PLAYER:"):
-                    self._last_lamp_player = int(part.split(":")[2])
-        except Exception:
-            pass
-
         if self._ser is not None:
-            try:
-                with self._io_lock:
-                    if self._ser is None:
-                        return 0
-                    return self._ser.write(data)
-            except (serial.SerialException, OSError):
-                self._mark_disconnected()
-                return 0
+            with self._io_lock:
+                return self._ser.write(data)
         return 0
 
     def flush(self):
         if self._ser is not None:
-            try:
-                with self._io_lock:
-                    if self._ser is None:
-                        return
-                    self._ser.flush()
-            except (serial.SerialException, OSError):
-                self._mark_disconnected()
+            with self._io_lock:
+                self._ser.flush()
 
     def reset_input_buffer(self):
         if web_streamer and hasattr(web_streamer, "clear_remote_buttons"):
             web_streamer.clear_remote_buttons()
         if self._ser is not None:
-            try:
-                with self._io_lock:
-                    if self._ser is None:
-                        return
-                    self._ser.reset_input_buffer()
-            except (serial.SerialException, OSError):
-                self._mark_disconnected()
+            with self._io_lock:
+                self._ser.reset_input_buffer()
 
     def __getattr__(self, name):
         if self._ser is not None:
@@ -1511,9 +1378,8 @@ def main():
     ir_enabled = bool(settings.get("ir_enabled", True))
     piezo_enabled = bool(settings.get("piezo_enabled", True))
     raw_ser = init_serial()
-    ser = ArduinoSerialProxy(raw_ser, None, ir_enabled=ir_enabled, piezo_enabled=piezo_enabled)
-    display = LoewenDisplay(ser)
-    ser.set_display(display)
+    display = LoewenDisplay(raw_ser)
+    ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled, piezo_enabled=piezo_enabled)
     ser.set_ir_enabled(ir_enabled)
     ser.set_piezo_enabled(piezo_enabled)
     ser.set_piezo_threshold(settings.get("piezo_threshold", 60))
