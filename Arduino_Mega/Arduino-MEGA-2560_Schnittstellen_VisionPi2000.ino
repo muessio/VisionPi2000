@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.6 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit)
+// Version 1.8.7 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit & PIEZO-Timer-Reset)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.6";
+const char* FIRMWARE_VERSION = "1.8.7";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -356,13 +356,16 @@ void processSerialCommand(String command) {
     piezoSensorEnabled = false;
     piezoTriggered = false;
     piezoHitTime = 0;
+    lastVccStartMs = millis();
   }
   else if (command == "PIEZO:ON") {
     piezoSensorEnabled = true;
     piezoTriggered = false;
     piezoHitTime = 0;
+    lastVccStartMs = millis();
   }
   else if (command == "PIEZO?") {
+    lastVccStartMs = millis();
     Serial.print("PIEZO:");
     Serial.println(piezoThreshold);
   }
@@ -375,6 +378,7 @@ void processSerialCommand(String command) {
     }
     piezoTriggered = false;
     piezoHitTime = 0;
+    lastVccStartMs = millis();
     Serial.print("PIEZO:");
     Serial.println(piezoThreshold);
   }
