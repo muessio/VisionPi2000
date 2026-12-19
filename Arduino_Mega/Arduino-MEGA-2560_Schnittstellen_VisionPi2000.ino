@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.5 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor)
+// Version 1.8.6 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.5";
+const char* FIRMWARE_VERSION = "1.8.6";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -243,10 +243,13 @@ unsigned long lastVccStartMs = 0;
 unsigned long lastVccReportMs = 0;
 unsigned long vccMuxSetMicros = 0;
 unsigned long vccSettleStartMs = 0;
-byte vccMeasurePhase = 0; // 0 = Piezo aktiv (1,1V-Ref), 1 = VCC-Messung (AVCC), 2 = AREF-Rückschwingen auf 1,1V (30 ms)
-const unsigned long vccSampleIntervalMs = 1000;
+byte vccMeasurePhase = 0; // 0 = Piezo aktiv (1,1V-Ref), 1 = VCC-Messung (AVCC), 2 = AREF-Rückschwingen auf 1,1V (180 ms)
+const unsigned long vccLockoutCooldownMs = 1000;   // Max. 1 Messung pro Sekunde im Sperrzeit-Fenster
+const unsigned long vccLockoutWindowStartMs = 20;  // 20 ms nach Wurf starten (erfasst Display-/Lampenlast)
+const unsigned long vccLockoutWindowEndMs = 200;   // Spätestens bei 200 ms starten (200 + 183 ms < 500 ms Sperrzeit)
+const unsigned long vccIdleIntervalMs = 30000;     // Fallback-Messung im Leerlauf (alle 30 s)
 const unsigned long vccReportIntervalMs = 3000;
-const unsigned long arefSettleMs = 30;
+const unsigned long arefSettleMs = 180;            // Großzügige Einschwingzeit für AREF (auch bei 470 nF .. 1 uF sicher)
 
 // Stellt ADC sauber auf interne 1,1V-Referenz + A0 zurück und entlädt Sample&Hold über internen GND-Kanal
 void selectPiezoAdcMode() {
@@ -283,7 +286,7 @@ uint16_t readVccMillivoltsBlocking() {
   ADCSRA |= _BV(ADSC);
   while (bit_is_set(ADCSRA, ADSC));
   uint16_t adc = ADC;
-  // Zurück auf 1,1V-Referenz + GND-Entladung, dann 30 ms auf AREF-Kondensator warten
+  // Zurück auf 1,1V-Referenz + GND-Entladung, dann auf AREF-Kondensator warten (arefSettleMs)
   ADMUX = _BV(REFS1) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1) | _BV(MUX0);
   delay(arefSettleMs);
   selectPiezoAdcMode();
@@ -396,7 +399,8 @@ void processSerialCommand(String command) {
     } else {
       minVccMv = currentVccMv;
     }
-    lastVccReportMs = millis();
+    lastVccStartMs = millis();
+    lastVccReportMs = lastVccStartMs;
     sendVccReport();
   }
   else if (command.startsWith("RAW:")) {
@@ -672,7 +676,14 @@ void loop() {
   // 4. Nicht-blockierende 5V-Spannungsmessung (mit sauberer AREF-Umschaltung & GND-Entladung)
 #if defined(__AVR_ATmega2560__)
   if (vccMeasurePhase == 0) {
-    if (!piezoTriggered && (currentMillis - lastVccStartMs >= vccSampleIntervalMs)) {
+    unsigned long sinceBlock = currentMillis - lastPiezoBlockTime;
+    bool inPiezoLockoutWindow = (lastPiezoBlockTime > 0) &&
+                                (sinceBlock >= vccLockoutWindowStartMs) &&
+                                (sinceBlock < vccLockoutWindowEndMs);
+    bool dueInLockout = inPiezoLockoutWindow && (currentMillis - lastVccStartMs >= vccLockoutCooldownMs);
+    bool dueInIdle    = (currentMillis - lastVccStartMs >= vccIdleIntervalMs);
+
+    if (!piezoTriggered && (dueInLockout || dueInIdle)) {
       ADCSRB &= ~_BV(MUX5);
       ADMUX = _BV(REFS0) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
       vccMuxSetMicros = micros();
@@ -684,7 +695,7 @@ void loop() {
       while (bit_is_set(ADCSRA, ADSC));
       uint16_t adc = ADC;
 
-      // Zurück auf interne 1,1V-Referenz + internen GND-Kanal schalten, AREF-Kondensator 30 ms einschwingen lassen
+      // Zurück auf interne 1,1V-Referenz + internen GND-Kanal schalten, AREF-Kondensator einschwingen lassen (arefSettleMs)
       ADMUX = _BV(REFS1) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1) | _BV(MUX0);
       vccSettleStartMs = currentMillis;
       vccMeasurePhase = 2;
