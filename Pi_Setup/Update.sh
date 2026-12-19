@@ -162,10 +162,15 @@ sudo chown -R visionpi2000:visionpi2000 "$TARGET_DIR"
 # =====================================================================
 echo "Wende RAM-, Journal- und WLAN-Optimierungen dauerhaft auf das System an..."
 
-# 11.1 WLAN-Ländercode (DE), USB-Stabilität (Pi 3B FIQ-Fix & Autosuspend), USB-Stromfreigabe (Pi 1-5) & Pi-3B-Audio-Fix verankern
+# 11.1 WLAN-Ländercode (DE), USB-Stabilität (Pi 3B FIQ-Fix & Autosuspend), HDMI-Hotplug (Pi 3/4/5), USB-Stromfreigabe (Pi 1-5) & Pi-3B-Audio-Fix verankern
 CMDLINE_FILE="$BOOT_DIR/cmdline.txt"
 if [ -f "$CMDLINE_FILE" ]; then
-    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "dwc_otg.fiq_enable=0" "dwc_otg.fiq_fsm_enable=0"; do
+    # Vorhandenes vc4.force_hotplug ggf. auf 3 (beide HDMI-Ports) aktualisieren
+    if grep -q "vc4\.force_hotplug=" "$CMDLINE_FILE"; then
+        sudo sed -i '1 s/vc4\.force_hotplug=[^[:space:]]*/vc4.force_hotplug=3/g' "$CMDLINE_FILE"
+    fi
+
+    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "dwc_otg.fiq_enable=0" "dwc_otg.fiq_fsm_enable=0" "vc4.force_hotplug=3"; do
         key="${param%%=*}="
         if ! grep -q "$key" "$CMDLINE_FILE"; then
             echo "Setze Kernel-Parameter $param in $CMDLINE_FILE..."
