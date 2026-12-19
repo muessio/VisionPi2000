@@ -14,7 +14,7 @@ echo "Konfiguriere passwortlose Sudo-Rechte für visionpi2000..."
 echo "visionpi2000 ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/visionpi2000
 sudo chmod 0440 /etc/sudoers.d/visionpi2000
 
-# 3. USB-Stromlimit (Pi 1-4 & Pi 5), Pi-3B-Audio-Fix, USB-Stabilität & WLAN-Ländercode im Kernel verankern
+# 3. USB-Stromlimit (Pi 1-4 & Pi 5), Pi-3B-Audio-Fix, USB-Stabilität, HDMI-Hotplug & WLAN-Ländercode im Kernel verankern
 CONFIG_FILE="/boot/firmware/config.txt"
 if [ ! -f "$CONFIG_FILE" ] && [ -f "/boot/config.txt" ]; then
     CONFIG_FILE="/boot/config.txt"
@@ -59,7 +59,12 @@ if [ ! -f "$CMDLINE_FILE" ] && [ -f "/boot/cmdline.txt" ]; then
 fi
 
 if [ -f "$CMDLINE_FILE" ]; then
-    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "dwc_otg.fiq_enable=0" "dwc_otg.fiq_fsm_enable=0"; do
+    # Vorhandenes vc4.force_hotplug ggf. auf 3 (beide HDMI-Ports) aktualisieren
+    if grep -q "vc4\.force_hotplug=" "$CMDLINE_FILE"; then
+        sudo sed -i '1 s/vc4\.force_hotplug=[^[:space:]]*/vc4.force_hotplug=3/g' "$CMDLINE_FILE"
+    fi
+
+    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "dwc_otg.fiq_enable=0" "dwc_otg.fiq_fsm_enable=0" "vc4.force_hotplug=3"; do
         key="${param%%=*}="
         if ! grep -q "$key" "$CMDLINE_FILE"; then
             echo "Setze Kernel-Parameter $param in $CMDLINE_FILE..."
