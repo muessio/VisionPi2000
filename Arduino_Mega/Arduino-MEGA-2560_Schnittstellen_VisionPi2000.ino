@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.7 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit & PIEZO-Timer-Reset)
+// Version 1.8.8 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit & Menü-Fallback via LAMP:START)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.7";
+const char* FIRMWARE_VERSION = "1.8.8";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -247,7 +247,7 @@ byte vccMeasurePhase = 0; // 0 = Piezo aktiv (1,1V-Ref), 1 = VCC-Messung (AVCC),
 const unsigned long vccLockoutCooldownMs = 1000;   // Max. 1 Messung pro Sekunde im Sperrzeit-Fenster
 const unsigned long vccLockoutWindowStartMs = 20;  // 20 ms nach Wurf starten (erfasst Display-/Lampenlast)
 const unsigned long vccLockoutWindowEndMs = 200;   // Spätestens bei 200 ms starten (200 + 183 ms < 500 ms Sperrzeit)
-const unsigned long vccIdleIntervalMs = 30000;     // Fallback-Messung im Leerlauf (alle 30 s)
+const unsigned long vccIdleIntervalMs = 30000;     // Fallback-Messung im Menü/Leerlauf (alle 30 s, nur bei modeLampStart != 0)
 const unsigned long vccReportIntervalMs = 3000;
 const unsigned long arefSettleMs = 180;            // Großzügige Einschwingzeit für AREF (auch bei 470 nF .. 1 uF sicher)
 
@@ -550,7 +550,7 @@ void loop() {
             lastHitTime = currentMillis;
             lastPiezoBlockTime = currentMillis;
             piezoTriggered = false;
-                    piezoHitTime = 0;
+            piezoHitTime = 0;
           }
         } else {
           // Kontakt wird gehalten -> Stuck-Prüfung (1000 ms)
@@ -558,7 +558,7 @@ void loop() {
             segStuck[r][c] = true;
             anyStuckActive = true;
             piezoTriggered = false;
-                    piezoHitTime = 0;
+            piezoHitTime = 0;
             lastPiezoBlockTime = currentMillis;
             Serial.print("STUCK:");
             Serial.println(dartBoard[r][c]);
@@ -677,7 +677,7 @@ void loop() {
     comboTriggered = false;
   }
 
-  // 4. Nicht-blockierende 5V-Spannungsmessung (mit sauberer AREF-Umschaltung & GND-Entladung)
+  // 4. Nicht-blockierende 5V-Spannungsmessung (gezielt in der 500-ms-Piezo-Sperrzeit + 30-s-Menü-Fallback bei modeLampStart != 0)
 #if defined(__AVR_ATmega2560__)
   if (vccMeasurePhase == 0) {
     unsigned long sinceBlock = currentMillis - lastPiezoBlockTime;
@@ -685,7 +685,7 @@ void loop() {
                                 (sinceBlock >= vccLockoutWindowStartMs) &&
                                 (sinceBlock < vccLockoutWindowEndMs);
     bool dueInLockout = inPiezoLockoutWindow && (currentMillis - lastVccStartMs >= vccLockoutCooldownMs);
-    bool dueInIdle    = (currentMillis - lastVccStartMs >= vccIdleIntervalMs);
+    bool dueInIdle    = (modeLampStart != 0) && (currentMillis - lastVccStartMs >= vccIdleIntervalMs);
 
     if (!piezoTriggered && (dueInLockout || dueInIdle)) {
       ADCSRB &= ~_BV(MUX5);
