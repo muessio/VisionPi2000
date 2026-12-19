@@ -162,12 +162,28 @@ sudo chown -R visionpi2000:visionpi2000 "$TARGET_DIR"
 # =====================================================================
 echo "Wende RAM-, Journal- und WLAN-Optimierungen dauerhaft auf das System an..."
 
-# 11.1 WLAN-Ländercode (DE) fest in cmdline.txt auf der Boot-Partition verankern
+# 11.1 WLAN-Ländercode (DE) & USB-Autosuspend-Deaktivierung in cmdline.txt sowie USB-Stromfreigabe (Pi 3/4/5) in config.txt verankern
 CMDLINE_FILE="$BOOT_DIR/cmdline.txt"
 if [ -f "$CMDLINE_FILE" ]; then
     if ! grep -q "cfg80211.ieee80211_regdom=" "$CMDLINE_FILE"; then
         echo "Setze WLAN-Ländercode (DE) fest in $CMDLINE_FILE..."
         sudo sed -i 's/$/ cfg80211.ieee80211_regdom=DE/' "$CMDLINE_FILE"
+    fi
+    if ! grep -q "usbcore.autosuspend=-1" "$CMDLINE_FILE"; then
+        echo "Deaktiviere USB-Energiesparmodus in $CMDLINE_FILE..."
+        sudo sed -i 's/$/ usbcore.autosuspend=-1/' "$CMDLINE_FILE"
+    fi
+fi
+
+CONFIG_FILE="$BOOT_DIR/config.txt"
+if [ -f "$CONFIG_FILE" ]; then
+    if ! grep -q "^max_usb_current=1" "$CONFIG_FILE"; then
+        echo "Füge max_usb_current=1 (Pi 1-4) zur $CONFIG_FILE hinzu..."
+        echo "max_usb_current=1" | sudo tee -a "$CONFIG_FILE" > /dev/null
+    fi
+    if ! grep -q "^usb_max_current_enable=1" "$CONFIG_FILE"; then
+        echo "Füge usb_max_current_enable=1 (Pi 5) zur $CONFIG_FILE hinzu..."
+        echo "usb_max_current_enable=1" | sudo tee -a "$CONFIG_FILE" > /dev/null
     fi
 fi
 
