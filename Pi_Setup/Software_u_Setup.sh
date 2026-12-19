@@ -21,13 +21,9 @@ if [ ! -f "$CONFIG_FILE" ] && [ -f "/boot/config.txt" ]; then
 fi
 
 if [ -f "$CONFIG_FILE" ]; then
-    if ! grep -q "^max_usb_current=1" "$CONFIG_FILE"; then
-        echo "Füge max_usb_current=1 (Pi 1-4) zur $CONFIG_FILE hinzu..."
+    if ! grep -q "max_usb_current=1" "$CONFIG_FILE"; then
+        echo "Füge max_usb_current=1 zur $CONFIG_FILE hinzu..."
         echo "max_usb_current=1" | sudo tee -a "$CONFIG_FILE"
-    fi
-    if ! grep -q "^usb_max_current_enable=1" "$CONFIG_FILE"; then
-        echo "Füge usb_max_current_enable=1 (Pi 5) zur $CONFIG_FILE hinzu..."
-        echo "usb_max_current_enable=1" | sudo tee -a "$CONFIG_FILE"
     fi
 fi
 
