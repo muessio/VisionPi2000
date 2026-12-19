@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.4 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + VERSION + 5V VCC-Monitor)
+// Version 1.8.5 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.4";
+const char* FIRMWARE_VERSION = "1.8.5";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -596,7 +596,7 @@ void loop() {
         int burst1 = analogRead(piezoPin) - baseline;
         delayMicroseconds(60);
         int burst2 = analogRead(piezoPin) - baseline;
-        if (burst1 >= piezoThreshold || burst2 >= piezoThreshold || delta >= (piezoThreshold + 4)) {
+        if (burst1 >= piezoThreshold || burst2 >= piezoThreshold) {
           piezoTriggered = true;
           piezoHitTime = currentMillis;
         }
