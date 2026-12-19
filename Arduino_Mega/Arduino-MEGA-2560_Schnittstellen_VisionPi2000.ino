@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.8 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit & Menü-Fallback via LAMP:START)
+// Version 1.8.9 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit, Menü-Fallback & TEST:ON-Lasttrigger)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.8";
+const char* FIRMWARE_VERSION = "1.8.9";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -250,6 +250,9 @@ const unsigned long vccLockoutWindowEndMs = 200;   // Spätestens bei 200 ms sta
 const unsigned long vccIdleIntervalMs = 30000;     // Fallback-Messung im Menü/Leerlauf (alle 30 s, nur bei modeLampStart != 0)
 const unsigned long vccReportIntervalMs = 3000;
 const unsigned long arefSettleMs = 180;            // Großzügige Einschwingzeit für AREF (auch bei 470 nF .. 1 uF sicher)
+bool vccLoadTestPending = false;                   // Merker für Vollast-Messung bei FILL / TEST:ON
+unsigned long vccLoadTestTriggerMs = 0;
+const unsigned long vccLoadTestDelayMs = 35;       // 35 ms nach Einschalten aller LEDs messen (Vollast-Peak)
 
 // Stellt ADC sauber auf interne 1,1V-Referenz + A0 zurück und entlädt Sample&Hold über internen GND-Kanal
 void selectPiezoAdcMode() {
@@ -322,12 +325,16 @@ void processSerialCommand(String command) {
     modeLampPlayer = command.substring(12).toInt();
   }
   else if (command == "CLEAR") {
+    vccLoadTestPending = false;
     clearAllDisplays();
   }
   else if (command == "FILL" || command == "TEST:ON") {
     fillAllDisplays();
+    vccLoadTestPending = true;
+    vccLoadTestTriggerMs = millis();
   }
   else if (command == "TEST:OFF") {
+    vccLoadTestPending = false;
     clearAllDisplays();
   }
   else if (command == "STUCK:IGNORE") {
@@ -677,17 +684,23 @@ void loop() {
     comboTriggered = false;
   }
 
-  // 4. Nicht-blockierende 5V-Spannungsmessung (gezielt in der 500-ms-Piezo-Sperrzeit + 30-s-Menü-Fallback bei modeLampStart != 0)
+  // 4. Nicht-blockierende 5V-Spannungsmessung (Piezo-Sperrzeit + 30-s-Menü-Fallback + FILL/TEST:ON-Vollasttrigger)
 #if defined(__AVR_ATmega2560__)
   if (vccMeasurePhase == 0) {
     unsigned long sinceBlock = currentMillis - lastPiezoBlockTime;
     bool inPiezoLockoutWindow = (lastPiezoBlockTime > 0) &&
                                 (sinceBlock >= vccLockoutWindowStartMs) &&
                                 (sinceBlock < vccLockoutWindowEndMs);
-    bool dueInLockout = inPiezoLockoutWindow && (currentMillis - lastVccStartMs >= vccLockoutCooldownMs);
-    bool dueInIdle    = (modeLampStart != 0) && (currentMillis - lastVccStartMs >= vccIdleIntervalMs);
+    bool dueInLockout  = inPiezoLockoutWindow && (currentMillis - lastVccStartMs >= vccLockoutCooldownMs);
+    bool dueInIdle     = (modeLampStart != 0) && (currentMillis - lastVccStartMs >= vccIdleIntervalMs);
+    bool dueInLoadTest = vccLoadTestPending &&
+                         (currentMillis - vccLoadTestTriggerMs >= vccLoadTestDelayMs) &&
+                         (currentMillis - lastVccStartMs >= vccLockoutCooldownMs);
 
-    if (!piezoTriggered && (dueInLockout || dueInIdle)) {
+    if (!piezoTriggered && (dueInLockout || dueInIdle || dueInLoadTest)) {
+      if (dueInLoadTest) {
+        vccLoadTestPending = false;
+      }
       ADCSRB &= ~_BV(MUX5);
       ADMUX = _BV(REFS0) | _BV(MUX4) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
       vccMuxSetMicros = micros();
