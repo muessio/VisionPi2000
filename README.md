@@ -29,7 +29,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 ## ⚙️ Technische Besonderheiten & Features
 
 - **Clevere Weiternutzung von Original-Platinenabschnitten:** Um aufwendiges Neulöten oder Adapter-Basteleien an den empfindlichen Flachbandkabeln zu vermeiden, werden gezielt **herausgetrennte Segmente aus dem Original-Platinenboard** (insbesondere die Sektionen mit Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) weiterverwendet. Detaillierte Fotos und Anleitungen dazu befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
-- **Speziell für den Raspberry Pi 4B (1 GB RAM) optimiert:** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer, Live-Streaming und Web-Fernsteuerung absolut stabil auf dem günstigen **Raspberry Pi 4B mit nur 1 GB RAM**. Das senkt die Anschaffungskosten spürbar, ohne Kompromisse bei der Performance einzugehen.
+- **Optimiert für Raspberry Pi 3B, 3B+ & 4B (bereits ab 1 GB RAM):** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer, Live-Streaming und Web-Fernsteuerung stabil ab **1 GB RAM**. Da der Raspberry Pi 4B (1 GB) im Endkundenhandel oft schlecht verfügbar oder stark überteuert ist (und größere RAM-Varianten deutlich im Preis gestiegen sind), werden nun auch der **Raspberry Pi 3B+** und **Raspberry Pi 3B** vollständig unterstützt – inklusive automatisch eingerichteter Kernel- und System-Fixes für stabile USB-Kommunikation (`dwc_otg`-FIQ-Fix), störungsfreies Analog-Audio (`[pi3]`) und zuverlässige HDMI-Erkennung (`vc4.force_hotplug=3`).
 - **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilenzuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
 - **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die Smartphone-Web-Fernbedienung) ausgelegt. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
 - **Wurf-Undo:** Direkte Rücknahme von Fehlwürfen und Fehlauslösungen im Spielbetrieb (bis zu 3 Würfe je Runde, inklusive vollständiger Wiederherstellung von Punktestand und Hardware-Anzeigen).
@@ -45,7 +45,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
   - **Circuit Stack:** Taktisches Cyber-Circuit-Pyramiden-Spiel (*Standard 7 Runden*, *Blitz 5 Runden*, *Marathon 10 Runden*) mit 21 Power-Nodes (Zahlen `1–20` + Bullseye). Jeder Node fällt nach 3 Treffern (Bullseye nach 2) – verlieren darüberliegende Nodes ihren Halt, stürzen sie als **Kaskaden-Bonus** direkt mit ab. Ist das komplette Grid abgeräumt (`GRID CLEARED`), baut sich automatisch eine neue Pyramide auf.
   - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9-Runden-Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
   - **Solo- / Bot-Modus (*Bullseye-Berry*):** Animierter Computergegner in 3 Schwierigkeitsstufen (Stufe 1: Original, Stufe 2: Cyber, Stufe 3: Ninja) für bis zu 7 menschliche Mitspieler (bei 8 menschlichen Spielern wird der Bot automatisch ausgeblendet).
-- **Native 4:3- & 16:9-Unterstützung (3 Auflösungen):** Volle Unterstützung für klassische 4:3-Monitore (`1024×768 Klassik`) sowie moderne 16:9-Widescreen-Displays – wahlweise in **HD (`1280×720`, empfohlen für den 1-GB-Pi 4B)** oder **Full-HD (`1920×1080`)**. Die Auswahl erfolgt direkt über das Service-Menü oder die `settings.json` (`"4:3"`, `"16:9_720"`, `"16:9"`). In `1280×720` laufen Animationen besonders flüssig bei spürbar geringerem RAM-Verbrauch.
+- **Native 4:3- & 16:9-Unterstützung (3 Auflösungen):** Volle Unterstützung für klassische 4:3-Monitore (`1024×768 Klassik`) sowie moderne 16:9-Widescreen-Displays – wahlweise in **HD (`1280×720`, empfohlen für Pi 3B / 3B+ und Pi 4B mit 1 GB RAM)** oder **Full-HD (`1920×1080`, ab Raspberry Pi 4B)**. Die Auswahl erfolgt direkt über das Service-Menü oder die `settings.json` (`"4:3"`, `"16:9_720"`, `"16:9"`). In `1280×720` laufen Animationen besonders flüssig bei spürbar geringerem RAM- und CPU-Verbrauch.
 - **Integrierter Web-Streamer, Smartphone-Web-Fernsteuerung & Live-Diagnose:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (**1:1 ohne Downscaling** bei `1280×720` HD und `1024×768` 4:3; Full-HD `1920×1080` wird auf `1280×720` skaliert) eine **reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets sowie eine **Live-Systemdiagnose** (CPU-Temperatur, RAM, Last, Uptime, 5-V-Spannung inkl. Tiefstwert-Log, Arduino-Firmware & WLAN-Status) bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) sowie die 3er-Kombi lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung) steuern – inklusive ein- und ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
 - **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder das lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* bei – inklusive Disziplin-Filter, automatischer Raumauswahl-Liste bei mehreren offenen Lobbys, Spielerlimit-Rückmeldung, deterministischer Zufallssynchronisation, QR-Code-Raumanzeige für einen parallelen Videostream und schlanken senkrechten Status-Randleisten links und rechts.
 - **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen gleichzeitig die SD-Karte.
@@ -73,11 +73,26 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 ### Kernkomponenten & Peripherie
 
-- **Host-System:** Raspberry Pi 4B (**1-GB-RAM-Variante** – dank gezielter RAM-Optimierung der gesamten Engine vollkommen ausreichend; alternativ 2-GB-Variante) inklusive passendem Gehäuse und Micro-SD-Karte (8 GB) – ca. **55,00 € – 70,00 €** *(Hinweis: Der Raspberry Pi 3B ist aufgrund instabiler USB-Verbindungen zum Arduino ausgeschlossen.)*
+- **Host-System (3 unterstützte Varianten):**
+  - **Raspberry Pi 3B+ (1 GB RAM) – Preis-Leistungs-Tipp bei Neukauf:** Regulär und günstig lieferbar (Produktion mind. bis 2030), bringt ab Werk einen Metall-Heatspreader für bessere Wärmeabfuhr, 5-GHz-WLAN sowie eine normale Standard-HDMI-Buchse mit – inkl. Alu-Kühlergehäuse und 8-GB-Micro-SD-Karte ca. **55,00 € – 65,00 €**.
+  - **Raspberry Pi 3B (1 GB RAM):** Vollständig unterstützt (ideal, wenn bereits ein Pi 3B vorhanden ist).
+  - **Raspberry Pi 4B (1 GB / 2 GB RAM):** Bietet zusätzliche Leistungsreserve für Full-HD (`1920×1080`) und kürzere Startzeiten – inkl. Gehäuse und 8-GB-Micro-SD-Karte ca. **60,00 € – 75,00 €** *(die 1-GB-Variante ist im Einzelhandel allerdings oft schwer zu bekommen oder überteuert)*.
 - **Interface-Brücke:** Arduino Mega 2560 Klon (z. B. Keyestudio Mega 2560 Plus) – ca. **15,00 € – 20,00 €** zur Ansteuerung der Matrix, der gemultiplexten LED-/Segmentanzeigen (MAX7219-Kaskaden), der Tasten-Leuchtmelder sowie der Sensoren.
 - **Original-Platinenabschnitte (Reuse):** Herausgetrennte Original-Platinenteile (Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) zur sauberen und passgenauen Weiternutzung der Originalkabelbäume.
 - **Tastenbeleuchtung (Start & Spielerwechsel):** 2× **Arcade-LED-Birnchen** (erhältlich über [dartdoktor.de](https://www.dartdoktor.de)). Die sparsamen LED-Birnchen ermöglichen eine **direkte Ansteuerung über die Optokoppler**, wodurch zusätzliche Transistortreiberstufen komplett eingespart werden.
 - **Anzeigen-Peripherie:** Originale LED-Kaskaden und Segmentdisplays des Automaten (in **bedrahteter THT-Ausführung**).
+
+> **⚡ Allgemeine Empfehlung zur 5-V-Stromversorgung (für alle Raspberry-Pi-Modelle):**  
+> Um Spannungseinbrüche (*Undervoltage*), Störungen auf der USB-Verbindung zum Arduino oder Audio-Nebengeräusche durch Lastspitzen der Automaten-Peripherie (LED-Anzeigen, Lampen, Sensoren) dauerhaft auszuschließen, wird dringend empfohlen, die **5-V-Versorgung des Raspberry Pi (unabhängig vom Modell – Pi 3B, 3B+, 4B oder 5) von der übrigen 5-V-Schiene zu entkoppeln**:
+> - **Option 1 (DC/DC-Wandler):** Ein eigener, stabiler **12-V-auf-5-V-Step-Down-Wandler (mind. 3 A)** direkt an der 12-V-Schiene des Automaten-Netzteils exklusiv für den Raspberry Pi.
+> - **Option 2 (Separates Netzteil):** Ein eigenes, hochwertiges **5-V-Netzteil** (z. B. offizielles Raspberry-Pi-Netzteil oder Marken-USB-Netzteil) mit kurzem, ausreichend dickem Anschlusskabel.
+> - **Wichtig bei entkoppelter Versorgung:** Alle Massen (**GND**) zwischen Raspberry Pi, Arduino und Peripherie müssen weiterhin sauber und sternförmig miteinander verbunden sein (siehe Abschnitt *Verdrahtung*).
+
+> **💡 Zusätzliche Hinweise für den Betrieb mit Raspberry Pi 3B / 3B+:**
+> - **Micro-USB-Kabel:** Unbedingt ein **kurzes, hochwertiges Micro-USB-Kabel** mit ausreichendem Leitungsquerschnitt verwenden. Lange oder dünne Kabel verursachen am Pi 3B/3B+ schnell Unterspannung beim Booten oder im Spielbetrieb.
+> - **Kühlung:** Ein vollflächiges **passives Aluminium-Kühlergehäuse** (z. B. *Geekworm P252*, ca. 12–15 €) oder ein kleiner Lüfter wird dringend empfohlen – einfache aufgeklebte Mini-Kühlkörper reichen bei Dauerbetrieb im Bildschirmschoner nicht aus. *(Hinweis zum P252: Beim Pi 3B das dicke Wärmeleitpad verwenden, beim Pi 3B+ das dünne.)*
+> - **Auflösung:** Auf dem Pi 3B / 3B+ maximal **`4:3` (`1024×768`)** oder **`16:9_720` (`1280×720` HD)** nutzen (kein `1920×1080` Full-HD).
+> - **HDMI-Anschluss:** Pi 3B und 3B+ besitzen eine **Standard-HDMI-Buchse** – ein Micro-HDMI-Adapter ist nur beim Raspberry Pi 4B erforderlich.
 
 ### Ergänzende Hardware
 
@@ -86,8 +101,8 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 | **GeeekPi Terminal Block Breakout Board** | HAT mit Reset-Button & LED-Anzeige für Arduino MEGA 2560 R3 | ca. 31,99 € |
 | **Keenso Klemmenblock Breakout-Leiterplatte** | IDC20P-20-Pin-Schnittstellenhalterung mit DIN-Schienen-Montagefüßen | ca. 15,19 € |
 | **DollaTek ATX-Netzteilplatine** | ATX-Netzteil-Breakout-Transferplatine / Steckdosenverdrahtungsadapter | ca. 7,99 € |
-| **Tbest Micro-HDMI-zu-VGA-Adapter** | Videokonverter-Adapter (1080p) für Raspberry Pi 4B mit Netzteilfunktion | ca. 9,87 € |
-| **Nongxiang USB-Ladegerät (2er-Pack)** | 40-W-Mehrfachstecker (USB-A & USB-C, PD- + QC3.0-Netzteile) – optional, falls eine Trennung der Spannungsquellen gewünscht ist | ca. 22,99 € |
+| **Tbest Micro-HDMI-zu-VGA-Adapter** | Videokonverter-Adapter (1080p) mit Netzteilfunktion *(nur für Pi 4B bei VGA-Monitor; Pi 3B/3B+ hat Standard-HDMI)* | ca. 9,87 € |
+| **Nongxiang USB-Ladegerät (2er-Pack)** | 40-W-Mehrfachstecker (USB-A & USB-C, PD- + QC3.0-Netzteile) – ideal zur entkoppelten 5-V-Versorgung des Raspberry Pi (alternativ DC/DC-Wandler 12 V → 5 V, mind. 3 A) | ca. 22,99 € |
 | **Hailege E18-D80NK** | 2 Stk. Infrarot-Lichtschranken / Hindernisvermeidungssensoren | ca. 9,79 € |
 | **Youmile Piezoelektrischer Keramik-Vibrationssensor** | 5 Stk. Analog-Modul mit Dupont-Kabeln | ca. 7,99 € |
 | **Arcade-LED-Birnchen (für Start & Spielerwechsel)** | 2 Stk. über [dartdoktor.de](https://www.dartdoktor.de) beziehbare LED-Leuchtmittel zur Direkt-Ansteuerung über Optokoppler | ca. 4,00 € |
@@ -100,9 +115,9 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 ### 💰 Gesamtkosten-Kalkulation (Ungefährer Richtwert)
 
-Durch die konsequente Optimierung der Software auf den **Raspberry Pi 4B mit 1 GB RAM**, den Verzicht auf separate Transistortreiberstufen sowie die clevere Weiternutzung herausgetrennter Original-Platinenabschnitte reduzieren sich die Gesamtkosten des Umbaus deutlich:
+Durch die konsequente Optimierung der Software auf **1 GB RAM (Raspberry Pi 3B+ / 3B / 4B)**, den Verzicht auf separate Transistortreiberstufen sowie die clevere Weiternutzung herausgetrennter Original-Platinenabschnitte reduzieren sich die Gesamtkosten des Umbaus deutlich:
 
-- **Raspberry Pi 4B (1 GB RAM) inkl. Gehäuse & 8-GB-SD-Karte:** ca. 60,00 €
+- **Raspberry Pi 3B+ / 4B (1 GB RAM) inkl. Alu-Kühlergehäuse & 8-GB-SD-Karte:** ca. 60,00 €
 - **Arduino Mega 2560 Klon:** ca. 18,00 €
 - **Zusatzhardware & Module (Breakout-Boards, ATX-Platine, Optokoppler-Platine, Sensoren, Arcade-LED-Birnchen über dartdoktor.de, Lautsprecher, Hutschienen-Halter etc.):** ca. 139,79 €
 - **Ungefährer Gesamtpreis (Summe der Komponenten):** **ca. 217,79 €** *(exklusive variabel bepreister Hutschienen)*
@@ -111,8 +126,8 @@ Durch die konsequente Optimierung der Software auf den **Raspberry Pi 4B mit 1 G
 
 ## 🔌 Verdrahtung & Schnittstellenbeschreibung
 
-> **⚠️ Wichtiger Sicherheitshinweis zur Verkabelung:**  
-> Werden mehrere separate Netzteile oder Stromquellen (z. B. USB-Netzteile für Raspberry Pi und Verstärker/Peripherie) im System verwendet, **müssen unbedingt sämtliche Massen (GND) aller verwendeten Netzteile und Komponenten sternförmig miteinander verbunden werden**, um Potentialunterschiede, Signalfehler und Fehlfunktionen bei der seriellen Datenübertragung zu verhindern!
+> **⚠️ Wichtiger Sicherheitshinweis zur Verkabelung & Stromversorgung:**  
+> Die **5-V-Versorgung des Raspberry Pi** sollte (unabhängig vom Pi-Modell) möglichst über einen eigenen **12-V/5-V-DC/DC-Wandler** oder ein **separates 5-V-Netzteil** von der übrigen Automaten-Peripherie entkoppelt werden. Werden mehrere separate Netzteile oder Stromquellen (z. B. USB-Netzteile / DC/DC-Wandler für Raspberry Pi und Verstärker/Peripherie) im System verwendet, **müssen unbedingt sämtliche Massen (GND) aller verwendeten Netzteile und Komponenten sternförmig miteinander verbunden werden**, um Potentialunterschiede, Signalfehler und Fehlfunktionen bei der seriellen Datenübertragung zu verhindern!
 
 Eine detaillierte, komplette Schnittstellenbeschreibung inklusive Pin-Belegungen (Matrix, 7-Segment-Anzeigen, Leuchtmelder, Beleuchtungsrelais, IR-Sensor, Piezo) sowie anschauliche Detailfotos zur Wiederverwendung der herausgetrennten Original-Platinenabschnitte befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
 
@@ -133,8 +148,8 @@ Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`
 1. **Image herunterladen:** Lade die aktuelle `.img.xz`-Datei aus den **GitHub Releases** herunter (ein vorheriges Entpacken ist nicht notwendig).
 2. **Auf SD-Karte schreiben (mind. 8 GB):**
    - **Mit balenaEtcher:** *Flash from file* → `.img.xz` auswählen → SD-Karte wählen → *Flash!*
-   - **Mit Raspberry Pi Imager:** *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
-3. **Erster Start im Automaten:** Stecke die SD-Karte in den Raspberry Pi 4B und schalte den Automaten ein. Beim allerersten Start erweitert das System automatisch die Partition auf die volle Kapazität deiner SD-Karte, erzeugt eindeutige System-IDs, aktiviert den **OverlayFS-Schreibschutz** und führt **einmalig einen automatischen Neustart** durch. *(Den Automaten während dieser ersten ca. 1–2 Minuten bitte nicht ausschalten.)*
+   - **Mit Raspberry Pi Imager:** *Raspberry Pi 3* oder *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
+3. **Erster Start im Automaten:** Stecke die SD-Karte in den Raspberry Pi (3B, 3B+ oder 4B) und schalte den Automaten ein. Beim allerersten Start erweitert das System automatisch die Partition auf die volle Kapazität deiner SD-Karte, erzeugt eindeutige System-IDs, aktiviert den **OverlayFS-Schreibschutz** und führt **einmalig einen automatischen Neustart** durch. *(Den Automaten während dieser ersten ca. 1–2 Minuten bitte nicht ausschalten.)*
 4. **WLAN verbinden:** Nach dem Neustart kannst du den Automaten direkt im **Service-Menü per WPS-Knopfdruck oder über das WLAN-Hotspot-Setup (QR-Code)** mit deinem Router koppeln – alternativ hinterlegst du SSID und Passwort offline am PC in der Datei `settings.json` auf der Partition `bootfs`.
 
 > **🔒 Sicherheitskonzept des fertigen Images (Appliance-Modus):**  
@@ -149,7 +164,7 @@ Wer das System lieber selbst auf einem frischen **Raspberry Pi OS Lite** (Bookwo
 > **⚠️ Wichtiger Hinweis zum Systembenutzer:**  
 > Bei der manuellen Einrichtung muss der Hauptbenutzer zwingend den Namen **`visionpi2000`** tragen, da alle Systempfade (`/home/visionpi2000/VisionPi2000/`), Autostart-Skripte und Berechtigungen fest darauf ausgelegt sind!
 
-Das Master-Skript `Software_u_Setup.sh` erledigt die komplette Einrichtung vollautomatisch: Es setzt das USB-Stromlimit hoch, deaktiviert den USB- und WLAN-Energiesparmodus, schaltet unnötige Hintergrunddienste für den 1-GB-RAM-Betrieb ab, installiert die minimale X11/Openbox-Kiosk-Umgebung, lädt den aktuellen **`stable`**-Branch von GitHub, installiert die geprüfte BCM43455-WLAN-Firmware (`7.45.265`) direkt aus `Pi_Setup/`, bettet `paho-mqtt` sowie `qrcode` direkt ein, generiert die Sounddateien, verlinkt die `settings.json` auf die Boot-Partition und aktiviert abschließend den schützenden **OverlayFS-Schreibschutz**.
+Das Master-Skript `Software_u_Setup.sh` erledigt die komplette Einrichtung vollautomatisch: Es setzt das USB-Stromlimit hoch, verankert die Kernel-Parameter für USB-Stabilität (`dwc_otg`-FIQ-Fix & `usbcore.autosuspend=-1`), HDMI-Hotplug (`vc4.force_hotplug=3`), WLAN-Ländercode (`DE`) sowie den Pi-3B-Audio-Fix (`[pi3]`), deaktiviert den WLAN-Energiesparmodus, schaltet unnötige Hintergrunddienste für den 1-GB-RAM-Betrieb ab, installiert die minimale X11/Openbox-Kiosk-Umgebung, lädt den aktuellen **`stable`**-Branch von GitHub, installiert die geprüfte BCM43455-WLAN-Firmware (`7.45.265`) direkt aus `Pi_Setup/`, bettet `paho-mqtt` sowie `qrcode` direkt ein, generiert die Sounddateien, verlinkt die `settings.json` auf die Boot-Partition und aktiviert abschließend den schützenden **OverlayFS-Schreibschutz**.
 
 Führe dazu (eingeloggt als Benutzer `visionpi2000`) folgenden Befehl aus:
 
@@ -186,6 +201,19 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 ---
 
 ## 📝 Changelog
+
+### 20.12.2026 – Raspberry Pi 3B / 3B+ Support, Stromlaufplan REV. 2 (Piezo-Schutzbeschaltung) & HDMI-Hotplug-Fix
+
+- **Stromlaufplan (`REV. 2`) & Piezo-Schutzbeschaltung (`A0`):**
+  - **Piezo-Eingangsschutz (`R1` = 4,7 kΩ + `D1` = 1N5819):** Ergänzung eines seriellen **`4,7-kΩ`-Widerstands (`R1`)** in der Piezo-Signalleitung (`Pin [S]` → `Pin [A0]`) sowie einer antiparallelen **Schottky-Diode `1N5819` (`D1`)** direkt auf der Arduino-Seite zwischen `A0` (Kathode/Ring) und `GND` (Anode). Verhindert zuverlässig Fehlauslösungen („Fehlwurf“ trotz hartem Matrixtreffer) – insbesondere bei Arduino-Mega-Klonen mit ~4,7 V USB-Betriebsspannung durch Entkopplungsdiode (z. B. Keyestudio), indem positive Piezo-Spannungsspitzen strombegrenzt und negative Halbwellen bereits bei ca. −0,2 V vor den internen ESD-Schutzdioden des ATmega2560 gegen Masse abgeleitet werden. *(Hinweis: Durch das sauberere Signal kann der `piezo_threshold` im Service-Menü anschließend ggf. etwas höher eingestellt werden, z. B. im Bereich um ~105.)*
+  - **5-V-Warnhinweis im Stromlaufplan:** Markierung (`*`) an `VCC Pi 4B` sowie Hinweistext *„Die Verwendung der 5V aus dem Automatennetzteil kann zu Störungen führen (Pi)“* ergänzt und Revisionsstand auf **`REV. 2`** aktualisiert.
+- **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):**
+  - **Stabile Arduino-USB-Verbindung am Pi 3B/3B+:** `dwc_otg.fiq_enable=0` und `dwc_otg.fiq_fsm_enable=0` werden automatisch in der `cmdline.txt` gesetzt und beseitigen die bisherigen USB-Verbindungsabbrüche am Pi 3.
+  - **HDMI-Hotplug-Schutz (`vc4.force_hotplug=3`):** Verhindert zuverlässig dunkelbleibende Bildschirme beim Übergang von den Boot-Texten zur Grafikoberfläche (modellübergreifend für Pi 3, Pi 4 und Pi 5, ohne feste Auflösungsvorgabe).
+  - **Pi-3-Analog-Audio-Fix (`[pi3]`):** Setzt `audio_pwm_mode=1` und `disable_audio_dither=1` gezielt im `[pi3]`-Abschnitt der `config.txt`, um Klinken-Fiepen auf dem Pi 3B/3B+ zu vermeiden, ohne Pi 4/5 zu beeinflussen.
+- **Dokumentation (`README.md`):**
+  - Raspberry Pi 3B+ (preisgünstige Alternative zum im Einzelhandel oft schlecht verfügbaren Pi 4B 1 GB) und Raspberry Pi 3B offiziell in Stückliste, Auflösungs-Empfehlung (`4:3` / `16:9_720`) und Installationsanleitung aufgenommen – inklusive Hinweisen zu Micro-USB-Kabeln und Passivkühlung.
+  - Allgemeine Empfehlung zur **Entkopplung der 5-V-Versorgung des Raspberry Pi** (für alle Pi-Modelle via eigenem 12-V/5-V-DC/DC-Wandler oder separatem 5-V-Netzteil bei gemeinsamer sternförmiger GND-Verbindung) ergänzt.
 
 ### 14.12.2026 – Neues Spiel „Circuit Stack“, vereinheitlichte Spielerfarben, Online-Randleisten & Raumauswahl (`v1.3.7`)
 
