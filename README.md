@@ -202,8 +202,11 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 20.12.2026 – Offizielle Unterstützung für Raspberry Pi 3B / 3B+, HDMI-Hotplug-Fix & Stromversorgungs-Empfehlung
+### 20.12.2026 – Raspberry Pi 3B / 3B+ Support, Stromlaufplan REV. 2 (Piezo-Schutzbeschaltung) & HDMI-Hotplug-Fix
 
+- **Stromlaufplan (`REV. 2`) & Piezo-Schutzbeschaltung (`A0`):**
+  - **Piezo-Eingangsschutz (`R1` = 4,7 kΩ + `D1` = 1N5819):** Ergänzung eines seriellen **`4,7-kΩ`-Widerstands (`R1`)** in der Piezo-Signalleitung (`Pin [S]` → `Pin [A0]`) sowie einer antiparallelen **Schottky-Diode `1N5819` (`D1`)** direkt auf der Arduino-Seite zwischen `A0` (Kathode/Ring) und `GND` (Anode). Verhindert zuverlässig Fehlauslösungen („Fehlwurf“ trotz hartem Matrixtreffer) – insbesondere bei Arduino-Mega-Klonen mit ~4,7 V USB-Betriebsspannung durch Entkopplungsdiode (z. B. Keyestudio), indem positive Piezo-Spannungsspitzen strombegrenzt und negative Halbwellen bereits bei ca. −0,2 V vor den internen ESD-Schutzdioden des ATmega2560 gegen Masse abgeleitet werden. *(Hinweis: Durch das sauberere Signal kann der `piezo_threshold` im Service-Menü anschließend ggf. etwas höher eingestellt werden, z. B. im Bereich um ~105.)*
+  - **5-V-Warnhinweis im Stromlaufplan:** Markierung (`*`) an `VCC Pi 4B` sowie Hinweistext *„Die Verwendung der 5V aus dem Automatennetzteil kann zu Störungen führen (Pi)“* ergänzt und Revisionsstand auf **`REV. 2`** aktualisiert.
 - **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):**
   - **Stabile Arduino-USB-Verbindung am Pi 3B/3B+:** `dwc_otg.fiq_enable=0` und `dwc_otg.fiq_fsm_enable=0` werden automatisch in der `cmdline.txt` gesetzt und beseitigen die bisherigen USB-Verbindungsabbrüche am Pi 3.
   - **HDMI-Hotplug-Schutz (`vc4.force_hotplug=3`):** Verhindert zuverlässig dunkelbleibende Bildschirme beim Übergang von den Boot-Texten zur Grafikoberfläche (modellübergreifend für Pi 3, Pi 4 und Pi 5, ohne feste Auflösungsvorgabe).
