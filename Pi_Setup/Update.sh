@@ -162,12 +162,54 @@ sudo chown -R visionpi2000:visionpi2000 "$TARGET_DIR"
 # =====================================================================
 echo "Wende RAM-, Journal- und WLAN-Optimierungen dauerhaft auf das System an..."
 
-# 11.1 WLAN-Ländercode (DE) fest in cmdline.txt auf der Boot-Partition verankern
+# 11.1 WLAN-Ländercode (DE), USB-Stabilität (Pi 3B FIQ-Fix & Autosuspend), HDMI-Hotplug (Pi 3/4/5), USB-Stromfreigabe (Pi 1-5) & Pi-3B-Audio-Fix verankern
 CMDLINE_FILE="$BOOT_DIR/cmdline.txt"
 if [ -f "$CMDLINE_FILE" ]; then
-    if ! grep -q "cfg80211.ieee80211_regdom=" "$CMDLINE_FILE"; then
-        echo "Setze WLAN-Ländercode (DE) fest in $CMDLINE_FILE..."
-        sudo sed -i 's/$/ cfg80211.ieee80211_regdom=DE/' "$CMDLINE_FILE"
+    # Vorhandenes vc4.force_hotplug ggf. auf 3 (beide HDMI-Ports) aktualisieren
+    if grep -q "vc4\.force_hotplug=" "$CMDLINE_FILE"; then
+        sudo sed -i '1 s/vc4\.force_hotplug=[^[:space:]]*/vc4.force_hotplug=3/g' "$CMDLINE_FILE"
+    fi
+
+    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "dwc_otg.fiq_enable=0" "dwc_otg.fiq_fsm_enable=0" "vc4.force_hotplug=3"; do
+        key="${param%%=*}="
+        if ! grep -q "$key" "$CMDLINE_FILE"; then
+            echo "Setze Kernel-Parameter $param in $CMDLINE_FILE..."
+            sudo sed -i "1 s/[[:space:]]*$/ $param/" "$CMDLINE_FILE"
+        fi
+    done
+fi
+
+CONFIG_FILE="$BOOT_DIR/config.txt"
+if [ -f "$CONFIG_FILE" ]; then
+    # Vorhandenes audio_pwm_mode=2 ggf. auf Modus 1 (mit Dither-Aus) umstellen
+    if grep -q "^audio_pwm_mode=2" "$CONFIG_FILE"; then
+        sudo sed -i 's/^audio_pwm_mode=2/audio_pwm_mode=1/' "$CONFIG_FILE"
+    fi
+
+    # USB-Stromfreigabe für alle Pi-Modelle (Pi 1-4 & Pi 5) unter [all]
+    if ! grep -q "^max_usb_current=1" "$CONFIG_FILE" || ! grep -q "^usb_max_current_enable=1" "$CONFIG_FILE"; then
+        echo "" | sudo tee -a "$CONFIG_FILE" > /dev/null
+        echo "[all]" | sudo tee -a "$CONFIG_FILE" > /dev/null
+        if ! grep -q "^max_usb_current=1" "$CONFIG_FILE"; then
+            echo "Füge max_usb_current=1 (Pi 1-4) zur $CONFIG_FILE hinzu..."
+            echo "max_usb_current=1" | sudo tee -a "$CONFIG_FILE" > /dev/null
+        fi
+        if ! grep -q "^usb_max_current_enable=1" "$CONFIG_FILE"; then
+            echo "Füge usb_max_current_enable=1 (Pi 5) zur $CONFIG_FILE hinzu..."
+            echo "usb_max_current_enable=1" | sudo tee -a "$CONFIG_FILE" > /dev/null
+        fi
+    fi
+
+    # Pi-3B-spezifischer Analog-Audio-Fix (verhindert Klinken-Fiepen, lässt Pi 4/5 unberührt)
+    if ! grep -q "^audio_pwm_mode=1" "$CONFIG_FILE" || ! grep -q "^disable_audio_dither=1" "$CONFIG_FILE"; then
+        echo "Konfiguriere Pi-3B-Audio-Parameter (audio_pwm_mode=1, disable_audio_dither=1) in $CONFIG_FILE..."
+        {
+            echo ""
+            echo "[pi3]"
+            grep -q "^audio_pwm_mode=1" "$CONFIG_FILE" || echo "audio_pwm_mode=1"
+            grep -q "^disable_audio_dither=1" "$CONFIG_FILE" || echo "disable_audio_dither=1"
+            echo "[all]"
+        } | sudo tee -a "$CONFIG_FILE" > /dev/null
     fi
 fi
 
