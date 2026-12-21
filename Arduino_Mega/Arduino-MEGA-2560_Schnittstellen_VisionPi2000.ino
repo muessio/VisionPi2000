@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.9.1 (High-Speed-Matrix-Scan im Piezo-Fenster + direkte Port-Register + 75us Einschwingzeit + Flankenerkennung + Stuck-Dart + IR/PIEZO:ON/OFF + 5V VCC-Monitor + PDBG:ON/OFF)
+// Version 1.9.2 (Kein Nachhall-MISS nach HIT + doppelter MISS-Block entfernt + High-Speed-Matrix-Scan im Piezo-Fenster + direkte Port-Register + 75us Einschwingzeit)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.9.1";
+const char* FIRMWARE_VERSION = "1.9.2";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -645,7 +645,8 @@ void loop() {
   }
 
   // 2. Piezo-Auswertung (1,1V-Referenz + automatischer Ruhepegel-Abzug + schneller Burst-Check)
-  if (piezoSensorEnabled && !anyStuckActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
+  bool hitLockoutActive = (lastHitTime > 0) && ((currentMillis - lastHitTime) <= (unsigned long)debounceDelay);
+  if (piezoSensorEnabled && !anyStuckActive && !hitLockoutActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
     int piezoValue = analogRead(piezoPin);
     int baseline = (int)(piezoBaselineX16 >> 4);
     int delta = piezoValue - baseline;
@@ -687,14 +688,6 @@ void loop() {
     Serial.println(piezoDebugPeakDelta);
     piezoDebugPeakDelta = 0;
     lastPiezoDebugMs = currentMillis;
-  }
-
-  // 3. Fehlwurf erst melden, wenn das 130-ms-Matrix-Vorrang-Fenster ohne Matrixtreffer abläuft
-  if (piezoSensorEnabled && !anyStuckActive && piezoTriggered && (currentMillis - piezoHitTime >= piezoMatrixWaitTime)) {
-    Serial.println("MISS:1");
-    piezoTriggered = false; 
-    piezoHitTime = 0;
-    lastPiezoBlockTime = currentMillis;
   }
 
   stateRed = digitalRead(btnRed);
