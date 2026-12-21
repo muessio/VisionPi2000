@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.8.9 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor in Piezo-Sperrzeit, Menü-Fallback & TEST:ON-Lasttrigger)
+// Version 1.9.0 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor + Piezo-Live-Referenz PDBG:ON/OFF)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.8.9";
+const char* FIRMWARE_VERSION = "1.9.0";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -66,6 +66,10 @@ const int PIEZO_THRESHOLD_MIN = 10;
 const int PIEZO_THRESHOLD_MAX = 200;
 int32_t piezoBaselineX16 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x16)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
+bool piezoDebugEnabled = false;         // Live-Referenzausgabe (PDBG:<baseline>:<peak>) nur im Service-Menü
+unsigned long lastPiezoDebugMs = 0;
+const unsigned long piezoDebugIntervalMs = 200;
+int piezoDebugPeakDelta = 0;
 
 const int btnDebounceDelay = 250;     // Tasten-Entprellung
 unsigned long lastPressRed = 0, lastPressBlue = 0, lastPressGrey = 0, lastPressStart = 0, lastPressPlayer = 0;
@@ -371,6 +375,15 @@ void processSerialCommand(String command) {
     piezoHitTime = 0;
     lastVccStartMs = millis();
   }
+  else if (command == "PDBG:ON") {
+    piezoDebugEnabled = true;
+    piezoDebugPeakDelta = 0;
+    lastPiezoDebugMs = millis();
+  }
+  else if (command == "PDBG:OFF") {
+    piezoDebugEnabled = false;
+    piezoDebugPeakDelta = 0;
+  }
   else if (command == "PIEZO?") {
     lastVccStartMs = millis();
     Serial.print("PIEZO:");
@@ -603,6 +616,9 @@ void loop() {
     int piezoValue = analogRead(piezoPin);
     int baseline = (int)(piezoBaselineX16 >> 4);
     int delta = piezoValue - baseline;
+    if (piezoDebugEnabled && delta > piezoDebugPeakDelta) {
+      piezoDebugPeakDelta = delta;
+    }
 
     if (!piezoTriggered) {
       if (delta >= piezoThreshold) {
@@ -611,6 +627,10 @@ void loop() {
         int burst1 = analogRead(piezoPin) - baseline;
         delayMicroseconds(60);
         int burst2 = analogRead(piezoPin) - baseline;
+        if (piezoDebugEnabled) {
+          if (burst1 > piezoDebugPeakDelta) piezoDebugPeakDelta = burst1;
+          if (burst2 > piezoDebugPeakDelta) piezoDebugPeakDelta = burst2;
+        }
         if (burst1 >= piezoThreshold || burst2 >= piezoThreshold) {
           piezoTriggered = true;
           piezoHitTime = currentMillis;
@@ -623,6 +643,17 @@ void loop() {
   } else {
     piezoTriggered = false;
     piezoHitTime = 0;
+  }
+
+  // Live-Piezo-Telemetrie für Service-Menü "Sensoren" (nur aktiv nach PDBG:ON)
+  if (piezoDebugEnabled && (vccMeasurePhase == 0) && (currentMillis - lastPiezoDebugMs >= piezoDebugIntervalMs)) {
+    int curBaseline = (int)(piezoBaselineX16 >> 4);
+    Serial.print("PDBG:");
+    Serial.print(curBaseline);
+    Serial.print(":");
+    Serial.println(piezoDebugPeakDelta);
+    piezoDebugPeakDelta = 0;
+    lastPiezoDebugMs = currentMillis;
   }
 
   // 3. Fehlwurf erst melden, wenn das 130-ms-Matrix-Vorrang-Fenster ohne Matrixtreffer abläuft
