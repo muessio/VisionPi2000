@@ -203,19 +203,21 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 21.12.2026 – Arduino-Firmware-Updates (OTA), Piezo-Live-Referenz, Diagnose- & Zeitzonen-Fix
+### 21.12.2026 – Arduino-Firmware-Updates (OTA), Piezo-Live-Referenz, Pi-3-Stream-Optimierung & Zeitzonen-Fix
 
 - **Arduino-Firmware (`v1.9.0`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
   - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
   - **Automatisierte `.hex`-Builds:** Bei jedem Push auf `Arduino_Mega/Arduino-MEGA-2560_Schnittstellen_VisionPi2000.ino` (in `main` oder `stable`) kompiliert GitHub Actions den Sketch per `arduino-cli` für den ATmega2560 und legt `Arduino_Mega/build/VisionPi2000.hex` sowie `arduino_version.json` (inkl. Version und SHA256-Hash) direkt im Branch ab (inkl. `concurrency`-Schutz und `git pull --rebase`).
 - **Hauptmenü (`visionpi.py` v1.3.7):**
-  - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Service-Menü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnose-Panel und schaltet nach dem Schließen der Web-Diagnose nach ca 12 Sekunden selbstständig wieder auf `PDBG:OFF`.
+  - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Service-Menü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnose-Panel und schaltet nach dem Schließen der Web-Diagnose nach ca. 12 Sekunden selbstständig wieder auf `PDBG:OFF`.
   - **Saubere Port-Freigabe (`close()`):** Neue `ArduinoSerialProxy.close()`-Methode schließt die serielle Verbindung thread-sicher vor einem `avrdude`-Flashvorgang.
 - **Service-Menü (`game_service.py` v1.6.0):**
   - **Arduino-Firmware-Update (OTA):** Neuer Menüpunkt *„Arduino-Firmware (Online via GitHub)“* unter *Einstellungen & Update*. Lädt `arduino_version.json` und `VisionPi2000.hex` in den RAM, prüft SHA256-Hash sowie Intel-HEX-Integrität (inkl. EOF-Record), flasht den Mega 2560 per `avrdude`, schreibt ein Protokoll nach `/boot/firmware/arduino_update_log.txt` und startet VisionPi2000 anschließend sauber neu.
   - **Piezo-Live-Referenz & CSV-Snapshots:** Die Sensoren-Diagnose zeigt Baseline, Peak, Max-Peak und Arduino-VCC live an (ab Firmware `v1.9.0`; bei älterer Firmware erscheint ein klarer Versionshinweis). Mit `START` werden Referenz-Snapshots nach `/boot/firmware/piezo_ref_log.csv` gespeichert; `BLAU` setzt Schwellwert und Max-Peak zurück.
-- **Web-Streamer (`web_streamer.py` v1.2.4):**
-  - **Live-Piezo-Karte im Browser:** Neue Diagnose-Karte *Piezo-Live-Referenz (Menü, Spiel & Service)* inklusive `Max zurücksetzen` (`/api/piezo_reset`) und automatischer `PDBG:ON`-Aktivierung bei geöffnetem Diagnose-Panel.
+- **Web-Streamer (`web_streamer.py` v1.2.7):**
+  - **Latenzfreier Live-Stream (Bufferbloat-Fix & Triple-Buffering):** Begrenzt den TCP-Sendepuffer (`SO_SNDBUF = 65536`) auf `/stream.mjpg`, damit sich im Spielbetrieb keine veralteten Frames mehr anstauen. Sauberes Triple-Buffering mit `_ready_fresh`-Flag verhindert Tearing sowie das Zurückspringen im Leerlauf und encodiert ausschließlich echte neue Frames – bei unveränderter 1:1-Auflösung für `1280×720` und `1024×768`.
+  - **Automatische Pi-Modell-Erkennung & Stream-Profile:** Liest beim Start einmalig `/proc/device-tree/model` (Read-Only) aus und drosselt auf Raspberry Pi 3B / 3B+ / Zero automatisch auf **~5,5 FPS** (Remote-Fenster: ~4,5 FPS), während Pi 4B / 5 weiterhin mit **~11 FPS** (Remote-Fenster: ~6 FPS) streamen. Das erkannte Modell und aktive Profil werden in der neuen Diagnose-Karte *Hardware & Stream-Profil* angezeigt.
+  - **Live-Piezo-Karte im Browser:** Neue Diagnose-Karte *Piezo-Live-Referenz (Menü, Spiel & Service)* inkl. mV-Anzeige (1,1-V-Referenz), `Max zurücksetzen` (`/api/piezo_reset`) und automatischer `PDBG:ON`-Aktivierung bei geöffnetem Diagnose-Panel.
   - **Vollständiger Takt-/Throttling-Klartext:** Ergänzt die Decodierung der `vcgencmd get_throttled`-Bits `1` (`0x2` → *ARM-Takt begrenzt AKTIV*) und `17` (`0x20000` → *ARM-Takt zeitweise begrenzt*), sodass im Diagnose-Panel keine rohen Hex-Flags mehr angezeigt werden.
 - **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):**
   - **`avrdude`-Unterstützung:** Installiert `avrdude` bei der Ersteinrichtung direkt mit und rüstet es auf Bestandsautomaten in `Update.sh` dauerhaft (inkl. Bind-Mounts & `chroot /media/root-ro` im OverlayFS-Modus) nach.
