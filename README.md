@@ -203,10 +203,13 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 21.12.2026 – Arduino-Firmware-Updates (OTA), Piezo-Live-Referenz, Pi-3-Stream-Optimierung & Zeitzonen-Fix
+### 21.12.2026 – Arduino-Firmware `v1.9.2` (High-Speed-Matrix-Scan & Hit-Lockout), OTA-Updates, Piezo-Live-Referenz & Pi-3-Stream-Optimierung
 
-- **Arduino-Firmware (`v1.9.0`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
-  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
+- **Arduino-Firmware (`v1.9.2` – Stand nach `v1.9.0` & `v1.9.1`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
+  - **Hit-Sperrfenster gegen Nachhall-`MISS:1` (`v1.9.2`):** Im Piezo-Auswertungsblock greift nun zusätzlich `hitLockoutActive` (`lastHitTime > 0 && currentMillis - lastHitTime <= debounceDelay`). Direkt nach einem gültigen Matrixtreffer (`250 ms`) wird kein neuer Piezo-Trigger mehr scharfgeschaltet – verhindert falsche Fehlwürfe nach Treffern in engen/bereits belegten Segmenten.
+  - **Bereinigter `MISS:1`-Pfad (`v1.9.2`):** Den redundanten `MISS:1`-Block nach `PDBG:` entfernt, sodass die Fehlwurf-Entscheidung sauber an einer einzigen Stelle im High-Speed-`piezoTriggered`-Pfad liegt.
+  - **High-Speed-Matrix-Scan & Port-Register (`v1.9.1`):** Einschwingzeit auf `75 µs` (`matrixSettleUs = 75`) reduziert, direkte Port-Register-Abfragen (`colPortIn`/`colBitMask`) sowie Validitäts-Cache (`segValid`) ergänzt und während des `130-ms`-Piezo-Fensters einen exklusiven High-Speed-Scan ohne Nebenaufgaben aktiviert.
+  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`, `v1.9.0`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
   - **Automatisierte `.hex`-Builds:** Bei jedem Push auf `Arduino_Mega/Arduino-MEGA-2560_Schnittstellen_VisionPi2000.ino` (in `main` oder `stable`) kompiliert GitHub Actions den Sketch per `arduino-cli` für den ATmega2560 und legt `Arduino_Mega/build/VisionPi2000.hex` sowie `arduino_version.json` (inkl. Version und SHA256-Hash) direkt im Branch ab (inkl. `concurrency`-Schutz und `git pull --rebase`).
 - **Hauptmenü (`visionpi.py` v1.3.7):**
   - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Service-Menü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnose-Panel und schaltet nach dem Schließen der Web-Diagnose nach ca. 12 Sekunden selbstständig wieder auf `PDBG:OFF`.
