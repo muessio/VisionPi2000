@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.7
+# Version: 1.5.9
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -14,6 +14,7 @@ import threading
 import http.server
 import socketserver
 import html as html_lib
+import hashlib
 from urllib.parse import parse_qs
 
 try:
@@ -21,7 +22,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.7"
+VERSION = "1.5.9"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -719,6 +720,72 @@ def _write_wps_log(log_lines, filename="wps_log.txt"):
             run_sudo(f'cp -f {tmp_log} {log_path}')
         except Exception:
             pass
+
+
+def _is_version_at_least(ver_str, min_tuple=(1, 9, 0)):
+    """Prüft semantische Versionsstrings wie '1.9.0' gegen ein Mindest-Tupel."""
+    nums = re.findall(r'\d+', str(ver_str or ""))
+    if not nums:
+        return False
+    parsed = tuple(int(n) for n in nums[:3])
+    while len(parsed) < len(min_tuple):
+        parsed = parsed + (0,)
+    return parsed >= min_tuple
+
+
+def _append_piezo_ref_log(threshold, baseline, peak, max_peak):
+    """Hängt einen Referenz-Messpunkt sicher an /boot/firmware/piezo_ref_log.csv an."""
+    boot_dir = get_boot_dir()
+    log_path = os.path.join(boot_dir, "piezo_ref_log.csv")
+    tmp_log = "/tmp/piezo_ref_log.csv"
+
+    ard_info = getattr(pygame, "_vp2000_arduino_info", None) or {}
+    vcc_info = getattr(pygame, "_vp2000_vcc_info", None) or {}
+
+    ts = time.strftime("%Y-%m-%d %H:%M:%S")
+    port = str(ard_info.get("port") or "")
+    fw = str(ard_info.get("version") or "unbekannt")
+    vcc_cur = vcc_info.get("current_v")
+    vcc_str = f"{float(vcc_cur):.3f}" if vcc_cur is not None else ""
+
+    header = "timestamp;arduino_port;arduino_fw;vcc_v;piezo_threshold;baseline;last_peak;max_peak\n"
+    row = (
+        f"{ts};{port};{fw};{vcc_str};{threshold};"
+        f"{baseline if baseline is not None else ''};"
+        f"{peak if peak is not None else ''};"
+        f"{max_peak if max_peak is not None else ''}\n"
+    )
+
+    try:
+        existing = ""
+        if os.path.exists(log_path):
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                existing = f.read()
+        with open(tmp_log, "w", encoding="utf-8") as f:
+            if not existing.strip():
+                f.write(header)
+            else:
+                f.write(existing if existing.endswith("\n") else existing + "\n")
+            f.write(row)
+    except Exception:
+        return False
+
+    if boot_dir != ".":
+        try:
+            run_sudo(f'mount -o remount,rw {boot_dir}')
+            run_sudo(f'cp -f {tmp_log} {log_path}')
+            run_sudo('sync')
+            run_sudo(f'mount -o remount,ro {boot_dir}')
+            return True
+        except Exception:
+            return False
+    else:
+        try:
+            run_sudo(f'cp -f {tmp_log} {log_path}')
+            return True
+        except Exception:
+            return False
+
 
 
 def _parse_24g_wps_pbc_candidates(scan_stdout, exclude_bssids=None):
@@ -1809,6 +1876,250 @@ h2{{color:#00ff9d;margin-top:0;}}p{{color:#c7e4f2;line-height:1.5;}}</style></he
     return False, "Hotspot-Setup abgebrochen"
 
 
+def _is_valid_intel_hex(hex_path):
+    """Prüft, ob die heruntergeladene Datei eine gültige Intel-HEX-Datei (inkl. EOF-Record) ist."""
+    try:
+        has_eof = False
+        line_count = 0
+        with open(hex_path, "r", encoding="ascii") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if not line.startswith(":") or len(line) < 11:
+                    return False
+                int(line[1:], 16)
+                line_count += 1
+                if line.upper() == ":00000001FF":
+                    has_eof = True
+        return has_eof and line_count >= 5
+    except Exception:
+        return False
+
+
+def _detect_arduino_port():
+    """Ermittelt den aktiven seriellen Port des Arduino Mega."""
+    ard_info = getattr(pygame, "_vp2000_arduino_info", None) or {}
+    port = str(ard_info.get("port") or "").strip()
+    if port and os.path.exists(port):
+        return port
+    for cand in sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")):
+        if os.path.exists(cand):
+            return cand
+    return ""
+
+
+def do_arduino_update(screen, bg_img, header_img, role_font, font, sub_font, small_font, sw, sh, ser, display, branch):
+    """Lädt die vorkompilierte Arduino-Firmware (.hex + SHA256) von GitHub und flasht den Mega 2560 via avrdude."""
+    GOLD = (255, 205, 45)
+    NEON_GREEN = (0, 255, 157)
+    NEON_CYAN = (0, 216, 255)
+    NEON_RED = (255, 56, 76)
+    WHITE = (255, 255, 255)
+
+    branch = branch if branch in ("stable", "main") else "stable"
+    log_lines = [
+        f"=== VisionPi2000 Arduino-Firmware-Update gestartet ({time.strftime('%Y-%m-%d %H:%M:%S')}) | Branch: {branch} ==="
+    ]
+
+    def _fit_txt(surf, max_w):
+        if surf.get_width() > max_w and max_w > 20:
+            new_h = max(10, int(surf.get_height() * (max_w / float(surf.get_width()))))
+            return pygame.transform.smoothscale(surf, (int(max_w), new_h))
+        return surf
+
+    def _draw_stage(line1, line2, color1=GOLD, color2=NEON_CYAN):
+        box_x, box_y, box_w, box_h = render_cyber_shell(
+            screen, bg_img, header_img, role_font, f"ARDUINO-UPDATE  •  BRANCH: {branch.upper()}"
+        )
+        m1 = _fit_txt(font.render(line1, True, color1), box_w - 48)
+        m2 = _fit_txt(sub_font.render(line2, True, color2), box_w - 48)
+        screen.blit(m1, ((sw - m1.get_width()) // 2, box_y + int(box_h * 0.38)))
+        screen.blit(m2, ((sw - m2.get_width()) // 2, box_y + int(box_h * 0.52)))
+        pygame.display.flip()
+        pygame.event.pump()
+
+    # 1. Prüfen ob avrdude installiert ist
+    avrdude_bin = _find_bin("avrdude")
+    if not (os.path.isfile(avrdude_bin) and os.access(avrdude_bin, os.X_OK)):
+        log_lines.append("FEHLER: avrdude nicht gefunden.")
+        _write_wps_log(log_lines, "arduino_update_log.txt")
+        _draw_stage(
+            "avrdude ist auf diesem Pi noch nicht installiert!",
+            "Bitte zuerst ein System-Update (Online via GitHub) ausführen.",
+            color1=NEON_RED, color2=GOLD
+        )
+        time.sleep(4.0)
+        return False
+
+    # 2. Aktiven Arduino-Port bestimmen
+    port = _detect_arduino_port()
+    if not port:
+        log_lines.append("FEHLER: Kein Arduino-Port (/dev/ttyUSB* / /dev/ttyACM*) gefunden.")
+        _write_wps_log(log_lines, "arduino_update_log.txt")
+        _draw_stage(
+            "Kein Arduino Mega am USB-Port gefunden!",
+            "Bitte USB-Verbindung prüfen und erneut versuchen.",
+            color1=NEON_RED, color2=GOLD
+        )
+        time.sleep(3.5)
+        return False
+
+    base_url = f"https://raw.githubusercontent.com/muessio/VisionPi2000/{branch}/Arduino_Mega/build"
+    meta_url = f"{base_url}/arduino_version.json"
+    meta_path = "/tmp/arduino_version.json"
+    hex_path = "/tmp/arduino_fw.hex"
+
+    # 3. Metadaten (Version & SHA256) laden
+    _draw_stage(
+        f"Prüfe Arduino-Firmware auf GitHub ({branch})...",
+        f"Port: {port}  •  Lade Versions- und Prüfsummendaten..."
+    )
+    try:
+        r_meta = subprocess.run(
+            ["curl", "-fSL", "--proto", "=https", "--connect-timeout", "10", "--max-time", "20", meta_url, "-o", meta_path],
+            capture_output=True, text=True, timeout=25
+        )
+        if r_meta.returncode != 0 or not os.path.exists(meta_path):
+            raise RuntimeError((r_meta.stderr or "Download fehlgeschlagen").strip()[:140])
+        with open(meta_path, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        target_ver = str(meta.get("version") or "unbekannt").strip()
+        expected_sha = str(meta.get("sha256") or "").strip().lower()
+        hex_file = str(meta.get("file") or "VisionPi2000.hex").strip()
+        if not expected_sha or len(expected_sha) != 64:
+            raise RuntimeError("Ungültige SHA256-Prüfsumme in arduino_version.json")
+        log_lines.append(f"Metadaten geladen: version={target_ver}, file={hex_file}, sha256={expected_sha}")
+    except Exception as e:
+        log_lines.append(f"FEHLER bei arduino_version.json: {e}")
+        _write_wps_log(log_lines, "arduino_update_log.txt")
+        _draw_stage(
+            "Arduino-Firmware-Info konnte nicht geladen werden!",
+            f"Prüfe Internetverbindung / GitHub-Build ({str(e)[:70]})",
+            color1=NEON_RED, color2=GOLD
+        )
+        time.sleep(4.0)
+        return False
+
+    # 4. Kompilierte .hex-Datei in den RAM (/tmp) herunterladen
+    hex_url = f"{base_url}/{hex_file}"
+    _draw_stage(
+        f"Lade Arduino-Firmware v{target_ver} herunter...",
+        "Prüfe SHA256-Hash & Intel-HEX-Integrität im RAM..."
+    )
+    try:
+        r_hex = subprocess.run(
+            ["curl", "-fSL", "--proto", "=https", "--connect-timeout", "10", "--max-time", "30", hex_url, "-o", hex_path],
+            capture_output=True, text=True, timeout=35
+        )
+        if r_hex.returncode != 0 or not os.path.exists(hex_path):
+            raise RuntimeError((r_hex.stderr or "HEX-Download fehlgeschlagen").strip()[:140])
+
+        with open(hex_path, "rb") as f:
+            actual_sha = hashlib.sha256(f.read()).hexdigest().lower()
+
+        if actual_sha != expected_sha:
+            raise RuntimeError(f"SHA256-Abweichung! Erwartet {expected_sha[:12]}, erhalten {actual_sha[:12]}")
+
+        if not _is_valid_intel_hex(hex_path):
+            raise RuntimeError("Datei ist kein gültiges Intel-HEX-Format!")
+
+        log_lines.append(f"HEX-Datei geprüft: OK ({os.path.getsize(hex_path)} Bytes, SHA256 verifiziert)")
+    except Exception as e:
+        log_lines.append(f"FEHLER bei HEX-Prüfung: {e}")
+        _write_wps_log(log_lines, "arduino_update_log.txt")
+        _draw_stage(
+            "Download- oder Integritätsprüfung fehlgeschlagen!",
+            str(e)[:85],
+            color1=NEON_RED, color2=GOLD
+        )
+        time.sleep(4.0)
+        return False
+
+    # 5. Seriellen Port exklusiv für avrdude freigeben
+    _draw_stage(
+        f"Flashe Arduino Mega 2560 auf v{target_ver}...",
+        "NICHT AUSSCHALTEN! Vorgang dauert ca. 6–10 Sekunden (inkl. Verify)...",
+        color1=NEON_GREEN, color2=GOLD
+    )
+
+    if display:
+        try:
+            display.clear_all()
+        except Exception:
+            pass
+    if ser:
+        try:
+            ser.write(b"LAMP:START:0\n")
+            ser.write(b"LAMP:PLAYER:0\n")
+            ser.flush()
+        except Exception:
+            pass
+        try:
+            ser.close()
+        except Exception:
+            pass
+    if display and hasattr(display, "ser"):
+        try:
+            display.ser = None
+        except Exception:
+            pass
+
+    time.sleep(0.6)
+
+    # 6. Flash-Vorgang über avrdude (STK500v2 / wiring Bootloader @ 115200 Baud)
+    cmd = [
+        avrdude_bin, "-v", "-p", "atmega2560", "-c", "wiring",
+        "-P", port, "-b", "115200", "-D",
+        "-U", f"flash:w:{hex_path}:i"
+    ]
+    log_lines.append("Starte avrdude: " + " ".join(cmd))
+
+    flash_ok = False
+    err_hint = ""
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        out_all = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+        log_lines.append(f"avrdude Exit-Code: {res.returncode}")
+        if out_all:
+            log_lines.extend(out_all.splitlines()[-40:])
+        if res.returncode == 0:
+            flash_ok = True
+        else:
+            err_lines = [l.strip() for l in out_all.splitlines() if l.strip()]
+            err_hint = err_lines[-1][:85] if err_lines else f"Exit-Code {res.returncode}"
+    except Exception as e:
+        log_lines.append(f"avrdude Exception: {e}")
+        err_hint = str(e)[:85]
+
+    try:
+        os.remove(hex_path)
+        os.remove(meta_path)
+    except Exception:
+        pass
+
+    _write_wps_log(log_lines, "arduino_update_log.txt")
+
+    if flash_ok:
+        _draw_stage(
+            f"Arduino Mega erfolgreich auf v{target_ver} aktualisiert!",
+            "Starte VisionPi2000 neu, um die neue Firmware zu verbinden...",
+            color1=NEON_GREEN, color2=WHITE
+        )
+        time.sleep(2.5)
+    else:
+        _draw_stage(
+            "Arduino-Flash fehlgeschlagen (siehe arduino_update_log.txt)!",
+            f"{err_hint}  •  Starte VisionPi2000 neu...",
+            color1=NEON_RED, color2=GOLD
+        )
+        time.sleep(4.5)
+
+    # Da der serielle Port geschlossen wurde, Python sauber neu starten
+    pygame.quit()
+    os.execv(sys.executable, ['python3'] + sys.argv)
+
+
 def do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, branch):
     GOLD = (255, 205, 45)
     NEON_GREEN = (0, 255, 157)
@@ -1951,8 +2262,11 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             ("IR-Sensor (Spielerwechsel-Erkennung)", "ir"),
             ("Piezo-Sensor (Fehlwurf-Erkennung)", "piezo"),
             ("GitHub Update-Kanal (Branch)", "branch"),
-            ("System-Update (Online via GitHub)", "update")
+            ("System-Update (Online via GitHub)", "update"),
+            ("Arduino-Firmware (Online via GitHub)", "arduino_update")
         ]
+        avrdude_bin_chk = _find_bin("avrdude")
+        has_avrdude = os.path.isfile(avrdude_bin_chk) and os.access(avrdude_bin_chk, os.X_OK)
         sel_item = 0
         if display:
             try: display.clear_all()
@@ -2019,20 +2333,30 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     elif sel_item == 5:
                         save_settings(settings)
                         do_online_update(screen, bg_img, header_img, role_font, font, sub_font, sw, sh, ser, settings["branch"])
+                    elif sel_item == 6:
+                        save_settings(settings)
+                        do_arduino_update(
+                            screen, bg_img, header_img, role_font,
+                            font, sub_font, small_font, sw, sh,
+                            ser, display, settings["branch"]
+                        )
             
             box_x, box_y, box_w, box_h = render_cyber_shell(
                 screen, bg_img, header_img, role_font, "SERVICE-MENÜ  •  SYSTEM-EINSTELLUNGEN & ONLINE-UPDATE"
             )
             
-            card_w = int(box_w * 0.86)
+            card_w = int(box_w * 0.88)
             card_x = box_x + (box_w - card_w) // 2
-            start_y = box_y + int(box_h * 0.15)
-            slot_h = int(box_h * 0.118)
+            start_y = box_y + int(box_h * 0.142)
+            slot_h = int(box_h * 0.104)
+            ard_info_menu = getattr(pygame, "_vp2000_arduino_info", None) or {}
+            ard_conn_menu = bool(ard_info_menu.get("connected"))
+            ard_ver_menu = str(ard_info_menu.get("version") or "")
 
             for i, (label_txt, key_id) in enumerate(menu_items):
                 is_sel = (i == sel_item)
                 cy = start_y + i * slot_h
-                ch = slot_h - 12
+                ch = slot_h - 10
 
                 if key_id == "format":
                     if settings['format'] == '16:9':
@@ -2049,12 +2373,21 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     val_str = "AKTIV (AN)" if settings.get("ir_enabled", True) else "DEAKTIVIERT (AUS)"
                 elif key_id == "piezo":
                     val_str = "AKTIV (AN)" if settings.get("piezo_enabled", True) else "DEAKTIVIERT (AUS)"
+                elif key_id == "arduino_update":
+                    if not has_avrdude:
+                        val_str = "avrdude fehlt (erst System-Update)"
+                    elif not ard_conn_menu:
+                        val_str = "Arduino nicht verbunden"
+                    else:
+                        ver_lbl = f"v{ard_ver_menu}" if ard_ver_menu else "< v1.7.1"
+                        val_str = f"Aktuell: {ver_lbl}  •  [ BLAU: FLASHEN ]"
                 else:
                     val_str = "[ BLAUE TASTE DRÜCKEN ZUM STARTEN ]"
 
+                is_action_item = key_id in ("update", "arduino_update")
                 bg_c = (14, 52, 44) if is_sel else (10, 24, 38)
                 border_c = NEON_GREEN if is_sel else (40, 75, 95)
-                if key_id == "update" and is_sel:
+                if is_action_item and is_sel:
                     border_c = GOLD
                     bg_c = (48, 38, 12)
 
@@ -2063,8 +2396,15 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
 
                 prefix = "▶  " if is_sel else "    "
                 lbl_surf = font.render(f"{prefix}{label_txt}", True, GOLD if is_sel else (190, 205, 215))
-                val_col = NEON_GREEN if (is_sel and key_id != "update") else (GOLD if key_id == "update" else NEON_CYAN)
+                if key_id == "arduino_update" and (not has_avrdude or not ard_conn_menu):
+                    val_col = NEON_RED if not ard_conn_menu else GOLD
+                else:
+                    val_col = NEON_GREEN if (is_sel and not is_action_item) else (GOLD if is_action_item else NEON_CYAN)
                 val_surf = font.render(val_str, True, val_col)
+                max_val_w = max(120, card_w - lbl_surf.get_width() - 60)
+                if val_surf.get_width() > max_val_w:
+                    new_vh = max(10, int(val_surf.get_height() * (max_val_w / float(val_surf.get_width()))))
+                    val_surf = pygame.transform.smoothscale(val_surf, (int(max_val_w), new_vh))
 
                 screen.blit(lbl_surf, (card_x + 22, cy + (ch - lbl_surf.get_height()) // 2))
                 screen.blit(val_surf, (card_x + card_w - val_surf.get_width() - 24, cy + (ch - val_surf.get_height()) // 2))
@@ -2363,8 +2703,50 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 except Exception:
                     pass
 
+        piezo_baseline = None
+        piezo_last_peak = None
+        piezo_max_peak = 0
+        snapshot_notice = ""
+        snapshot_notice_until = 0
+
+        ard_info_init = getattr(pygame, "_vp2000_arduino_info", None) or {}
+        ard_connected_init = bool(ard_info_init.get("connected"))
+        ard_ver_init = str(ard_info_init.get("version") or "")
+        piezo_fw_ok = _is_version_at_least(ard_ver_init, (1, 9, 0))
+
+        def _fit_sens_surf(surf, max_w):
+            if surf.get_width() > max_w and max_w > 20:
+                new_h = max(10, int(surf.get_height() * (max_w / float(surf.get_width()))))
+                return pygame.transform.smoothscale(surf, (int(max_w), new_h))
+            return surf
+
+        def _sync_piezo_diag(dbg_active=True):
+            pygame._vp2000_piezo_info = {
+                "dbg_active": dbg_active,
+                "fw_ok": piezo_fw_ok or (piezo_baseline is not None),
+                "threshold": piezo_threshold,
+                "baseline": piezo_baseline,
+                "last_peak": piezo_last_peak,
+                "max_peak": piezo_max_peak,
+                "last_snapshot": snapshot_notice,
+            }
+
+        def _reset_piezo_max():
+            nonlocal piezo_max_peak
+            piezo_max_peak = 0
+            _sync_piezo_diag(True)
+
+        pygame._vp2000_piezo_reset = _reset_piezo_max
+
         if option_name == "Sensoren":
             _send_piezo_threshold(piezo_threshold)
+            _sync_piezo_diag(True)
+            if ser and (piezo_fw_ok or not ard_ver_init):
+                try:
+                    ser.write(b"PDBG:ON\n")
+                    ser.flush()
+                except Exception:
+                    pass
 
         if option_name == "Display & Lampen":
             if display:
@@ -2394,6 +2776,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                     elif e.key == pygame.K_b: raw_data = "BTN:BLUE"
                     elif e.key == pygame.K_g: raw_data = "BTN:GREY"
                     elif e.key == pygame.K_r: raw_data = "BTN:RED"
+                    elif e.key == pygame.K_s: raw_data = "BTN:START"
 
             if raw_data:
                 if option_name == "Matrix" and raw_data.startswith("HIT:"):
@@ -2413,20 +2796,46 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                         running = False
 
                 elif option_name == "Sensoren":
+                    if raw_data.startswith("PDBG:"):
+                        parts = raw_data.split(":")
+                        if len(parts) >= 3:
+                            try:
+                                piezo_baseline = int(parts[1])
+                                piezo_last_peak = int(parts[2])
+                                piezo_fw_ok = True
+                                if piezo_last_peak > piezo_max_peak:
+                                    piezo_max_peak = piezo_last_peak
+                                _sync_piezo_diag(True)
+                            except ValueError:
+                                pass
                     if raw_data in sensor_timers:
                         sensor_timers[raw_data] = pygame.time.get_ticks() + 1000
                     if raw_data == "BTN:RED":
                         if piezo_threshold > PIEZO_MIN:
                             piezo_threshold -= 1
                             _send_piezo_threshold(piezo_threshold)
+                            _sync_piezo_diag(True)
                     elif raw_data == "BTN:GREY":
                         if piezo_threshold < PIEZO_MAX:
                             piezo_threshold += 1
                             _send_piezo_threshold(piezo_threshold)
+                            _sync_piezo_diag(True)
                     elif raw_data == "BTN:BLUE":
                         if piezo_threshold != PIEZO_DEFAULT:
                             piezo_threshold = PIEZO_DEFAULT
                             _send_piezo_threshold(piezo_threshold)
+                        piezo_max_peak = 0
+                        _sync_piezo_diag(True)
+                    elif raw_data == "BTN:START":
+                        ok_snap = _append_piezo_ref_log(
+                            piezo_threshold, piezo_baseline, piezo_last_peak, piezo_max_peak
+                        )
+                        snapshot_notice = (
+                            f"CSV-Snapshot gespeichert ({time.strftime('%H:%M:%S')})"
+                            if ok_snap else "Snapshot-Fehler (Boot-Partition)"
+                        )
+                        snapshot_notice_until = pygame.time.get_ticks() + 3000
+                        _sync_piezo_diag(True)
                     elif raw_data in ["BTN:PLAYER", "BTN:COMBO"]:
                         running = False
                 else:
@@ -2457,10 +2866,10 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             elif option_name == "Sensoren":
                 ir_enabled = bool(current_settings.get("ir_enabled", True))
                 piezo_enabled = bool(current_settings.get("piezo_enabled", True))
-                card_w = int(box_w * 0.80)
+                card_w = int(box_w * 0.84)
                 card_x = box_x + (box_w - card_w) // 2
-                y_sens = box_y + int(box_h * 0.145)
-                slot_h = int(box_h * 0.083)
+                y_sens = box_y + int(box_h * 0.140)
+                slot_h = int(box_h * 0.074)
                 for key, name in sensor_names.items():
                     if (key == "IR:DETECT" and not ir_enabled) or (key == "MISS:1" and not piezo_enabled):
                         bg_c = (42, 16, 22)
@@ -2475,42 +2884,83 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                         state_text = "AUSGELÖST / AKTIV" if is_active else "Bereit (Inaktiv)"
                     pygame.draw.rect(screen, bg_c, (card_x, y_sens, card_w, slot_h - 5), border_radius=8)
                     pygame.draw.rect(screen, bd_c, (card_x, y_sens, card_w, slot_h - 5), width=2, border_radius=8)
-                    s_lbl = sub_font.render(f"{name} ({key})  •  {state_text}", True, txt_c)
+                    s_lbl = _fit_sens_surf(sub_font.render(f"{name} ({key})  •  {state_text}", True, txt_c), card_w - 24)
                     screen.blit(s_lbl, ((sw - s_lbl.get_width()) // 2, y_sens + (slot_h - 5 - s_lbl.get_height()) // 2))
                     y_sens += slot_h
 
-                # Piezo-Empfindlichkeit Live-Steuerung
-                pz_y = y_sens + int(box_h * 0.015)
-                pz_h = int(box_h * 0.125)
+                # Piezo-Empfindlichkeit & Live-Referenz-Box
+                pz_y = y_sens + int(box_h * 0.012)
+                pz_h = int(box_h * 0.215)
                 pz_bg = (14, 34, 48) if piezo_enabled else (42, 16, 22)
                 pz_bd = GOLD if piezo_enabled else NEON_RED
                 pygame.draw.rect(screen, pz_bg, (card_x, pz_y, card_w, pz_h), border_radius=10)
                 pygame.draw.rect(screen, pz_bd, (card_x, pz_y, card_w, pz_h), width=2, border_radius=10)
-                if piezo_enabled:
-                    pz_title = font.render(
-                        f"PIEZO-SCHWELLWERT:  {piezo_threshold}   (Standard: {PIEZO_DEFAULT}  |  Bereich: {PIEZO_MIN}–{PIEZO_MAX})",
-                        True, GOLD
-                    )
-                    pz_ctrl = small_font.render(
-                        f"ROT: -1 (empfindlicher)   |   GRAU: +1 (unempfindlicher)   |   BLAU: Reset ({PIEZO_DEFAULT})",
-                        True, NEON_CYAN
-                    )
-                else:
-                    pz_title = font.render(
-                        f"PIEZO-SENSOR DEAKTIVIERT   (Schwellwert: {piezo_threshold}  |  Standard: {PIEZO_DEFAULT})",
-                        True, NEON_RED
-                    )
-                    pz_ctrl = small_font.render(
-                        f"Aktivierung unter Einstellungen & Update   |   ROT: -1   |   GRAU: +1   |   BLAU: Reset ({PIEZO_DEFAULT})",
-                        True, (220, 180, 185)
-                    )
-                screen.blit(pz_title, ((sw - pz_title.get_width()) // 2, pz_y + int(pz_h * 0.16)))
-                screen.blit(pz_ctrl, ((sw - pz_ctrl.get_width()) // 2, pz_y + int(pz_h * 0.58)))
 
-                draw_centered(small_font.render("SPIELERWECHSEL drücken: Speichern & Sensor-Diagnose beenden", True, GOLD), box_y + box_h - int(box_h * 0.068))
+                ard_live = getattr(pygame, "_vp2000_arduino_info", None) or {}
+                ard_conn_now = bool(ard_live.get("connected")) or ard_connected_init
+                ard_ver_now = str(ard_live.get("version") or ard_ver_init or "")
+                fw_supported = piezo_fw_ok or _is_version_at_least(ard_ver_now, (1, 9, 0)) or (piezo_baseline is not None)
+
+                vcc_info = getattr(pygame, "_vp2000_vcc_info", None) or {}
+                vcc_cur = vcc_info.get("current_v")
+                vcc_txt = f"{float(vcc_cur):.2f} V".replace(".", ",") if vcc_cur is not None else "--"
+
+                if piezo_enabled:
+                    pz_title = _fit_sens_surf(font.render(
+                        f"PIEZO-SCHWELLWERT: {piezo_threshold}   (Standard: {PIEZO_DEFAULT}  |  Bereich: {PIEZO_MIN}–{PIEZO_MAX})",
+                        True, GOLD
+                    ), card_w - 24)
+                else:
+                    pz_title = _fit_sens_surf(font.render(
+                        f"PIEZO DEAKTIVIERT   (Schwellwert: {piezo_threshold}  |  Standard: {PIEZO_DEFAULT})",
+                        True, NEON_RED
+                    ), card_w - 24)
+
+                if fw_supported:
+                    base_txt = str(piezo_baseline) if piezo_baseline is not None else "--"
+                    peak_txt = str(piezo_last_peak) if piezo_last_peak is not None else "--"
+                    ref_txt = f"Baseline: {base_txt}   |   Peak: {peak_txt}   |   Max-Peak: {piezo_max_peak}   |   Arduino-VCC: {vcc_txt}"
+                    ref_col = NEON_GREEN if piezo_baseline is not None else WHITE
+                elif not ard_conn_now:
+                    ref_txt = "Piezo-Live-Referenz: Arduino nicht verbunden"
+                    ref_col = NEON_RED
+                else:
+                    ver_hint = f"v{ard_ver_now}" if ard_ver_now else "< v1.7.1"
+                    ref_txt = f"Live-Baseline/Peak: Arduino Firmware >= v1.9.0 nötig (aktuell: {ver_hint})   |   VCC: {vcc_txt}"
+                    ref_col = GOLD
+
+                ref_surf = _fit_sens_surf(sub_font.render(ref_txt, True, ref_col), card_w - 24)
+
+                if pygame.time.get_ticks() < snapshot_notice_until and snapshot_notice:
+                    pz_ctrl = _fit_sens_surf(small_font.render(snapshot_notice, True, NEON_GREEN), card_w - 24)
+                elif piezo_enabled:
+                    pz_ctrl = _fit_sens_surf(small_font.render(
+                        f"ROT: -1  |  GRAU: +1  |  BLAU: Reset ({PIEZO_DEFAULT} & Max)  |  START: CSV-Snapshot speichern",
+                        True, NEON_CYAN
+                    ), card_w - 24)
+                else:
+                    pz_ctrl = _fit_sens_surf(small_font.render(
+                        f"Aktivierung unter Einstellungen  |  ROT: -1  |  GRAU: +1  |  BLAU: Reset ({PIEZO_DEFAULT})  |  START: CSV-Snapshot",
+                        True, (220, 180, 185)
+                    ), card_w - 24)
+
+                screen.blit(pz_title, ((sw - pz_title.get_width()) // 2, pz_y + int(pz_h * 0.10)))
+                screen.blit(ref_surf, ((sw - ref_surf.get_width()) // 2, pz_y + int(pz_h * 0.43)))
+                screen.blit(pz_ctrl, ((sw - pz_ctrl.get_width()) // 2, pz_y + int(pz_h * 0.74)))
+
+                draw_centered(_fit_sens_surf(small_font.render("SPIELERWECHSEL drücken: Speichern & Sensor-Diagnose beenden", True, GOLD), box_w - 40), box_y + box_h - int(box_h * 0.068))
 
             pygame.display.flip()
             clock.tick(30)
+
+        if option_name == "Sensoren":
+            _sync_piezo_diag(False)
+            if ser and (piezo_fw_ok or not ard_ver_init):
+                try:
+                    ser.write(b"PDBG:OFF\n")
+                    ser.flush()
+                except Exception:
+                    pass
 
         if option_name == "Sensoren" and piezo_threshold != old_piezo_threshold:
             updated_settings = load_settings()

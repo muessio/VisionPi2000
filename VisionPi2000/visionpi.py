@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.5-main
+# Version: 1.3.6-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -46,7 +46,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.5-main"
+VERSION = "1.3.6-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -1274,6 +1274,22 @@ class ArduinoSerialProxy:
         if self._ser is not None:
             with self._io_lock:
                 self._ser.reset_input_buffer()
+
+    def close(self):
+        """Schließt die serielle Verbindung sauber (z. B. vor einem avrdude-Firmware-Update)."""
+        with self._io_lock:
+            if self._ser is not None:
+                try:
+                    self._ser.close()
+                except Exception:
+                    pass
+                self._ser = None
+        if self._display is not None and hasattr(self._display, "ser"):
+            try:
+                self._display.ser = None
+            except Exception:
+                pass
+        self._sync_arduino_info()
 
     def __getattr__(self, name):
         if self._ser is not None:
