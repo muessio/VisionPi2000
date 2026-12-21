@@ -24,6 +24,9 @@ FRAME_INTERVAL_REMOTE = 0.16   # ~6 FPS für 5 Sekunden nach einem Remote-Tasten
 REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
 
+PIEZO_VREF_MV = 1100.0         # Interne 1,1V-Referenz am Arduino Mega (INTERNAL1V1)
+ADC_MAX_STEPS = 1023.0         # 10-Bit-ADC: 0..1023
+
 latest_jpeg = None
 frame_id = 0
 frame_condition = threading.Condition()
@@ -47,6 +50,16 @@ _remote_btn_queue = deque(maxlen=16)
 _remote_btn_lock = threading.Lock()
 
 REMOTE_BTN_DEBOUNCE_SEC = 0.22  # Serverseitige Entprellung gegen Doppel-Auslösung
+
+
+def _piezo_digits_to_mv_text(val, scale=1.0):
+    if val is None:
+        return None
+    try:
+        mv = (float(val) * PIEZO_VREF_MV / ADC_MAX_STEPS) * scale
+        return f"{mv:.1f} mV".replace(".", ",")
+    except Exception:
+        return None
 
 
 def push_remote_button(key_name):
@@ -202,9 +215,13 @@ def collect_system_diagnostics():
         "piezo_status_text": "--",
         "piezo_level": "",
         "piezo_threshold": None,
+        "piezo_threshold_mv": None,
         "piezo_baseline": None,
+        "piezo_baseline_mv": None,
         "piezo_last_peak": None,
+        "piezo_last_peak_mv": None,
         "piezo_max_peak": None,
+        "piezo_max_peak_mv": None,
         "piezo_last_snapshot": "",
         "stream_clients": active_clients,
         "versions": {}
@@ -398,9 +415,13 @@ def collect_system_diagnostics():
     if isinstance(pz_info, dict):
         diag["piezo_dbg_active"] = bool(pz_info.get("dbg_active"))
         diag["piezo_threshold"] = pz_info.get("threshold")
+        diag["piezo_threshold_mv"] = _piezo_digits_to_mv_text(pz_info.get("threshold"))
         diag["piezo_baseline"] = pz_info.get("baseline")
+        diag["piezo_baseline_mv"] = _piezo_digits_to_mv_text(pz_info.get("baseline"))
         diag["piezo_last_peak"] = pz_info.get("last_peak")
+        diag["piezo_last_peak_mv"] = _piezo_digits_to_mv_text(pz_info.get("last_peak"))
         diag["piezo_max_peak"] = pz_info.get("max_peak")
+        diag["piezo_max_peak_mv"] = _piezo_digits_to_mv_text(pz_info.get("max_peak"))
         diag["piezo_last_snapshot"] = str(pz_info.get("last_snapshot") or "")
 
     if not diag["arduino_connected"]:
@@ -411,11 +432,15 @@ def collect_system_diagnostics():
         diag["piezo_level"] = "warn"
     elif diag["piezo_dbg_active"]:
         thr_val = diag["piezo_threshold"]
-        diag["piezo_status_text"] = f"Live aktiv (Schwelle: {thr_val if thr_val is not None else '--'})"
+        thr_mv = diag["piezo_threshold_mv"]
+        thr_txt = f"{thr_val} ({thr_mv})" if (thr_val is not None and thr_mv) else (str(thr_val) if thr_val is not None else "--")
+        diag["piezo_status_text"] = f"Live aktiv (Schwelle: {thr_txt})"
         diag["piezo_level"] = "ok"
     else:
         thr_val = diag["piezo_threshold"]
-        diag["piezo_status_text"] = f"Starte Live-Messung... (Schwelle: {thr_val if thr_val is not None else '--'})"
+        thr_mv = diag["piezo_threshold_mv"]
+        thr_txt = f"{thr_val} ({thr_mv})" if (thr_val is not None and thr_mv) else (str(thr_val) if thr_val is not None else "--")
+        diag["piezo_status_text"] = f"Starte Live-Messung... (Schwelle: {thr_txt})"
         diag["piezo_level"] = ""
 
     # 9. Geladene Modul-Versionen
@@ -868,6 +893,11 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         const img = document.getElementById('stream-img');
         let diagTimer = null;
 
+        function fmtPiezoWithMv(val, mvStr) {
+            if (val == null) return '--';
+            return mvStr ? (val + ' (' + mvStr + ')') : String(val);
+        }
+
         function syncPanelLayout() {
             const remoteOpen = !document.body.classList.contains('tv-mode');
             const diagPanel = document.getElementById('diag-panel');
@@ -926,9 +956,9 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     const pzPeak = document.getElementById('d-pz-peak');
                     const pzMax = document.getElementById('d-pz-max');
                     if (d.piezo_fw_ok) {
-                        if (pzBase) { pzBase.style.display = ''; pzBase.textContent = 'Baseline: ' + (d.piezo_baseline != null ? d.piezo_baseline : '--'); }
-                        if (pzPeak) { pzPeak.style.display = ''; pzPeak.textContent = 'Peak: ' + (d.piezo_last_peak != null ? d.piezo_last_peak : '--'); }
-                        if (pzMax) { pzMax.style.display = ''; pzMax.textContent = 'Max-Peak: ' + (d.piezo_max_peak != null ? d.piezo_max_peak : '--'); }
+                        if (pzBase) { pzBase.style.display = ''; pzBase.textContent = 'Baseline: ' + fmtPiezoWithMv(d.piezo_baseline, d.piezo_baseline_mv); }
+                        if (pzPeak) { pzPeak.style.display = ''; pzPeak.textContent = 'Peak: ' + fmtPiezoWithMv(d.piezo_last_peak, d.piezo_last_peak_mv); }
+                        if (pzMax) { pzMax.style.display = ''; pzMax.textContent = 'Max-Peak: ' + fmtPiezoWithMv(d.piezo_max_peak, d.piezo_max_peak_mv); }
                     } else {
                         if (pzBase) pzBase.style.display = 'none';
                         if (pzPeak) pzPeak.style.display = 'none';
