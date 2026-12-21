@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.1
+# Version: 1.2.2
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -104,6 +104,16 @@ def get_header_bytes():
     return None
 
 
+def _is_version_at_least(ver_str, min_tuple=(1, 9, 0)):
+    nums = re.findall(r'\d+', str(ver_str or ""))
+    if not nums:
+        return False
+    parsed = tuple(int(n) for n in nums[:3])
+    while len(parsed) < len(min_tuple):
+        parsed = parsed + (0,)
+    return parsed >= min_tuple
+
+
 def _find_sys_bin(name):
     for folder in ("/usr/bin", "/usr/sbin", "/bin", "/sbin"):
         cand = os.path.join(folder, name)
@@ -183,6 +193,15 @@ def collect_system_diagnostics():
         "vcc_persisted_text": "--",
         "vcc_level": "warn",
         "vcc_events": [],
+        "piezo_fw_ok": False,
+        "piezo_dbg_active": False,
+        "piezo_status_text": "--",
+        "piezo_level": "",
+        "piezo_threshold": None,
+        "piezo_baseline": None,
+        "piezo_last_peak": None,
+        "piezo_max_peak": None,
+        "piezo_last_snapshot": "",
         "stream_clients": active_clients,
         "versions": {}
     }
@@ -357,6 +376,39 @@ def collect_system_diagnostics():
         else:
             diag["vcc_current_text"] = "Arduino nicht verbunden"
             diag["vcc_level"] = "err"
+
+    # 8c. Piezo-Referenzwerte (aktiv im Service-Menü "Sensoren", ab Arduino >= v1.9.0)
+    pz_info = getattr(pygame, "_vp2000_piezo_info", None)
+    ard_ver_raw = str((ard_info or {}).get("version") or "") if isinstance(ard_info, dict) else ""
+    has_live_pz = isinstance(pz_info, dict) and (pz_info.get("baseline") is not None)
+    pz_fw_ok = _is_version_at_least(ard_ver_raw, (1, 9, 0)) or has_live_pz
+    diag["piezo_fw_ok"] = pz_fw_ok
+
+    if isinstance(pz_info, dict):
+        diag["piezo_dbg_active"] = bool(pz_info.get("dbg_active"))
+        diag["piezo_threshold"] = pz_info.get("threshold")
+        diag["piezo_baseline"] = pz_info.get("baseline")
+        diag["piezo_last_peak"] = pz_info.get("last_peak")
+        diag["piezo_max_peak"] = pz_info.get("max_peak")
+        diag["piezo_last_snapshot"] = str(pz_info.get("last_snapshot") or "")
+
+    if not diag["arduino_connected"]:
+        diag["piezo_status_text"] = "Arduino nicht verbunden"
+        diag["piezo_level"] = "err"
+    elif not pz_fw_ok:
+        diag["piezo_status_text"] = "Arduino >= v1.9.0 nötig"
+        diag["piezo_level"] = "warn"
+    elif diag["piezo_dbg_active"]:
+        thr_val = diag["piezo_threshold"]
+        diag["piezo_status_text"] = f"Live aktiv (Schwelle: {thr_val if thr_val is not None else '--'})"
+        diag["piezo_level"] = "ok"
+    else:
+        thr_val = diag["piezo_threshold"]
+        if thr_val is not None:
+            diag["piezo_status_text"] = f"Schwelle: {thr_val} (Sensoren-Menü öffnen für Live-Werte)"
+        else:
+            diag["piezo_status_text"] = "Bereit (Service-Menü → Sensoren öffnen)"
+        diag["piezo_level"] = ""
 
     # 9. Geladene Modul-Versionen
     vers = getattr(pygame, "_vp2000_versions", None)
@@ -780,6 +832,20 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 </div>
                 <div id="d-vcc-evs" class="ver-list" style="margin-top:6px;"></div>
             </div>
+            <div class="diag-card wide">
+                <div class="diag-row-split">
+                    <div>
+                        <div class="diag-lbl">Piezo-Referenz (Service-Menü &rarr; Sensoren)</div>
+                        <div class="vcc-metrics">
+                            <span id="d-pz-status" class="diag-val">--</span>
+                            <span id="d-pz-base" class="vcc-sub">Baseline: --</span>
+                            <span id="d-pz-peak" class="vcc-sub">Peak: --</span>
+                            <span id="d-pz-max" class="vcc-sub">Max-Peak: --</span>
+                        </div>
+                    </div>
+                    <button type="button" class="reset-vcc-btn" onclick="resetPiezoMax()">Max zurücksetzen</button>
+                </div>
+            </div>
             <div class="diag-card"><div class="diag-lbl">Arduino Mega Firmware</div><div id="d-ard" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">OverlayFS-Schreibschutz</div><div id="d-ovl" class="diag-val">--</div></div>
             <div class="diag-card wide"><div class="diag-lbl">WLAN &amp; Watchdog</div><div id="d-wifi" class="diag-val">--</div></div>
@@ -847,6 +913,19 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                             evWrap.appendChild(chip);
                         });
                     }
+                    setDiagVal('d-pz-status', d.piezo_status_text || '--', d.piezo_level || '');
+                    const pzBase = document.getElementById('d-pz-base');
+                    const pzPeak = document.getElementById('d-pz-peak');
+                    const pzMax = document.getElementById('d-pz-max');
+                    if (d.piezo_fw_ok) {
+                        if (pzBase) { pzBase.style.display = ''; pzBase.textContent = 'Baseline: ' + (d.piezo_baseline != null ? d.piezo_baseline : '--'); }
+                        if (pzPeak) { pzPeak.style.display = ''; pzPeak.textContent = 'Peak: ' + (d.piezo_last_peak != null ? d.piezo_last_peak : '--'); }
+                        if (pzMax) { pzMax.style.display = ''; pzMax.textContent = 'Max-Peak: ' + (d.piezo_max_peak != null ? d.piezo_max_peak : '--'); }
+                    } else {
+                        if (pzBase) pzBase.style.display = 'none';
+                        if (pzPeak) pzPeak.style.display = 'none';
+                        if (pzMax) pzMax.style.display = 'none';
+                    }
                     setDiagVal('d-ard', d.arduino_version, d.arduino_level);
                     setDiagVal('d-ovl', d.overlay_text, d.overlay_level);
 
@@ -890,6 +969,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 
         function resetVccMin() {
             fetch('/api/vcc_reset?t=' + Date.now(), { cache: 'no-store' })
+                .then(() => fetchDiag())
+                .catch(() => {});
+        }
+
+        function resetPiezoMax() {
+            fetch('/api/piezo_reset?t=' + Date.now(), { cache: 'no-store' })
                 .then(() => fetchDiag())
                 .catch(() => {});
         }
@@ -959,6 +1044,22 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 
             elif path == "/api/vcc_reset":
                 rst_fn = getattr(pygame, "_vp2000_vcc_reset", None)
+                if callable(rst_fn):
+                    try:
+                        rst_fn()
+                    except Exception:
+                        pass
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            elif path == "/api/piezo_reset":
+                rst_fn = getattr(pygame, "_vp2000_piezo_reset", None)
                 if callable(rst_fn):
                     try:
                         rst_fn()
