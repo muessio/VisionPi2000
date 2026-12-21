@@ -347,6 +347,13 @@ if [ ! -x "${SYS_ROOT}/usr/bin/avrdude" ]; then
     fi
 fi
 
+# 11.7c Zeitzone dauerhaft auf Europe/Berlin setzen (OverlayFS- & chroot-sicher)
+if [ -f "${SYS_ROOT}/usr/share/zoneinfo/Europe/Berlin" ]; then
+    echo "Setze Zeitzone dauerhaft auf Europe/Berlin..."
+    sudo ln -snf /usr/share/zoneinfo/Europe/Berlin "${SYS_ROOT}/etc/localtime"
+    echo "Europe/Berlin" | sudo tee "${SYS_ROOT}/etc/timezone" > /dev/null
+fi
+
 # 11.8 Unnötige Hintergrunddienste permanent auf der SD-Karte deaktivieren
 UNUSED_SERVICES=(
     "bluetooth.service"

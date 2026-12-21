@@ -302,6 +302,13 @@ sudo chown -R visionpi2000:visionpi2000 /home/visionpi2000/.config
 # 20. Sound einmalig auf 100% einstellen
 amixer sset Master 100% 2>/dev/null
 
+# 20b. Zeitzone dauerhaft auf Europe/Berlin setzen (CET/CEST)
+if [ -f "/usr/share/zoneinfo/Europe/Berlin" ]; then
+    echo "Setze Zeitzone dauerhaft auf Europe/Berlin..."
+    sudo ln -snf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
+    echo "Europe/Berlin" | sudo tee /etc/timezone > /dev/null
+fi
+
 # 21. OverlayFS (Schreibschutz für Systempartition) aktivieren, Boot-Partition offen lassen
 echo "Aktiviere System-Schreibschutz (OverlayFS)..."
 sudo raspi-config nonint enable_overlayfs
