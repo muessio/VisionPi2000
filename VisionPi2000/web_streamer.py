@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.2.1
-# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
+# Version: 1.2.7
+# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
 import socketserver
@@ -16,13 +16,31 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.1"
+VERSION = "1.2.7"
 PORT = 8080
 
-FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
-FRAME_INTERVAL_REMOTE = 0.16   # ~6 FPS für 5 Sekunden nach einem Remote-Tastendruck
+def _detect_pi_stream_profile(model_override=None):
+    """Erkennt das Raspberry-Pi-Modell einmalig (Read-Only) und wählt passende Stream-FPS."""
+    model = str(model_override or "").strip()
+    if not model:
+        try:
+            with open("/proc/device-tree/model", "r", encoding="utf-8", errors="ignore") as f:
+                model = f.read().replace("\x00", "").strip()
+        except Exception:
+            model = ""
+
+    low = model.lower()
+    if any(tag in low for tag in ("pi 3", "pi 2", "pi zero")):
+        return (model or "Raspberry Pi 3"), 0.18, 0.22, "~5,5 FPS (Pi-3-Profil)"
+    return (model or "Raspberry Pi 4+"), 0.09, 0.16, "~11 FPS (Standard-Profil)"
+
+
+PI_MODEL_NAME, FRAME_INTERVAL_NORMAL, FRAME_INTERVAL_REMOTE, PI_STREAM_PROFILE_TEXT = _detect_pi_stream_profile()
 REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
+
+PIEZO_VREF_MV = 1100.0         # Interne 1,1V-Referenz am Arduino Mega (INTERNAL1V1)
+ADC_MAX_STEPS = 1023.0         # 10-Bit-ADC: 0..1023
 
 latest_jpeg = None
 frame_id = 0
@@ -32,7 +50,9 @@ active_clients = 0
 clients_lock = threading.Lock()
 
 _write_surface = None
-_read_surface = None
+_ready_surface = None
+_encode_surface = None
+_ready_fresh = False
 _raw_event = threading.Event()
 _raw_lock = threading.Lock()
 _last_capture_time = 0.0
@@ -47,6 +67,16 @@ _remote_btn_queue = deque(maxlen=16)
 _remote_btn_lock = threading.Lock()
 
 REMOTE_BTN_DEBOUNCE_SEC = 0.22  # Serverseitige Entprellung gegen Doppel-Auslösung
+
+
+def _piezo_digits_to_mv_text(val, scale=1.0):
+    if val is None:
+        return None
+    try:
+        mv = (float(val) * PIEZO_VREF_MV / ADC_MAX_STEPS) * scale
+        return f"{mv:.1f} mV".replace(".", ",")
+    except Exception:
+        return None
 
 
 def push_remote_button(key_name):
@@ -104,6 +134,16 @@ def get_header_bytes():
     return None
 
 
+def _is_version_at_least(ver_str, min_tuple=(1, 9, 0)):
+    nums = re.findall(r'\d+', str(ver_str or ""))
+    if not nums:
+        return False
+    parsed = tuple(int(n) for n in nums[:3])
+    while len(parsed) < len(min_tuple):
+        parsed = parsed + (0,)
+    return parsed >= min_tuple
+
+
 def _find_sys_bin(name):
     for folder in ("/usr/bin", "/usr/sbin", "/bin", "/sbin"):
         cand = os.path.join(folder, name)
@@ -136,6 +176,10 @@ def _decode_throttled(hex_val):
         issues.append("Unterspannung AKTIV")
     elif flags & (1 << 16):
         issues.append("Unterspannung aufgetreten")
+    if flags & (1 << 1):
+        issues.append("ARM-Takt begrenzt AKTIV")
+    elif flags & (1 << 17):
+        issues.append("ARM-Takt zeitweise begrenzt")
     if flags & (1 << 2):
         issues.append("CPU gedrosselt AKTIV")
     elif flags & (1 << 18):
@@ -183,6 +227,21 @@ def collect_system_diagnostics():
         "vcc_persisted_text": "--",
         "vcc_level": "warn",
         "vcc_events": [],
+        "piezo_fw_ok": False,
+        "piezo_dbg_active": False,
+        "piezo_status_text": "--",
+        "piezo_level": "",
+        "piezo_threshold": None,
+        "piezo_threshold_mv": None,
+        "piezo_baseline": None,
+        "piezo_baseline_mv": None,
+        "piezo_last_peak": None,
+        "piezo_last_peak_mv": None,
+        "piezo_max_peak": None,
+        "piezo_max_peak_mv": None,
+        "piezo_last_snapshot": "",
+        "pi_model": PI_MODEL_NAME,
+        "stream_profile": PI_STREAM_PROFILE_TEXT,
         "stream_clients": active_clients,
         "versions": {}
     }
@@ -358,6 +417,51 @@ def collect_system_diagnostics():
             diag["vcc_current_text"] = "Arduino nicht verbunden"
             diag["vcc_level"] = "err"
 
+    # 8c. Piezo-Referenzwerte (automatisch aktiv im Menü, Spiel & Service-Menü ab Arduino >= v1.9.0)
+    touch_fn = getattr(pygame, "_vp2000_piezo_touch", None)
+    if callable(touch_fn):
+        try:
+            touch_fn(12.0)
+        except Exception:
+            pass
+
+    pz_info = getattr(pygame, "_vp2000_piezo_info", None)
+    ard_ver_raw = str((ard_info or {}).get("version") or "") if isinstance(ard_info, dict) else ""
+    has_live_pz = isinstance(pz_info, dict) and (pz_info.get("baseline") is not None)
+    pz_fw_ok = _is_version_at_least(ard_ver_raw, (1, 9, 0)) or has_live_pz
+    diag["piezo_fw_ok"] = pz_fw_ok
+
+    if isinstance(pz_info, dict):
+        diag["piezo_dbg_active"] = bool(pz_info.get("dbg_active"))
+        diag["piezo_threshold"] = pz_info.get("threshold")
+        diag["piezo_threshold_mv"] = _piezo_digits_to_mv_text(pz_info.get("threshold"))
+        diag["piezo_baseline"] = pz_info.get("baseline")
+        diag["piezo_baseline_mv"] = _piezo_digits_to_mv_text(pz_info.get("baseline"))
+        diag["piezo_last_peak"] = pz_info.get("last_peak")
+        diag["piezo_last_peak_mv"] = _piezo_digits_to_mv_text(pz_info.get("last_peak"))
+        diag["piezo_max_peak"] = pz_info.get("max_peak")
+        diag["piezo_max_peak_mv"] = _piezo_digits_to_mv_text(pz_info.get("max_peak"))
+        diag["piezo_last_snapshot"] = str(pz_info.get("last_snapshot") or "")
+
+    if not diag["arduino_connected"]:
+        diag["piezo_status_text"] = "Arduino nicht verbunden"
+        diag["piezo_level"] = "err"
+    elif not pz_fw_ok:
+        diag["piezo_status_text"] = "Arduino >= v1.9.0 nötig"
+        diag["piezo_level"] = "warn"
+    elif diag["piezo_dbg_active"]:
+        thr_val = diag["piezo_threshold"]
+        thr_mv = diag["piezo_threshold_mv"]
+        thr_txt = f"{thr_val} ({thr_mv})" if (thr_val is not None and thr_mv) else (str(thr_val) if thr_val is not None else "--")
+        diag["piezo_status_text"] = f"Live aktiv (Schwelle: {thr_txt})"
+        diag["piezo_level"] = "ok"
+    else:
+        thr_val = diag["piezo_threshold"]
+        thr_mv = diag["piezo_threshold_mv"]
+        thr_txt = f"{thr_val} ({thr_mv})" if (thr_val is not None and thr_mv) else (str(thr_val) if thr_val is not None else "--")
+        diag["piezo_status_text"] = f"Starte Live-Messung... (Schwelle: {thr_txt})"
+        diag["piezo_level"] = ""
+
     # 9. Geladene Modul-Versionen
     vers = getattr(pygame, "_vp2000_versions", None)
     if isinstance(vers, dict):
@@ -367,13 +471,12 @@ def collect_system_diagnostics():
 
 
 def _encoder_worker():
-    """Hintergrund-Thread mit Keep-Alive und optimierter Stream-Auflösung gegen WLAN-Bufferbloat."""
-    global latest_jpeg, frame_id, _read_surface
+    """Hintergrund-Thread mit sauberem Triple-Buffering (encodiert nur echte neue Frames, kein Ping-Pong)."""
+    global latest_jpeg, frame_id, _ready_surface, _encode_surface, _ready_fresh
     scaled_surface = None
     jpeg_buffer = io.BytesIO()
 
     while True:
-        # Timeout von 1 Sekunde: Falls die Lobby blockiert, schickt er das letzte Bild als Keep-Alive
         _raw_event.wait(timeout=1.0)
         _raw_event.clear()
 
@@ -381,7 +484,12 @@ def _encoder_worker():
             continue
 
         with _raw_lock:
-            src = _read_surface
+            if _ready_fresh and _ready_surface is not None:
+                _encode_surface, _ready_surface = _ready_surface, _encode_surface
+                _ready_fresh = False
+                src = _encode_surface
+            else:
+                src = None
 
         if src is None:
             continue
@@ -765,6 +873,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             <div class="diag-card"><div class="diag-lbl">RAM-Auslastung</div><div id="d-ram" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">CPU-Last (1 / 5 / 15 Min.)</div><div id="d-load" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">Laufzeit (Uptime)</div><div id="d-uptime" class="diag-val">--</div></div>
+            <div class="diag-card wide"><div class="diag-lbl">Hardware &amp; Stream-Profil</div><div id="d-pi" class="diag-val">--</div></div>
             <div class="diag-card wide"><div class="diag-lbl">Netzteil &amp; Takt-Status</div><div id="d-power" class="diag-val">--</div></div>
             <div class="diag-card wide">
                 <div class="diag-row-split">
@@ -780,6 +889,20 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 </div>
                 <div id="d-vcc-evs" class="ver-list" style="margin-top:6px;"></div>
             </div>
+            <div class="diag-card wide">
+                <div class="diag-row-split">
+                    <div>
+                        <div class="diag-lbl">Piezo-Live-Referenz (Menü, Spiel &amp; Service)</div>
+                        <div class="vcc-metrics">
+                            <span id="d-pz-status" class="diag-val">--</span>
+                            <span id="d-pz-base" class="vcc-sub">Baseline: --</span>
+                            <span id="d-pz-peak" class="vcc-sub">Peak: --</span>
+                            <span id="d-pz-max" class="vcc-sub">Max-Peak: --</span>
+                        </div>
+                    </div>
+                    <button type="button" class="reset-vcc-btn" onclick="resetPiezoMax()">Max zurücksetzen</button>
+                </div>
+            </div>
             <div class="diag-card"><div class="diag-lbl">Arduino Mega Firmware</div><div id="d-ard" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">OverlayFS-Schreibschutz</div><div id="d-ovl" class="diag-val">--</div></div>
             <div class="diag-card wide"><div class="diag-lbl">WLAN &amp; Watchdog</div><div id="d-wifi" class="diag-val">--</div></div>
@@ -793,6 +916,11 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
     <script>
         const img = document.getElementById('stream-img');
         let diagTimer = null;
+
+        function fmtPiezoWithMv(val, mvStr) {
+            if (val == null) return '--';
+            return mvStr ? (val + ' (' + mvStr + ')') : String(val);
+        }
 
         function syncPanelLayout() {
             const remoteOpen = !document.body.classList.contains('tv-mode');
@@ -831,6 +959,10 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     setDiagVal('d-ram', d.ram_text, d.ram_level);
                     setDiagVal('d-load', d.load_avg, '');
                     setDiagVal('d-uptime', d.uptime, '');
+                    const piParts = [];
+                    if (d.pi_model) piParts.push(d.pi_model);
+                    if (d.stream_profile) piParts.push('Stream: ' + d.stream_profile);
+                    setDiagVal('d-pi', piParts.join('  •  ') || '--', 'ok');
                     setDiagVal('d-power', d.power_text, d.power_level);
                     setDiagVal('d-vcc-cur', 'Aktuell: ' + (d.vcc_current_text || '--'), d.vcc_level);
                     const minEl = document.getElementById('d-vcc-min');
@@ -846,6 +978,19 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                             chip.textContent = 'Min: ' + evTxt;
                             evWrap.appendChild(chip);
                         });
+                    }
+                    setDiagVal('d-pz-status', d.piezo_status_text || '--', d.piezo_level || '');
+                    const pzBase = document.getElementById('d-pz-base');
+                    const pzPeak = document.getElementById('d-pz-peak');
+                    const pzMax = document.getElementById('d-pz-max');
+                    if (d.piezo_fw_ok) {
+                        if (pzBase) { pzBase.style.display = ''; pzBase.textContent = 'Baseline: ' + fmtPiezoWithMv(d.piezo_baseline, d.piezo_baseline_mv); }
+                        if (pzPeak) { pzPeak.style.display = ''; pzPeak.textContent = 'Peak: ' + fmtPiezoWithMv(d.piezo_last_peak, d.piezo_last_peak_mv); }
+                        if (pzMax) { pzMax.style.display = ''; pzMax.textContent = 'Max-Peak: ' + fmtPiezoWithMv(d.piezo_max_peak, d.piezo_max_peak_mv); }
+                    } else {
+                        if (pzBase) pzBase.style.display = 'none';
+                        if (pzPeak) pzPeak.style.display = 'none';
+                        if (pzMax) pzMax.style.display = 'none';
                     }
                     setDiagVal('d-ard', d.arduino_version, d.arduino_level);
                     setDiagVal('d-ovl', d.overlay_text, d.overlay_level);
@@ -890,6 +1035,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 
         function resetVccMin() {
             fetch('/api/vcc_reset?t=' + Date.now(), { cache: 'no-store' })
+                .then(() => fetchDiag())
+                .catch(() => {});
+        }
+
+        function resetPiezoMax() {
+            fetch('/api/piezo_reset?t=' + Date.now(), { cache: 'no-store' })
                 .then(() => fetchDiag())
                 .catch(() => {});
         }
@@ -973,6 +1124,22 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
 
+            elif path == "/api/piezo_reset":
+                rst_fn = getattr(pygame, "_vp2000_piezo_reset", None)
+                if callable(rst_fn):
+                    try:
+                        rst_fn()
+                    except Exception:
+                        pass
+                body = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
             elif path == "/api/btn":
                 qs = parse_qs(parsed.query)
                 key = qs.get("key", [""])[0]
@@ -1015,6 +1182,10 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 try:
                     self.connection.settimeout(5.0)
                     self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    try:
+                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+                    except Exception:
+                        pass
 
                     self.send_response(200)
                     self.send_header("Age", "0")
@@ -1073,7 +1244,7 @@ def start_streaming_thread():
 
 
 def update_stream_frame(screen):
-    global _write_surface, _read_surface, _last_capture_time, _force_next_frame
+    global _write_surface, _ready_surface, _ready_fresh, _last_capture_time, _force_next_frame
     if active_clients <= 0 or screen is None:
         return
 
@@ -1090,13 +1261,12 @@ def update_stream_frame(screen):
         sw, sh = screen.get_width(), screen.get_height()
         if _write_surface is None or _write_surface.get_size() != (sw, sh):
             _write_surface = pygame.Surface((sw, sh), 0, 24)
-        
+
         _write_surface.blit(screen, (0, 0))
 
         with _raw_lock:
-            if _read_surface is None or _read_surface.get_size() != (sw, sh):
-                _read_surface = pygame.Surface((sw, sh), 0, 24)
-            _write_surface, _read_surface = _read_surface, _write_surface
+            _write_surface, _ready_surface = _ready_surface, _write_surface
+            _ready_fresh = True
 
         _raw_event.set()
     except Exception:
