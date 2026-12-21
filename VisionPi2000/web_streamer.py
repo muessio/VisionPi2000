@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.5
+# Version: 1.2.6
 # Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,11 +16,26 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 PORT = 8080
 
-FRAME_INTERVAL_NORMAL = 0.18   # ~5,5 FPS im Spiel & bei Animationen (Pi-3B- & WLAN-schonend)
-FRAME_INTERVAL_REMOTE = 0.22   # ~4,5 FPS für 5 Sekunden nach einem Remote-Tastendruck
+def _detect_pi_stream_profile(model_override=None):
+    """Erkennt das Raspberry-Pi-Modell einmalig (Read-Only) und wählt passende Stream-FPS."""
+    model = str(model_override or "").strip()
+    if not model:
+        try:
+            with open("/proc/device-tree/model", "r", encoding="utf-8", errors="ignore") as f:
+                model = f.read().replace("\x00", "").strip()
+        except Exception:
+            model = ""
+
+    low = model.lower()
+    if any(tag in low for tag in ("pi 3", "pi 2", "pi zero")):
+        return (model or "Raspberry Pi 3"), 0.18, 0.22, "~5,5 FPS (Pi-3-Profil)"
+    return (model or "Raspberry Pi 4+"), 0.09, 0.16, "~11 FPS (Standard-Profil)"
+
+
+PI_MODEL_NAME, FRAME_INTERVAL_NORMAL, FRAME_INTERVAL_REMOTE, PI_STREAM_PROFILE_TEXT = _detect_pi_stream_profile()
 REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
 
@@ -224,6 +239,8 @@ def collect_system_diagnostics():
         "piezo_max_peak": None,
         "piezo_max_peak_mv": None,
         "piezo_last_snapshot": "",
+        "pi_model": PI_MODEL_NAME,
+        "stream_profile": PI_STREAM_PROFILE_TEXT,
         "stream_clients": active_clients,
         "versions": {}
     }
@@ -853,6 +870,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             <div class="diag-card"><div class="diag-lbl">RAM-Auslastung</div><div id="d-ram" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">CPU-Last (1 / 5 / 15 Min.)</div><div id="d-load" class="diag-val">--</div></div>
             <div class="diag-card"><div class="diag-lbl">Laufzeit (Uptime)</div><div id="d-uptime" class="diag-val">--</div></div>
+            <div class="diag-card wide"><div class="diag-lbl">Hardware &amp; Stream-Profil</div><div id="d-pi" class="diag-val">--</div></div>
             <div class="diag-card wide"><div class="diag-lbl">Netzteil &amp; Takt-Status</div><div id="d-power" class="diag-val">--</div></div>
             <div class="diag-card wide">
                 <div class="diag-row-split">
@@ -938,6 +956,10 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     setDiagVal('d-ram', d.ram_text, d.ram_level);
                     setDiagVal('d-load', d.load_avg, '');
                     setDiagVal('d-uptime', d.uptime, '');
+                    const piParts = [];
+                    if (d.pi_model) piParts.push(d.pi_model);
+                    if (d.stream_profile) piParts.push('Stream: ' + d.stream_profile);
+                    setDiagVal('d-pi', piParts.join('  •  ') || '--', 'ok');
                     setDiagVal('d-power', d.power_text, d.power_level);
                     setDiagVal('d-vcc-cur', 'Aktuell: ' + (d.vcc_current_text || '--'), d.vcc_level);
                     const minEl = document.getElementById('d-vcc-min');
