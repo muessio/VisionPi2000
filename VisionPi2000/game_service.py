@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.5.9
+# Version: 1.6.0
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -22,7 +22,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.5.9"
+VERSION = "1.6.0"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -2698,8 +2698,11 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
         def _send_piezo_threshold(val):
             if ser:
                 try:
-                    ser.write(f"PIEZO:{val}\n".encode("utf-8"))
-                    ser.flush()
+                    if hasattr(ser, "set_piezo_threshold"):
+                        ser.set_piezo_threshold(val)
+                    else:
+                        ser.write(f"PIEZO:{val}\n".encode("utf-8"))
+                        ser.flush()
                 except Exception:
                     pass
 
@@ -2720,7 +2723,13 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                 return pygame.transform.smoothscale(surf, (int(max_w), new_h))
             return surf
 
+        has_proxy_piezo = bool(ser and hasattr(ser, "set_piezo_service_debug"))
+
         def _sync_piezo_diag(dbg_active=True):
+            if has_proxy_piezo:
+                if hasattr(ser, "set_piezo_snapshot_notice"):
+                    ser.set_piezo_snapshot_notice(snapshot_notice)
+                return
             pygame._vp2000_piezo_info = {
                 "dbg_active": dbg_active,
                 "fw_ok": piezo_fw_ok or (piezo_baseline is not None),
@@ -2734,19 +2743,26 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
         def _reset_piezo_max():
             nonlocal piezo_max_peak
             piezo_max_peak = 0
-            _sync_piezo_diag(True)
+            if has_proxy_piezo and hasattr(ser, "reset_piezo_max"):
+                ser.reset_piezo_max()
+            else:
+                _sync_piezo_diag(True)
 
-        pygame._vp2000_piezo_reset = _reset_piezo_max
+        if not has_proxy_piezo:
+            pygame._vp2000_piezo_reset = _reset_piezo_max
 
         if option_name == "Sensoren":
             _send_piezo_threshold(piezo_threshold)
-            _sync_piezo_diag(True)
-            if ser and (piezo_fw_ok or not ard_ver_init):
-                try:
-                    ser.write(b"PDBG:ON\n")
-                    ser.flush()
-                except Exception:
-                    pass
+            if has_proxy_piezo:
+                ser.set_piezo_service_debug(True)
+            else:
+                _sync_piezo_diag(True)
+                if ser and (piezo_fw_ok or not ard_ver_init):
+                    try:
+                        ser.write(b"PDBG:ON\n")
+                        ser.flush()
+                    except Exception:
+                        pass
 
         if option_name == "Display & Lampen":
             if display:
@@ -2824,11 +2840,14 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                         if piezo_threshold != PIEZO_DEFAULT:
                             piezo_threshold = PIEZO_DEFAULT
                             _send_piezo_threshold(piezo_threshold)
-                        piezo_max_peak = 0
-                        _sync_piezo_diag(True)
+                        _reset_piezo_max()
                     elif raw_data == "BTN:START":
+                        pz_live = getattr(pygame, "_vp2000_piezo_info", None) or {}
+                        cur_b = pz_live.get("baseline") if has_proxy_piezo else piezo_baseline
+                        cur_p = pz_live.get("last_peak") if has_proxy_piezo else piezo_last_peak
+                        cur_m = pz_live.get("max_peak", 0) if has_proxy_piezo else piezo_max_peak
                         ok_snap = _append_piezo_ref_log(
-                            piezo_threshold, piezo_baseline, piezo_last_peak, piezo_max_peak
+                            piezo_threshold, cur_b, cur_p, cur_m
                         )
                         snapshot_notice = (
                             f"CSV-Snapshot gespeichert ({time.strftime('%H:%M:%S')})"
@@ -2916,11 +2935,18 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                         True, NEON_RED
                     ), card_w - 24)
 
+                pz_live_render = getattr(pygame, "_vp2000_piezo_info", None) or {}
+                disp_base = pz_live_render.get("baseline") if has_proxy_piezo else piezo_baseline
+                disp_peak = pz_live_render.get("last_peak") if has_proxy_piezo else piezo_last_peak
+                disp_max = pz_live_render.get("max_peak", 0) if has_proxy_piezo else piezo_max_peak
+                if disp_base is not None:
+                    fw_supported = True
+
                 if fw_supported:
-                    base_txt = str(piezo_baseline) if piezo_baseline is not None else "--"
-                    peak_txt = str(piezo_last_peak) if piezo_last_peak is not None else "--"
-                    ref_txt = f"Baseline: {base_txt}   |   Peak: {peak_txt}   |   Max-Peak: {piezo_max_peak}   |   Arduino-VCC: {vcc_txt}"
-                    ref_col = NEON_GREEN if piezo_baseline is not None else WHITE
+                    base_txt = str(disp_base) if disp_base is not None else "--"
+                    peak_txt = str(disp_peak) if disp_peak is not None else "--"
+                    ref_txt = f"Baseline: {base_txt}   |   Peak: {peak_txt}   |   Max-Peak: {disp_max}   |   Arduino-VCC: {vcc_txt}"
+                    ref_col = NEON_GREEN if disp_base is not None else WHITE
                 elif not ard_conn_now:
                     ref_txt = "Piezo-Live-Referenz: Arduino nicht verbunden"
                     ref_col = NEON_RED
@@ -2954,13 +2980,16 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             clock.tick(30)
 
         if option_name == "Sensoren":
-            _sync_piezo_diag(False)
-            if ser and (piezo_fw_ok or not ard_ver_init):
-                try:
-                    ser.write(b"PDBG:OFF\n")
-                    ser.flush()
-                except Exception:
-                    pass
+            if has_proxy_piezo:
+                ser.set_piezo_service_debug(False)
+            else:
+                _sync_piezo_diag(False)
+                if ser and (piezo_fw_ok or not ard_ver_init):
+                    try:
+                        ser.write(b"PDBG:OFF\n")
+                        ser.flush()
+                    except Exception:
+                        pass
 
         if option_name == "Sensoren" and piezo_threshold != old_piezo_threshold:
             updated_settings = load_settings()

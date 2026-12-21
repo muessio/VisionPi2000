@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.2
+# Version: 1.2.3
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -377,7 +377,14 @@ def collect_system_diagnostics():
             diag["vcc_current_text"] = "Arduino nicht verbunden"
             diag["vcc_level"] = "err"
 
-    # 8c. Piezo-Referenzwerte (aktiv im Service-Menü "Sensoren", ab Arduino >= v1.9.0)
+    # 8c. Piezo-Referenzwerte (automatisch aktiv im Menü, Spiel & Service-Menü ab Arduino >= v1.9.0)
+    touch_fn = getattr(pygame, "_vp2000_piezo_touch", None)
+    if callable(touch_fn):
+        try:
+            touch_fn(12.0)
+        except Exception:
+            pass
+
     pz_info = getattr(pygame, "_vp2000_piezo_info", None)
     ard_ver_raw = str((ard_info or {}).get("version") or "") if isinstance(ard_info, dict) else ""
     has_live_pz = isinstance(pz_info, dict) and (pz_info.get("baseline") is not None)
@@ -404,10 +411,7 @@ def collect_system_diagnostics():
         diag["piezo_level"] = "ok"
     else:
         thr_val = diag["piezo_threshold"]
-        if thr_val is not None:
-            diag["piezo_status_text"] = f"Schwelle: {thr_val} (Sensoren-Menü öffnen für Live-Werte)"
-        else:
-            diag["piezo_status_text"] = "Bereit (Service-Menü → Sensoren öffnen)"
+        diag["piezo_status_text"] = f"Starte Live-Messung... (Schwelle: {thr_val if thr_val is not None else '--'})"
         diag["piezo_level"] = ""
 
     # 9. Geladene Modul-Versionen
@@ -835,7 +839,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             <div class="diag-card wide">
                 <div class="diag-row-split">
                     <div>
-                        <div class="diag-lbl">Piezo-Referenz (Service-Menü &rarr; Sensoren)</div>
+                        <div class="diag-lbl">Piezo-Live-Referenz (Menü, Spiel &amp; Service)</div>
                         <div class="vcc-metrics">
                             <span id="d-pz-status" class="diag-val">--</span>
                             <span id="d-pz-base" class="vcc-sub">Baseline: --</span>

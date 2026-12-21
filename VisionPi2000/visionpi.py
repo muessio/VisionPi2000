@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.6-main
+# Version: 1.3.7-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -11,6 +11,7 @@ import glob
 import random
 import time
 import json
+import re
 import importlib
 import subprocess
 import threading
@@ -46,7 +47,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.6-main"
+VERSION = "1.3.7-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -970,6 +971,17 @@ def _save_persisted_vcc(payload):
             pass
 
 
+def _is_version_at_least(ver_str, min_tuple=(1, 9, 0)):
+    """Prüft semantische Versionsstrings wie '1.9.0' gegen ein Mindest-Tupel."""
+    nums = re.findall(r'\d+', str(ver_str or ""))
+    if not nums:
+        return False
+    parsed = tuple(int(n) for n in nums[:3])
+    while len(parsed) < len(min_tuple):
+        parsed = parsed + (0,)
+    return parsed >= min_tuple
+
+
 class ArduinoSerialProxy:
     """Zentrale serielle Schnittstelle zwischen Arduino Mega und allen Spielmodulen.
     Übernimmt Stuck-Dart-Erkennung, IR-Sensor-Filterung, Piezo-Schwellwert-Synchronisation,
@@ -995,7 +1007,19 @@ class ArduinoSerialProxy:
         self.vcc_persisted_min_time = persisted.get("min_time", "")
         self.vcc_persisted_events = list(persisted.get("events") or [])[-20:]
         self._last_vcc_disk_save = 0.0
+
+        self.piezo_threshold = 60
+        self.piezo_baseline = None
+        self.piezo_last_peak = None
+        self.piezo_max_peak = 0
+        self.piezo_last_snapshot = ""
+        self.piezo_last_update = 0.0
+        self._piezo_dbg_active = False
+        self._piezo_dbg_service_lock = False
+        self._piezo_dbg_web_until = 0.0
+
         self._sync_vcc_info()
+        self._sync_piezo_info()
 
     def _sync_arduino_info(self):
         try:
@@ -1023,6 +1047,75 @@ class ArduinoSerialProxy:
             pygame._vp2000_vcc_query = self.query_vcc
         except Exception:
             pass
+
+    def _is_piezo_dbg_supported(self):
+        return _is_version_at_least(self.firmware_version, (1, 9, 0)) or (self.piezo_baseline is not None)
+
+    def _sync_piezo_info(self):
+        try:
+            pygame._vp2000_piezo_info = {
+                "dbg_active": self._piezo_dbg_active,
+                "fw_ok": self._is_piezo_dbg_supported(),
+                "threshold": self.piezo_threshold,
+                "baseline": self.piezo_baseline,
+                "last_peak": self.piezo_last_peak,
+                "max_peak": self.piezo_max_peak,
+                "last_snapshot": self.piezo_last_snapshot,
+                "last_update": self.piezo_last_update
+            }
+            pygame._vp2000_piezo_reset = self.reset_piezo_max
+            pygame._vp2000_piezo_touch = self.touch_piezo_web_debug
+            pygame._vp2000_piezo_set_service = self.set_piezo_service_debug
+            pygame._vp2000_piezo_set_snapshot = self.set_piezo_snapshot_notice
+        except Exception:
+            pass
+
+    def _update_piezo_dbg_state(self):
+        if self._ser is None:
+            if self._piezo_dbg_active:
+                self._piezo_dbg_active = False
+                self._sync_piezo_info()
+            return
+        want_on = self._piezo_dbg_service_lock or (time.time() < self._piezo_dbg_web_until)
+        can_send_on = self._is_piezo_dbg_supported() or (self._piezo_dbg_service_lock and not self.firmware_version)
+        if want_on and can_send_on and not self._piezo_dbg_active:
+            with self._io_lock:
+                if self._ser is not None:
+                    try:
+                        self._ser.write(b"PDBG:ON\n")
+                        self._ser.flush()
+                        self._piezo_dbg_active = True
+                    except Exception:
+                        pass
+            self._sync_piezo_info()
+        elif (not want_on) and self._piezo_dbg_active:
+            with self._io_lock:
+                if self._ser is not None:
+                    try:
+                        self._ser.write(b"PDBG:OFF\n")
+                        self._ser.flush()
+                    except Exception:
+                        pass
+            self._piezo_dbg_active = False
+            self._sync_piezo_info()
+
+    def touch_piezo_web_debug(self, ttl=12.0):
+        """Aktiviert PDBG:ON automatisch solange das Web-Diagnose-Panel offen ist."""
+        self._piezo_dbg_web_until = time.time() + float(ttl)
+        self._update_piezo_dbg_state()
+
+    def set_piezo_service_debug(self, enabled):
+        """Hält PDBG:ON während des Service-Menüs 'Sensoren' aktiv."""
+        self._piezo_dbg_service_lock = bool(enabled)
+        self._update_piezo_dbg_state()
+
+    def reset_piezo_max(self):
+        self.piezo_max_peak = 0
+        self._sync_piezo_info()
+
+    def set_piezo_snapshot_notice(self, msg):
+        self.piezo_last_snapshot = str(msg or "")
+        self._sync_piezo_info()
 
     def _record_vcc_reading(self, cur_mv, ard_min_mv=0):
         try:
@@ -1081,6 +1174,7 @@ class ArduinoSerialProxy:
         if line.startswith("VER:"):
             self.firmware_version = line.split(":", 1)[1].strip()
             self._sync_arduino_info()
+            self._sync_piezo_info()
             return True
         if line.startswith("VCC:"):
             parts = line.split(":")
@@ -1089,12 +1183,31 @@ class ArduinoSerialProxy:
             elif len(parts) == 2 and parts[1].isdigit():
                 self._record_vcc_reading(int(parts[1]), int(parts[1]))
             return True
+        if line.startswith("PDBG:"):
+            parts = line.split(":")
+            if len(parts) >= 3:
+                try:
+                    base_val = int(parts[1])
+                    peak_val = int(parts[2])
+                    self.piezo_baseline = base_val
+                    self.piezo_last_peak = peak_val
+                    if peak_val > self.piezo_max_peak:
+                        self.piezo_max_peak = peak_val
+                    self.piezo_last_update = time.time()
+                    self._sync_piezo_info()
+                except ValueError:
+                    pass
+            return True
         if line.startswith("PIEZO:"):
             return True
         if line == "SYSTEM:READY":
+            self._piezo_dbg_active = False
             if not hasattr(self, "_last_ready_sync_t") or (time.time() - self._last_ready_sync_t) > 5.0:
                 self._last_ready_sync_t = time.time()
-                threading.Thread(target=self.apply_piezo_threshold_from_settings, daemon=True).start()
+                def _reapply_after_ready():
+                    self.apply_piezo_threshold_from_settings()
+                    self._update_piezo_dbg_state()
+                threading.Thread(target=_reapply_after_ready, daemon=True).start()
             return True
         if line == "STUCK:CLEAR":
             if hasattr(self._display, "clear_stuck"):
@@ -1205,6 +1318,8 @@ class ArduinoSerialProxy:
             val = max(10, min(200, int(threshold)))
         except Exception:
             val = 60
+        self.piezo_threshold = val
+        self._sync_piezo_info()
         if self._ser is not None:
             acquired = self._io_lock.acquire(timeout=0.5)
             try:
@@ -1252,9 +1367,13 @@ class ArduinoSerialProxy:
                 if line == "MISS:1" and not self.piezo_enabled:
                     return b""
                 if self._consume_telemetry_line(line):
+                    if self._piezo_dbg_active and (not self._piezo_dbg_service_lock) and (time.time() >= self._piezo_dbg_web_until):
+                        self._update_piezo_dbg_state()
                     return b""
             except Exception:
                 pass
+        if self._piezo_dbg_active and (not self._piezo_dbg_service_lock) and (time.time() >= self._piezo_dbg_web_until):
+            self._update_piezo_dbg_state()
         return raw
 
     def write(self, data):
@@ -1289,7 +1408,11 @@ class ArduinoSerialProxy:
                 self._display.ser = None
             except Exception:
                 pass
+        self._piezo_dbg_active = False
+        self._piezo_dbg_service_lock = False
+        self._piezo_dbg_web_until = 0.0
         self._sync_arduino_info()
+        self._sync_piezo_info()
 
     def __getattr__(self, name):
         if self._ser is not None:
