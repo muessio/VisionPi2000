@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.6
+# Version: 1.2.7
 # Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.6"
+VERSION = "1.2.7"
 PORT = 8080
 
 def _detect_pi_stream_profile(model_override=None):
@@ -52,6 +52,7 @@ clients_lock = threading.Lock()
 _write_surface = None
 _ready_surface = None
 _encode_surface = None
+_ready_fresh = False
 _raw_event = threading.Event()
 _raw_lock = threading.Lock()
 _last_capture_time = 0.0
@@ -470,13 +471,12 @@ def collect_system_diagnostics():
 
 
 def _encoder_worker():
-    """Hintergrund-Thread mit Triple-Buffering und Keep-Alive (1:1-Auflösung für 720p & 4:3)."""
-    global latest_jpeg, frame_id, _ready_surface, _encode_surface
+    """Hintergrund-Thread mit sauberem Triple-Buffering (encodiert nur echte neue Frames, kein Ping-Pong)."""
+    global latest_jpeg, frame_id, _ready_surface, _encode_surface, _ready_fresh
     scaled_surface = None
     jpeg_buffer = io.BytesIO()
 
     while True:
-        # Timeout von 1 Sekunde: Falls die Lobby blockiert, schickt er das letzte Bild als Keep-Alive
         _raw_event.wait(timeout=1.0)
         _raw_event.clear()
 
@@ -484,9 +484,12 @@ def _encoder_worker():
             continue
 
         with _raw_lock:
-            if _ready_surface is not None:
+            if _ready_fresh and _ready_surface is not None:
                 _encode_surface, _ready_surface = _ready_surface, _encode_surface
-            src = _encode_surface
+                _ready_fresh = False
+                src = _encode_surface
+            else:
+                src = None
 
         if src is None:
             continue
@@ -1241,7 +1244,7 @@ def start_streaming_thread():
 
 
 def update_stream_frame(screen):
-    global _write_surface, _ready_surface, _last_capture_time, _force_next_frame
+    global _write_surface, _ready_surface, _ready_fresh, _last_capture_time, _force_next_frame
     if active_clients <= 0 or screen is None:
         return
 
@@ -1263,6 +1266,7 @@ def update_stream_frame(screen):
 
         with _raw_lock:
             _write_surface, _ready_surface = _ready_surface, _write_surface
+            _ready_fresh = True
 
         _raw_event.set()
     except Exception:
