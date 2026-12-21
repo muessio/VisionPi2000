@@ -328,6 +328,32 @@ cat << 'EOF' | sudo tee "${SYS_ROOT}/etc/NetworkManager/conf.d/default-wifi-powe
 wifi.powersave = 2
 EOF
 
+# 11.7b avrdude für Arduino-Firmware-Updates im Service-Menü dauerhaft nachrüsten
+if [ ! -x "${SYS_ROOT}/usr/bin/avrdude" ]; then
+    echo "Installiere avrdude dauerhaft (für Arduino-Updates im Service-Menü)..."
+    if [ "$OVERLAY_ACTIVE" -eq 1 ]; then
+        sudo mount --bind /dev /media/root-ro/dev
+        sudo mount --bind /dev/pts /media/root-ro/dev/pts
+        sudo mount --bind /proc /media/root-ro/proc
+        sudo mount --bind /sys /media/root-ro/sys
+        sudo cp -f /etc/resolv.conf /media/root-ro/etc/resolv.conf 2>/dev/null || true
+        sudo chroot /media/root-ro /bin/bash -c "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends avrdude && apt-get clean" || echo "WARNUNG: avrdude-Installation im chroot fehlgeschlagen."
+        sudo umount /media/root-ro/dev/pts 2>/dev/null || true
+        sudo umount /media/root-ro/dev 2>/dev/null || true
+        sudo umount /media/root-ro/proc 2>/dev/null || true
+        sudo umount /media/root-ro/sys 2>/dev/null || true
+    else
+        sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends avrdude && sudo apt-get clean || echo "WARNUNG: avrdude-Installation fehlgeschlagen."
+    fi
+fi
+
+# 11.7c Zeitzone dauerhaft auf Europe/Berlin setzen (OverlayFS- & chroot-sicher)
+if [ -f "${SYS_ROOT}/usr/share/zoneinfo/Europe/Berlin" ]; then
+    echo "Setze Zeitzone dauerhaft auf Europe/Berlin..."
+    sudo ln -snf /usr/share/zoneinfo/Europe/Berlin "${SYS_ROOT}/etc/localtime"
+    echo "Europe/Berlin" | sudo tee "${SYS_ROOT}/etc/timezone" > /dev/null
+fi
+
 # 11.8 Unnötige Hintergrunddienste permanent auf der SD-Karte deaktivieren
 UNUSED_SERVICES=(
     "bluetooth.service"

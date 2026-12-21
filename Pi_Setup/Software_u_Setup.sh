@@ -127,7 +127,7 @@ sudo nmcli radio wifi on 2>/dev/null
 
 # 6. Grafische Minimal-Oberfläche, MQTT und Abhängigkeiten installieren
 sudo apt install --no-install-recommends xserver-xorg x11-xserver-utils xinit openbox lightdm -y
-sudo apt install git python3 python3-pygame python3-serial python3-paho-mqtt python3-qrcode pulseaudio alsa-utils unclutter curl -y
+sudo apt install git python3 python3-pygame python3-serial python3-paho-mqtt python3-qrcode pulseaudio alsa-utils unclutter curl avrdude -y
 
 # 7. Unnötige Systemdienste für 1GB RAM Stabilität deaktivieren
 echo "Deaktiviere nicht benötigte Hintergrunddienste (RAM-Optimierung)..."
@@ -272,7 +272,7 @@ for p in ["/boot/firmware/settings.json", "/boot/settings.json"]:
             ssid = d.get("wifi_ssid") or d.get("ssid") or d.get("wlan_ssid")
             psk = d.get("wifi_psk") or d.get("psk") or d.get("wifi_password") or d.get("password") or d.get("wlan_psk")
             if ssid and psk:
-                subprocess.run(["sudo", "nmcli", " radio", "wifi", "on"], stderr=subprocess.DEVNULL)
+                subprocess.run(["sudo", "nmcli", "radio", "wifi", "on"], stderr=subprocess.DEVNULL)
                 r = subprocess.run(["sudo", "nmcli", "connection", "modify", "VisionPi-Setup", "802-11-wireless.ssid", str(ssid), "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk", str(psk), "connection.autoconnect", "yes"], stderr=subprocess.DEVNULL)
                 if r.returncode != 0:
                     subprocess.run(["sudo", "nmcli", "connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", "VisionPi-Setup", "ssid", str(ssid), "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", str(psk), "autoconnect", "yes"], stderr=subprocess.DEVNULL)
@@ -301,6 +301,13 @@ sudo chown -R visionpi2000:visionpi2000 /home/visionpi2000/.config
 
 # 20. Sound einmalig auf 100% einstellen
 amixer sset Master 100% 2>/dev/null
+
+# 20b. Zeitzone dauerhaft auf Europe/Berlin setzen (CET/CEST)
+if [ -f "/usr/share/zoneinfo/Europe/Berlin" ]; then
+    echo "Setze Zeitzone dauerhaft auf Europe/Berlin..."
+    sudo ln -snf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
+    echo "Europe/Berlin" | sudo tee /etc/timezone > /dev/null
+fi
 
 # 21. OverlayFS (Schreibschutz für Systempartition) aktivieren, Boot-Partition offen lassen
 echo "Aktiviere System-Schreibschutz (OverlayFS)..."
