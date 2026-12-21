@@ -33,7 +33,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 - **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilenzuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
 - **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die Smartphone-Web-Fernbedienung) ausgelegt. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
 - **Wurf-Undo:** Direkte Rücknahme von Fehlwürfen und Fehlauslösungen im Spielbetrieb (bis zu 3 Würfe je Runde, inklusive vollständiger Wiederherstellung von Punktestand und Hardware-Anzeigen).
-- **Piezo-Steuerung (`1,1-V`-Referenz):** Fein auflösende Fehlwurferkennung mit Baseline-Abgleich, Burst-Filter, Live-Schwellwert (`10–200`, Standard `60`) und Ein-/Aus-Schalter direkt im Service-Menü.
+- **Piezo-Steuerung (`1,1-V`-Referenz):** Fein auflösende Fehlwurferkennung mit Baseline-Abgleich, Burst-Filter, Live-Schwellwert (`10–200`, Standard `60`), Live-Referenzwerten (Baseline, Peak, Max-Peak), CSV-Snapshot-Export (`piezo_ref_log.csv`) und Ein-/Aus-Schalter direkt im Service-Menü.
 - **Einheitliche Spieler-Farbpalette:** Alle 9 Spielmodule verwenden eine durchgängig aufeinander abgestimmte 8-Farben-Berry-Palette (inklusive Gold für *Bullseye-Berry*), sodass Spieler 1 bis 8 über alle Disziplinen hinweg sofort an ihrer Farbe erkennbar sind.
 - **IR-Sensor-Steuerung:** Automatische Spielerwechsel-Erkennung per IR-Sensor – bei Bedarf direkt im Service-Menü abschaltbar.
 - **5-V-VCC-Monitor:** Live-Überwachung der 5-V-Versorgungsspannung (inklusive Tiefstwert-Speicherung) im System-Overlay und im Webstream.
@@ -46,7 +46,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
   - **Klassiker & Training:** *Shanghai* (inkl. Sofortsieg), *Split Score* (9-Runden-Disziplin-Test), *Around the Clock* (Standard & Double Only) und *Elimination*.
   - **Solo- / Bot-Modus (*Bullseye-Berry*):** Animierter Computergegner in 3 Schwierigkeitsstufen (Stufe 1: Original, Stufe 2: Cyber, Stufe 3: Ninja) für bis zu 7 menschliche Mitspieler (bei 8 menschlichen Spielern wird der Bot automatisch ausgeblendet).
 - **Native 4:3- & 16:9-Unterstützung (3 Auflösungen):** Volle Unterstützung für klassische 4:3-Monitore (`1024×768 Klassik`) sowie moderne 16:9-Widescreen-Displays – wahlweise in **HD (`1280×720`, empfohlen für Pi 3B / 3B+ und Pi 4B mit 1 GB RAM)** oder **Full-HD (`1920×1080`, ab Raspberry Pi 4B)**. Die Auswahl erfolgt direkt über das Service-Menü oder die `settings.json` (`"4:3"`, `"16:9_720"`, `"16:9"`). In `1280×720` laufen Animationen besonders flüssig bei spürbar geringerem RAM- und CPU-Verbrauch.
-- **Integrierter Web-Streamer, Smartphone-Web-Fernsteuerung & Live-Diagnose:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (**1:1 ohne Downscaling** bei `1280×720` HD und `1024×768` 4:3; Full-HD `1920×1080` wird auf `1280×720` skaliert) eine **reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets sowie eine **Live-Systemdiagnose** (CPU-Temperatur, RAM, Last, Uptime, 5-V-Spannung inkl. Tiefstwert-Log, Arduino-Firmware & WLAN-Status) bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) sowie die 3er-Kombi lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung) steuern – inklusive ein- und ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
+- **Integrierter Web-Streamer, Smartphone-Web-Fernsteuerung & Live-Diagnose:** Über Port `8080` (`http://<IP-des-Pi>:8080`) stellt der Automat neben dem ressourcenschonenden MJPEG-Livestream (**1:1 ohne Downscaling** bei `1280×720` HD und `1024×768` 4:3; Full-HD `1920×1080` wird auf `1280×720` skaliert) eine **reaktionsschnelle Browser-Fernbedienung** für Smartphones und Tablets sowie eine **Live-Systemdiagnose** (CPU-Temperatur, RAM, Last, Uptime, Takt-/Netzteilstatus, 5-V-Spannung inkl. Tiefstwert-Log, Live-Piezo-Referenz, Arduino-Firmware & WLAN-Status) bereit. Alle 5 Automaten-Tasten (Rot, Blau, Grau, Start, Spielerwechsel) sowie die 3er-Kombi lassen sich direkt per Touch (`onpointerdown`, `TCP_NODELAY` und dynamische 5-Sekunden-Framerate-Priorisierung) steuern – inklusive ein- und ausblendbarem TV-Modus. Ohne verbundene Zuschauer verbraucht der Streamer **0 % CPU und 0 MB RAM**.
 - **MQTT Online-Multiplayer:** Vernetze zwei oder mehr VisionPi2000-Automaten über das Internet oder das lokale Netzwerk. Ein Automat fungiert als *Host (Lobby)*, weitere treten als *Gast* bei – inklusive Disziplin-Filter, automatischer Raumauswahl-Liste bei mehreren offenen Lobbys, Spielerlimit-Rückmeldung, deterministischer Zufallssynchronisation, QR-Code-Raumanzeige für einen parallelen Videostream und schlanken senkrechten Status-Randleisten links und rechts.
 - **Zero-Lag Asset-Preloading:** Während des Boot-Splashscreens werden sämtliche Schriften, Soundeffekte, Hintergründe und Bot-Animationen einmalig in einen globalen RAM-Cache geladen. Dadurch starten alle Spiele ohne Nachladezeiten (0 ms) und schonen gleichzeitig die SD-Karte.
 
@@ -66,6 +66,7 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 - **Integriertes Service-Menü, Spieleanleitung & Projekt-Info:** Direkt über das Hauptmenü aufrufbare Module im Cyber-Circuit-Design für Hardware-Diagnose (Matrix-, Sensor-, Lampen- und MAX7219-Tests), WLAN-Setup (WPS & Hotspot), ein detailliertes Regelwerk aller Spiele (mit Blätterfunktion) sowie System-Informationen.
 - **Online-Update (OTA) über `stable` oder `main`:** Über das Service-Menü entsperrt das System kurzzeitig die Partition (`/media/root-ro`), lädt den aktuellen Stand aus dem gewählten Branch (`stable` oder `main`) von GitHub in den RAM, bettet benötigte Python-Module (`paho-mqtt`, `qrcode`) direkt Trixie-sicher ein, rüstet RAM- und System-Optimierungen nach und verriegelt die SD-Karte anschließend sofort wieder.
+- **Arduino-Firmware-Update (OTA) im Service-Menü:** Vorkompilierte ATmega2560-Firmware (`.hex` + SHA256-Prüfsumme aus GitHub Actions) lässt sich direkt im Service-Menü unter *Einstellungen & Update* per `avrdude` auf den Arduino Mega 2560 flashen – ohne Ausbau und ohne PC.
 
 ---
 
@@ -176,7 +177,7 @@ curl -sSL https://raw.githubusercontent.com/muessio/VisionPi2000/stable/Pi_Setup
 
 ### 3. System-Aktualisierung (Update)
 
-Um einen Automaten auf den neuesten Stand des `stable`-Zweigs zu bringen, öffne direkt am Gerät das **Service-Menü** und starte dort die **Online-Update-Funktion**. Der Automat entsperrt den Schreibschutz für den Update-Vorgang selbstständig, installiert die aktuelle Version und verriegelt das System danach sofort wieder.
+Um einen Automaten auf den neuesten Stand des `stable`-Zweigs zu bringen, öffne direkt am Gerät das **Service-Menü** und starte dort die **Online-Update-Funktion**. Der Automat entsperrt den Schreibschutz für den Update-Vorgang selbstständig, installiert die aktuelle Version und verriegelt das System danach sofort wieder. Über den direkt darunter liegenden Punkt **Arduino-Firmware (Online via GitHub)** lässt sich anschließend bei Bedarf auch die Firmware des Arduino Mega 2560 direkt am Automaten per `avrdude` aktualisieren (inkl. SHA256-Prüfung und Protokoll unter `/boot/firmware/arduino_update_log.txt`).
 
 *(Nur für manuell installierte Systeme mit aktiviertem SSH-Zugang alternativ per Terminal:)*
 
@@ -201,6 +202,25 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 ---
 
 ## 📝 Changelog
+
+### 21.12.2026 – Arduino-Firmware-Updates (OTA), Piezo-Live-Referenz, Diagnose- & Zeitzonen-Fix
+
+- **Arduino-Firmware (`v1.9.0`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
+  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
+  - **Automatisierte `.hex`-Builds:** Bei jedem Push auf `Arduino_Mega/Arduino-MEGA-2560_Schnittstellen_VisionPi2000.ino` (in `main` oder `stable`) kompiliert GitHub Actions den Sketch per `arduino-cli` für den ATmega2560 und legt `Arduino_Mega/build/VisionPi2000.hex` sowie `arduino_version.json` (inkl. Version und SHA256-Hash) direkt im Branch ab (inkl. `concurrency`-Schutz und `git pull --rebase`).
+- **Hauptmenü (`visionpi.py` v1.3.7):**
+  - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Service-Menü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnose-Panel und schaltet nach 12 Sekunden Inaktivität selbstständig wieder auf `PDBG:OFF`.
+  - **Saubere Port-Freigabe (`close()`):** Neue `ArduinoSerialProxy.close()`-Methode schließt die serielle Verbindung thread-sicher vor einem `avrdude`-Flashvorgang.
+- **Service-Menü (`game_service.py` v1.6.0):**
+  - **Arduino-Firmware-Update (OTA):** Neuer Menüpunkt *„Arduino-Firmware (Online via GitHub)“* unter *Einstellungen & Update*. Lädt `arduino_version.json` und `VisionPi2000.hex` in den RAM, prüft SHA256-Hash sowie Intel-HEX-Integrität (inkl. EOF-Record), flasht den Mega 2560 per `avrdude`, schreibt ein Protokoll nach `/boot/firmware/arduino_update_log.txt` und startet VisionPi2000 anschließend sauber neu.
+  - **Piezo-Live-Referenz & CSV-Snapshots:** Die Sensoren-Diagnose zeigt Baseline, Peak, Max-Peak und Arduino-VCC live an (ab Firmware `v1.9.0`; bei älterer Firmware erscheint ein klarer Versionshinweis). Mit `START` werden Referenz-Snapshots nach `/boot/firmware/piezo_ref_log.csv` gespeichert; `BLAU` setzt Schwellwert und Max-Peak zurück.
+- **Web-Streamer (`web_streamer.py` v1.2.4):**
+  - **Live-Piezo-Karte im Browser:** Neue Diagnose-Karte *Piezo-Live-Referenz (Menü, Spiel & Service)* inklusive `Max zurücksetzen` (`/api/piezo_reset`) und automatischer `PDBG:ON`-Aktivierung bei geöffnetem Diagnose-Panel.
+  - **Vollständiger Takt-/Throttling-Klartext:** Ergänzt die Decodierung der `vcgencmd get_throttled`-Bits `1` (`0x2` → *ARM-Takt begrenzt AKTIV*) und `17` (`0x20000` → *ARM-Takt zeitweise begrenzt*), sodass im Diagnose-Panel keine rohen Hex-Flags mehr angezeigt werden.
+- **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):**
+  - **`avrdude`-Unterstützung:** Installiert `avrdude` bei der Ersteinrichtung direkt mit und rüstet es auf Bestandsautomaten in `Update.sh` dauerhaft (inkl. Bind-Mounts & `chroot /media/root-ro` im OverlayFS-Modus) nach.
+  - **Zeitzonen-Fix (`Europe/Berlin`):** Verankert die deutsche Zeitzone (CET/CEST) dauerhaft über `/etc/localtime` und `/etc/timezone` (OverlayFS-sicher), sodass Zeitstempel in `voltage_log.json`, `piezo_ref_log.csv` und Diagnose-Logs ohne UTC-Versatz stimmen.
+  - Kleiner Tippfehler im Openbox-Autostart von `Software_u_Setup.sh` (`nmcli radio wifi on`) behoben.
 
 ### 20.12.2026 – Raspberry Pi 3B / 3B+ Support, Stromlaufplan REV. 2 (Piezo-Schutzbeschaltung) & HDMI-Hotplug-Fix
 
