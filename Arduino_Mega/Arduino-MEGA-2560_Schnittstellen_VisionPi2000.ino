@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.9.0 (Flankenerkennung + Stuck-Dart + Flackerfreier Boot + IR:ON/OFF + PIEZO:ON/OFF 1.1V-Ref & Baseline + strenger Burst-Filter + VERSION + 5V VCC-Monitor + Piezo-Live-Referenz PDBG:ON/OFF)
+// Version 1.9.1 (High-Speed-Matrix-Scan im Piezo-Fenster + direkte Port-Register + 75us Einschwingzeit + Flankenerkennung + Stuck-Dart + IR/PIEZO:ON/OFF + 5V VCC-Monitor + PDBG:ON/OFF)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.9.0";
+const char* FIRMWARE_VERSION = "1.9.1";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -51,7 +51,13 @@ unsigned long segReleaseStart[4][16] = {0};
 const unsigned long stuckThresholdMs    = 1000; // Ab 1000 ms Dauer-Kontakt = STUCK
 const unsigned long normalReleaseDelay  = 80;   // Entprellung beim Öffnen nach normalem Treffer (ms)
 const unsigned long stuckClearDelay     = 300;  // Stabil offen für Entwarnung STUCK:CLEAR (ms)
+const unsigned int  matrixSettleUs      = 75;   // Einschwingzeit für hochohmige Folienkontakte (µs)
 bool anyStuckActive = false;
+
+// Direkte Port-Register & Validitäts-Cache für maximal schnellen Matrix-Scan
+volatile uint8_t* colPortIn[16];
+uint8_t colBitMask[16];
+bool segValid[4][16] = {false};
 // ---------------------------------------------------
 
 unsigned long lastHitTime = 0;          // Zeitstempel des letzten gültigen Matrix-Treffers
@@ -229,9 +235,9 @@ void scanInitialMatrixState() {
   unsigned long now = millis();
   for (int r = 0; r < 4; r++) {
     digitalWrite(rowPins[r], LOW);
-    delayMicroseconds(100);
+    delayMicroseconds(matrixSettleUs);
     for (int c = 0; c < 16; c++) {
-      if (digitalRead(colPins[c]) == LOW && dartBoard[r][c] != "-") {
+      if (segValid[r][c] && ((*colPortIn[c] & colBitMask[c]) == 0)) {
         segPressed[r][c] = true;
         segPressStart[r][c] = now;
       }
@@ -467,8 +473,18 @@ void setup() {
   sendCommandToAll(0x0F, 0x00); // Display-Test AUS
 
   Serial.begin(115200); 
-  for (int r = 0; r < 4; r++) { pinMode(rowPins[r], OUTPUT); digitalWrite(rowPins[r], HIGH); }
-  for (int c = 0; c < 16; c++) { pinMode(colPins[c], INPUT_PULLUP); }
+  for (int r = 0; r < 4; r++) {
+    pinMode(rowPins[r], OUTPUT);
+    digitalWrite(rowPins[r], HIGH);
+    for (int c = 0; c < 16; c++) {
+      segValid[r][c] = (dartBoard[r][c] != "-");
+    }
+  }
+  for (int c = 0; c < 16; c++) {
+    pinMode(colPins[c], INPUT_PULLUP);
+    colPortIn[c]  = portInputRegister(digitalPinToPort(colPins[c]));
+    colBitMask[c] = digitalPinToBitMask(colPins[c]);
+  }
   
   pinMode(btnRed, INPUT_PULLUP); pinMode(btnBlue, INPUT_PULLUP);
   pinMode(btnGrey, INPUT_PULLUP); pinMode(btnStart, INPUT_PULLUP);
@@ -530,30 +546,32 @@ void loop() {
   else if (modeLampPlayer == 1) digitalWrite(lampPlayerPin, HIGH);
   else if (modeLampPlayer == 2) digitalWrite(lampPlayerPin, blinkState2Hz);
 
-  // Max. 1 seriellen Befehl pro loop() abarbeiten, damit der Matrix-Scan nicht blockiert wird
-  while (Serial.available() > 0) {
-    char c = Serial.read();
-    if (c == '\n' || c == '\r') {
-      if (cmdIndex > 0) {
-        cmdBuffer[cmdIndex] = '\0';
-        processSerialCommand(String(cmdBuffer));
-        cmdIndex = 0;
-        break;
+  // Max. 1 seriellen Befehl pro loop() abarbeiten (pausiert im 130-ms-Piezo-Fenster für High-Speed-Matrix-Scan)
+  if (!piezoTriggered) {
+    while (Serial.available() > 0) {
+      char c = Serial.read();
+      if (c == '\n' || c == '\r') {
+        if (cmdIndex > 0) {
+          cmdBuffer[cmdIndex] = '\0';
+          processSerialCommand(String(cmdBuffer));
+          cmdIndex = 0;
+          break;
+        }
+      } else if (cmdIndex < 62) {
+        cmdBuffer[cmdIndex++] = c;
       }
-    } else if (cmdIndex < 62) {
-      cmdBuffer[cmdIndex++] = c;
     }
   }
 
-  // 1. Matrix-Scan mit Flankenerkennung & 1000-ms-Stuck-Überwachung
+  // 1. Matrix-Scan mit Flankenerkennung & 1000-ms-Stuck-Überwachung (direkte Port-Register, 75 µs Einschwingzeit)
   bool stuckStateChanged = false;
   for (int r = 0; r < 4; r++) {
     digitalWrite(rowPins[r], LOW);
-    delayMicroseconds(100);        // Einschwingzeit für hochohmige Folienkontakte
+    delayMicroseconds(matrixSettleUs);
     for (int c = 0; c < 16; c++) {
-      if (dartBoard[r][c] == "-") continue;
+      if (!segValid[r][c]) continue;
 
-      bool isClosed = (digitalRead(colPins[c]) == LOW);
+      bool isClosed = ((*colPortIn[c] & colBitMask[c]) == 0);
 
       if (isClosed) {
         segReleaseStart[r][c] = 0;
@@ -609,6 +627,21 @@ void loop() {
 
   if (stuckStateChanged) {
     reportCurrentStuckState();
+  }
+
+  // Exklusiver High-Speed-Matrix-Scan während des 130-ms-Piezo-Vorrangfensters:
+  // Alle Nebenaufgaben (Piezo-ADC, PDBG, Taster, IR, VCC) pausieren, damit auch kürzeste Randkontakte erfasst werden.
+  if (piezoTriggered) {
+    if (!piezoSensorEnabled || anyStuckActive) {
+      piezoTriggered = false;
+      piezoHitTime = 0;
+    } else if (currentMillis - piezoHitTime >= piezoMatrixWaitTime) {
+      Serial.println("MISS:1");
+      piezoTriggered = false;
+      piezoHitTime = 0;
+      lastPiezoBlockTime = currentMillis;
+    }
+    return;
   }
 
   // 2. Piezo-Auswertung (1,1V-Referenz + automatischer Ruhepegel-Abzug + schneller Burst-Check)
