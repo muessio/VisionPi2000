@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.3
+# Version: 1.2.4
 # Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 PORT = 8080
 
 FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
@@ -146,6 +146,10 @@ def _decode_throttled(hex_val):
         issues.append("Unterspannung AKTIV")
     elif flags & (1 << 16):
         issues.append("Unterspannung aufgetreten")
+    if flags & (1 << 1):
+        issues.append("ARM-Takt begrenzt AKTIV")
+    elif flags & (1 << 17):
+        issues.append("ARM-Takt zeitweise begrenzt")
     if flags & (1 << 2):
         issues.append("CPU gedrosselt AKTIV")
     elif flags & (1 << 18):
