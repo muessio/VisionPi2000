@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.2.4
-# Ultra-leichter HTTP-Streamer (Hybrid, Double-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
+# Version: 1.2.5
+# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
 import socketserver
@@ -16,11 +16,11 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 PORT = 8080
 
-FRAME_INTERVAL_NORMAL = 0.09   # ~11 FPS im Spiel & bei Animationen
-FRAME_INTERVAL_REMOTE = 0.16   # ~6 FPS für 5 Sekunden nach einem Remote-Tastendruck
+FRAME_INTERVAL_NORMAL = 0.18   # ~5,5 FPS im Spiel & bei Animationen (Pi-3B- & WLAN-schonend)
+FRAME_INTERVAL_REMOTE = 0.22   # ~4,5 FPS für 5 Sekunden nach einem Remote-Tastendruck
 REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
 
@@ -35,7 +35,8 @@ active_clients = 0
 clients_lock = threading.Lock()
 
 _write_surface = None
-_read_surface = None
+_ready_surface = None
+_encode_surface = None
 _raw_event = threading.Event()
 _raw_lock = threading.Lock()
 _last_capture_time = 0.0
@@ -452,8 +453,8 @@ def collect_system_diagnostics():
 
 
 def _encoder_worker():
-    """Hintergrund-Thread mit Keep-Alive und optimierter Stream-Auflösung gegen WLAN-Bufferbloat."""
-    global latest_jpeg, frame_id, _read_surface
+    """Hintergrund-Thread mit Triple-Buffering und Keep-Alive (1:1-Auflösung für 720p & 4:3)."""
+    global latest_jpeg, frame_id, _ready_surface, _encode_surface
     scaled_surface = None
     jpeg_buffer = io.BytesIO()
 
@@ -466,7 +467,9 @@ def _encoder_worker():
             continue
 
         with _raw_lock:
-            src = _read_surface
+            if _ready_surface is not None:
+                _encode_surface, _ready_surface = _ready_surface, _encode_surface
+            src = _encode_surface
 
         if src is None:
             continue
@@ -1154,6 +1157,10 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 try:
                     self.connection.settimeout(5.0)
                     self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    try:
+                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+                    except Exception:
+                        pass
 
                     self.send_response(200)
                     self.send_header("Age", "0")
@@ -1212,7 +1219,7 @@ def start_streaming_thread():
 
 
 def update_stream_frame(screen):
-    global _write_surface, _read_surface, _last_capture_time, _force_next_frame
+    global _write_surface, _ready_surface, _last_capture_time, _force_next_frame
     if active_clients <= 0 or screen is None:
         return
 
@@ -1229,13 +1236,11 @@ def update_stream_frame(screen):
         sw, sh = screen.get_width(), screen.get_height()
         if _write_surface is None or _write_surface.get_size() != (sw, sh):
             _write_surface = pygame.Surface((sw, sh), 0, 24)
-        
+
         _write_surface.blit(screen, (0, 0))
 
         with _raw_lock:
-            if _read_surface is None or _read_surface.get_size() != (sw, sh):
-                _read_surface = pygame.Surface((sw, sh), 0, 24)
-            _write_surface, _read_surface = _read_surface, _write_surface
+            _write_surface, _ready_surface = _ready_surface, _write_surface
 
         _raw_event.set()
     except Exception:
