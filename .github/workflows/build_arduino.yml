@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: arduino-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-hex:
     runs-on: ubuntu-latest
@@ -90,5 +94,6 @@ jobs:
           else
             FW_VER=$(python3 -c 'import json; print(json.load(open("Arduino_Mega/build/arduino_version.json"))["version"])')
             git commit -m "chore(arduino): build VisionPi2000.hex v${FW_VER} [skip ci]"
-            git push
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
