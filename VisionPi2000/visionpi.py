@@ -1,5 +1,5 @@
 # Datei: visionpi.py
-# Version: 1.3.7-stable
+# Version: 1.3.8-main
 # VisionPi2000 - Hauptmenü im Cyber-Circuit-Design mit farbigen Spalten-Hintergründen, gebündeltem System-Menü & ArduinoSerialProxy
 
 import pygame
@@ -47,7 +47,7 @@ except ImportError: online_manager = None
 try: import web_streamer
 except ImportError: web_streamer = None
 
-VERSION = "1.3.7-stable"
+VERSION = "1.3.8-main"
 
 # Globaler RAM-schonender Asset-Cache für 0ms Spielstart auf dem Pi 4B (1GB RAM)
 GLOBAL_FONT_CACHE = {}
@@ -194,7 +194,7 @@ def load_settings():
         "branch": "stable",
         "ir_enabled": True,
         "piezo_enabled": True,
-        "piezo_threshold": 60,
+        "piezo_threshold": 80,
         "wifi_ssid": "", 
         "wifi_password": "",
         "mqtt_broker": "broker.emqx.io",
@@ -1008,7 +1008,7 @@ class ArduinoSerialProxy:
         self.vcc_persisted_events = list(persisted.get("events") or [])[-20:]
         self._last_vcc_disk_save = 0.0
 
-        self.piezo_threshold = 60
+        self.piezo_threshold = 80
         self.piezo_baseline = None
         self.piezo_last_peak = None
         self.piezo_max_peak = 0
@@ -1315,9 +1315,9 @@ class ArduinoSerialProxy:
 
     def set_piezo_threshold(self, threshold):
         try:
-            val = max(10, min(200, int(threshold)))
+            val = max(10, min(750, int(threshold)))
         except Exception:
-            val = 60
+            val = 80
         self.piezo_threshold = val
         self._sync_piezo_info()
         if self._ser is not None:
@@ -1335,7 +1335,7 @@ class ArduinoSerialProxy:
     def apply_piezo_threshold_from_settings(self):
         cur_settings = load_settings()
         self.set_piezo_enabled(bool(cur_settings.get("piezo_enabled", True)))
-        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 60))
+        return self.set_piezo_threshold(cur_settings.get("piezo_threshold", 80))
 
     @property
     def in_waiting(self):
@@ -1521,7 +1521,7 @@ def main():
     ser = ArduinoSerialProxy(raw_ser, display, ir_enabled=ir_enabled, piezo_enabled=piezo_enabled)
     ser.set_ir_enabled(ir_enabled)
     ser.set_piezo_enabled(piezo_enabled)
-    ser.set_piezo_threshold(settings.get("piezo_threshold", 60))
+    ser.set_piezo_threshold(settings.get("piezo_threshold", 80))
     ser.query_firmware_version(timeout=0.45)
     pygame._vp2000_versions = {
         "Hauptmenü (visionpi.py)": VERSION,
@@ -1917,7 +1917,7 @@ def main():
                     settings = load_settings()
                     ser.set_ir_enabled(bool(settings.get("ir_enabled", True)))
                     ser.set_piezo_enabled(bool(settings.get("piezo_enabled", True)))
-                    ser.set_piezo_threshold(settings.get("piezo_threshold", 60))
+                    ser.set_piezo_threshold(settings.get("piezo_threshold", 80))
                     display.set_light(True)
                     display.clear_all() 
                     update_menu_hardware_display()
