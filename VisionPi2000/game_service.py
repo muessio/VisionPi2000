@@ -32,7 +32,7 @@ DEFAULT_SETTINGS = {
     "branch": "stable",
     "ir_enabled": True,
     "piezo_enabled": True,
-    "piezo_threshold": 60,
+    "piezo_threshold": 80,
     "wifi_ssid": "",
     "wifi_password": "",
     "mqtt_broker": "broker.emqx.io",
@@ -792,16 +792,22 @@ def _append_piezo_ref_log(threshold, baseline, peak, max_peak):
 
 def do_piezo_autocalib(
     screen, bg_img, header_img, role_font, font, sub_font, small_font, big_font,
-    sw, sh, ser, clock, has_proxy_piezo, piezo_min=10, piezo_max=200
+    sw, sh, ser, clock, has_proxy_piezo, piezo_min=10, piezo_max=750
 ):
     """Geführter 2-Schritte-Assistent zur automatischen Piezo-Schwellwert-Kalibrierung.
-    Gibt den übernommenen Schwellwert (int) zurück oder None bei Abbruch.
+    Gibt den übernommenen Schwellwert (int, strikt begrenzt auf piezo_min..750) zurück oder None bei Abbruch.
     """
     GOLD = (255, 205, 45)
     WHITE = (255, 255, 255)
     NEON_GREEN = (0, 255, 157)
     NEON_CYAN = (0, 216, 255)
     NEON_RED = (255, 56, 76)
+
+    # Harte Obergrenze: Auto-Kalibrierung darf niemals einen Wert über 750 einstellen
+    piezo_min = max(10, int(piezo_min))
+    piezo_max = min(750, int(piezo_max))
+    if piezo_max < piezo_min:
+        piezo_max = 750
 
     def _fit(surf, max_w):
         if surf.get_width() > max_w and max_w > 20:
@@ -888,7 +894,7 @@ def do_piezo_autocalib(
             elif raw_data == "BTN:BLUE":
                 _reset_calib()
             elif raw_data == "BTN:START" and phase == "result" and recommended is not None:
-                return recommended
+                return max(piezo_min, min(piezo_max, int(recommended)))
 
         # Bei Proxy-Modus kommen die Live-PDBG-Daten über pygame._vp2000_piezo_info
         if has_proxy_piezo:
@@ -970,7 +976,6 @@ def do_piezo_autocalib(
         elif phase == "taps":
             _draw_centered(_fit(big_font.render(f"SCHRITT 2 / 2: REFERENZ-KLOPFEN ({len(taps)} / {TARGET_TAPS})", True, GOLD), card_w), box_y + int(box_h * 0.155))
 
-            # Deutliche Hinweis-Box für die Klopfposition
             hint_y = box_y + int(box_h * 0.255)
             hint_h = int(box_h * 0.235)
             pygame.draw.rect(screen, (14, 34, 50), (card_x, hint_y, card_w, hint_h), border_radius=10)
@@ -983,7 +988,6 @@ def do_piezo_autocalib(
             _draw_centered(h2, hint_y + int(hint_h * 0.43))
             _draw_centered(h3, hint_y + int(hint_h * 0.72))
 
-            # 5 Fortschritts-Karten für die einzelnen Klopfer
             slot_gap = int(card_w * 0.025)
             slot_w = (card_w - slot_gap * (TARGET_TAPS - 1)) // TARGET_TAPS
             slot_h = int(box_h * 0.145)
@@ -2963,7 +2967,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             "MISS:1": "Fehlwurf (Piezo)", 
             "IR:DETECT": "Infrarot-Sensor"
         }
-        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 10, 200, 60
+        PIEZO_MIN, PIEZO_MAX, PIEZO_DEFAULT = 10, 750, 80
         try:
             piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(current_settings.get("piezo_threshold", PIEZO_DEFAULT))))
         except Exception:
@@ -3129,7 +3133,7 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                                 piezo_min=PIEZO_MIN, piezo_max=PIEZO_MAX
                             )
                             if cal_val is not None:
-                                piezo_threshold = cal_val
+                                piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(cal_val)))
                                 _send_piezo_threshold(piezo_threshold)
                                 _reset_piezo_max()
                                 pz_live = getattr(pygame, "_vp2000_piezo_info", None) or {}
