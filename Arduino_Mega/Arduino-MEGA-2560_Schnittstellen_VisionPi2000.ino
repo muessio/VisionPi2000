@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.9.2 (Kein Nachhall-MISS nach HIT + doppelter MISS-Block entfernt + High-Speed-Matrix-Scan im Piezo-Fenster + direkte Port-Register + 75us Einschwingzeit)
+// Version 1.9.5 (Zyklischer MAX7219 Digit-Refresh 0..7 gegen SPI-Bitfehler + Piezo-Pause während Refresh + 1.9.4 Piezo-Hüllkurve)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.9.2";
+const char* FIRMWARE_VERSION = "1.9.5";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -67,12 +67,35 @@ const int piezoDebounceDelay = 500;     // Piezo-Sperrzeit nach Treffer/Fehlwurf
 unsigned long piezoHitTime = 0;
 bool piezoTriggered = false;
 bool piezoSensorEnabled = true;
-int piezoThreshold = 30;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 30, Bereich: 10..200, 1.1V-Ref)
+int piezoThreshold = 80;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 80, Bereich: 10..750, 1.1V-Ref)
 const int PIEZO_THRESHOLD_MIN = 10;
-const int PIEZO_THRESHOLD_MAX = 200;
-int32_t piezoBaselineX16 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x16)
+const int PIEZO_THRESHOLD_MAX = 750;
+int32_t piezoBaselineX64 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x64, Alpha = 1/64)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
-bool piezoDebugEnabled = false;         // Live-Referenzausgabe (PDBG:<baseline>:<peak>) nur im Service-Menü
+
+// --- Software-Hüllkurvendetektor (analog zum Valley-Cougar/Löwen-Prinzip: CR3 + R19||C30 + U21:A) ---
+uint32_t piezoEnvX16 = 0;               // Geglättete Hüllkurve (Fixed-Point x16 für sauberen Sub-LSB-Abfall)
+bool piezoEnvArmed = true;              // Schmitt-Trigger-Zustand (U21:A): erst nach ruhiger Phase wieder scharf
+bool piezoQuietActive = false;          // Merker für laufende Hysterese-Beruhigungszeit
+unsigned long piezoQuietSinceMs = 0;    // Startzeitpunkt unterhalb der Hysterese-Schwelle (ms)
+uint8_t piezoActiveCount = 0;           // Anzahl aktiver Samples (>= 50 % Schwelle) im aktuellen Burst
+uint32_t piezoBurstEnergy = 0;          // Begrenzte Energiesumme im Burst (je Sample max. piezoThreshold)
+unsigned long piezoFirstPulseUs = 0;    // Startzeitpunkt des aktuellen Bursts (µs)
+unsigned long piezoLastPulseMs = 0;     // Zeitstempel des letzten aktiven Pulses im Burst (ms)
+bool piezoSampleValid = false;          // Merker für gültigen Vor-Zeitstempel (überlaufsicher bei micros()==0)
+unsigned long lastPiezoSampleUs = 0;    // Zeitstempel der letzten Piezo-Messung für exaktes dt (µs)
+
+const unsigned long piezoEnvDecayTauUs    = 33000UL; // RC-Entladung: ~33 ms (analog R19=330 kOhm || C30=0,1 uF)
+const uint8_t       piezoEnvHystPct       = 55;      // Schmitt-Trigger Wiedereinschalt-Schwelle (~55 % von threshold)
+const unsigned long piezoHystQuietMs      = 15;      // Mind. 15 ms unter Hysterese-Schwelle vor Re-Arm
+const uint8_t       piezoBurstMinPulses   = 3;       // Mind. 3 aktive Samples >= 50 % Schwelle (filtert Kurz-Spikes)
+const unsigned long piezoBurstMinSpanUs   = 1200UL;  // Mind. 1,2 ms Impulsdauer (unabhängig vom loop()-Takt)
+const unsigned long piezoBurstMaxGapMs    = 8;       // Max. Pause zwischen Pulsen im selben Burst (ms)
+const unsigned long piezoBurstMaxWindowMs = 15;      // Max. Gesamtfenster zur Burst-Bestätigung (ms)
+const unsigned long piezoMaxDtUs          = 5000UL;  // Begrenzung für dt nach längeren loop()-Pausen (µs)
+// ---------------------------------------------------------------------------------------------------
+
+bool piezoDebugEnabled = false;         // Live-Referenzausgabe (PDBG:<baseline>:<env_peak>) nur im Service-Menü
 unsigned long lastPiezoDebugMs = 0;
 const unsigned long piezoDebugIntervalMs = 200;
 int piezoDebugPeakDelta = 0;
@@ -87,7 +110,7 @@ unsigned long lastIrChangeTime = 0;
 const unsigned long irDebounceTime = 300; // Sende-Intervall (300ms), solange IR aktiv ist
 
 unsigned long lastDisplayRefresh = 0;
-const unsigned long displayRefreshInterval = 200; // Gestaffelter Register-Refresh: 1 Register pro 200 ms
+const unsigned long displayRefreshInterval = 200; // Gestaffelter Register- & Digit-Refresh: 1 Schritt pro 200 ms (13 Schritte = 2,6 s)
 byte refreshStep = 0;
 
 inline void clockBit(byte b0, byte b1, byte b2, byte b3, byte b4) {
@@ -282,13 +305,29 @@ void selectPiezoAdcMode() {
 #endif
 }
 
+void resetPiezoEnvelope(bool disarm) {
+  piezoEnvX16 = 0;
+  piezoActiveCount = 0;
+  piezoBurstEnergy = 0;
+  piezoFirstPulseUs = 0;
+  piezoLastPulseMs = 0;
+  piezoSampleValid = false;
+  lastPiezoSampleUs = 0;
+  piezoQuietActive = false;
+  piezoQuietSinceMs = 0;
+  if (disarm) {
+    piezoEnvArmed = false;
+  }
+}
+
 void initPiezoBaseline() {
   long sum = 0;
   for (int i = 0; i < 16; i++) {
     sum += analogRead(piezoPin);
     delayMicroseconds(200);
   }
-  piezoBaselineX16 = (int32_t)sum;
+  // 16 Messwerte -> (sum / 16) * 64 = sum * 4 (ohne Rundungsverlust)
+  piezoBaselineX64 = (int32_t)(sum << 2);
 }
 
 uint16_t readVccMillivoltsBlocking() {
@@ -373,12 +412,14 @@ void processSerialCommand(String command) {
     piezoSensorEnabled = false;
     piezoTriggered = false;
     piezoHitTime = 0;
+    resetPiezoEnvelope(true);
     lastVccStartMs = millis();
   }
   else if (command == "PIEZO:ON") {
     piezoSensorEnabled = true;
     piezoTriggered = false;
     piezoHitTime = 0;
+    resetPiezoEnvelope(true);
     lastVccStartMs = millis();
   }
   else if (command == "PDBG:ON") {
@@ -404,6 +445,7 @@ void processSerialCommand(String command) {
     }
     piezoTriggered = false;
     piezoHitTime = 0;
+    resetPiezoEnvelope(true);
     lastVccStartMs = millis();
     Serial.print("PIEZO:");
     Serial.println(piezoThreshold);
@@ -523,16 +565,21 @@ void setup() {
 void loop() {
   unsigned long currentMillis = millis();
 
-  // Gestaffeltes Auffrischen der MAX7219-Steuerregister (1 Register alle 200 ms)
-  if (currentMillis - lastDisplayRefresh >= displayRefreshInterval) {
-    switch (refreshStep) {
-      case 0: sendCommandToAll(0x0F, 0x00); break; // Display-Test Aus
-      case 1: sendCommandToAll(0x09, 0x00); break; // Kein BCD-Decode
-      case 2: sendCommandToAll(0x0B, 0x07); break; // Scan-Limit: alle 8 Digits
-      case 3: sendCommandToAll(0x0A, 0x0F); break; // Maximale Helligkeit
-      case 4: sendCommandToAll(0x0C, 0x01); break; // Normalbetrieb (kein Shutdown)
+  // Gestaffeltes Auffrischen der MAX7219-Steuerregister (0..4) & Digit-Daten (5..12) alle 200 ms (13 Schritte = 2,6 s)
+  // Pausiert im 130-ms-Piezo-Vorrangfenster und während eines aktiven Piezo-Bursts, damit Matrix & Piezo ungestört bleiben.
+  if (!piezoTriggered && (piezoActiveCount == 0) && (currentMillis - lastDisplayRefresh >= displayRefreshInterval)) {
+    if (refreshStep < 5) {
+      switch (refreshStep) {
+        case 0: sendCommandToAll(0x0F, 0x00); break; // Display-Test Aus
+        case 1: sendCommandToAll(0x09, 0x00); break; // Kein BCD-Decode
+        case 2: sendCommandToAll(0x0B, 0x07); break; // Scan-Limit: alle 8 Digits
+        case 3: sendCommandToAll(0x0A, 0x0F); break; // Maximale Helligkeit
+        case 4: sendCommandToAll(0x0C, 0x01); break; // Normalbetrieb (kein Shutdown)
+      }
+    } else {
+      updateDigitForAllStrands(refreshStep - 5);     // Digit 0..7 aus displayMem zyklisch auffrischen
     }
-    refreshStep = (refreshStep + 1) % 5;
+    refreshStep = (refreshStep + 1) % 13;
     lastDisplayRefresh = currentMillis;
   }
 
@@ -589,6 +636,7 @@ void loop() {
             lastPiezoBlockTime = currentMillis;
             piezoTriggered = false;
             piezoHitTime = 0;
+            resetPiezoEnvelope(true);
           }
         } else {
           // Kontakt wird gehalten -> Stuck-Prüfung (1000 ms)
@@ -597,6 +645,7 @@ void loop() {
             anyStuckActive = true;
             piezoTriggered = false;
             piezoHitTime = 0;
+            resetPiezoEnvelope(true);
             lastPiezoBlockTime = currentMillis;
             Serial.print("STUCK:");
             Serial.println(dartBoard[r][c]);
@@ -635,53 +684,134 @@ void loop() {
     if (!piezoSensorEnabled || anyStuckActive) {
       piezoTriggered = false;
       piezoHitTime = 0;
+      resetPiezoEnvelope(true);
     } else if (currentMillis - piezoHitTime >= piezoMatrixWaitTime) {
       Serial.println("MISS:1");
       piezoTriggered = false;
       piezoHitTime = 0;
+      resetPiezoEnvelope(true);
       lastPiezoBlockTime = currentMillis;
     }
     return;
   }
 
-  // 2. Piezo-Auswertung (1,1V-Referenz + automatischer Ruhepegel-Abzug + schneller Burst-Check)
+  // 2. Piezo-Auswertung: Software-Hüllkurve (CR3 + R19||C30) + Dauer-/Energie-Gate + Schmitt-Trigger (U21:A)
   bool hitLockoutActive = (lastHitTime > 0) && ((currentMillis - lastHitTime) <= (unsigned long)debounceDelay);
-  if (piezoSensorEnabled && !anyStuckActive && !hitLockoutActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > piezoDebounceDelay)) {
+  if (piezoSensorEnabled && !anyStuckActive && !hitLockoutActive && (vccMeasurePhase == 0) && (currentMillis - lastPiezoBlockTime > (unsigned long)piezoDebounceDelay)) {
+    unsigned long currentMicros = micros();
+    unsigned long dtUs = 0;
+    if (piezoSampleValid) {
+      dtUs = currentMicros - lastPiezoSampleUs;
+      if (dtUs > piezoMaxDtUs) {
+        dtUs = piezoMaxDtUs;
+      }
+    }
+    piezoSampleValid = true;
+    lastPiezoSampleUs = currentMicros;
+
     int piezoValue = analogRead(piezoPin);
-    int baseline = (int)(piezoBaselineX16 >> 4);
+    int baseline = (int)(piezoBaselineX64 >> 6);
     int delta = piezoValue - baseline;
-    if (piezoDebugEnabled && delta > piezoDebugPeakDelta) {
-      piezoDebugPeakDelta = delta;
+    int rectDelta = (delta > 0) ? delta : 0;
+
+    // 2a. Einweggleichrichtung + RC-Hüllkurve (sofortige Ladung, exponentielle Entladung tau = 33 ms)
+    uint32_t valX16 = (uint32_t)rectDelta << 4;
+    if (valX16 > piezoEnvX16) {
+      piezoEnvX16 = valX16;
+    } else if (piezoEnvX16 > 0 && dtUs > 0) {
+      uint32_t dec = (piezoEnvX16 * dtUs) / piezoEnvDecayTauUs;
+      if (dec == 0) {
+        dec = 1;
+      }
+      piezoEnvX16 = (dec >= piezoEnvX16) ? 0UL : (piezoEnvX16 - dec);
     }
 
-    if (!piezoTriggered) {
-      if (delta >= piezoThreshold) {
-        // Schneller Burst-Check (ohne Matrix-Blindzeit dazwischen) filtert Einzel-Störspitzen
-        delayMicroseconds(60);
-        int burst1 = analogRead(piezoPin) - baseline;
-        delayMicroseconds(60);
-        int burst2 = analogRead(piezoPin) - baseline;
-        if (piezoDebugEnabled) {
-          if (burst1 > piezoDebugPeakDelta) piezoDebugPeakDelta = burst1;
-          if (burst2 > piezoDebugPeakDelta) piezoDebugPeakDelta = burst2;
+    int envVal = (int)(piezoEnvX16 >> 4);
+    int envLow = (int)(((uint32_t)piezoThreshold * (uint32_t)piezoEnvHystPct) / 100UL);
+    if (envLow < 4) envLow = 4;
+    int pulseThr = piezoThreshold >> 1;
+    if (pulseThr < 4) pulseThr = 4;
+
+    // 2b. Unbestätigten Burst bei zu langer Pause oder Fensterablauf sauber zurücksetzen
+    if (piezoActiveCount > 0) {
+      if ((currentMillis - piezoLastPulseMs > piezoBurstMaxGapMs) ||
+          ((currentMicros - piezoFirstPulseUs) > (piezoBurstMaxWindowMs * 1000UL))) {
+        piezoActiveCount = 0;
+        piezoBurstEnergy = 0;
+        if (!piezoTriggered) {
+          piezoEnvX16 = 0;
+          envVal = 0;
         }
-        if (burst1 >= piezoThreshold || burst2 >= piezoThreshold) {
-          piezoTriggered = true;
-          piezoHitTime = currentMillis;
+      }
+    }
+
+    // 2c. Dauer- & Energie-Gate (Energie pro Sample auf piezoThreshold gedeckelt gegen Einzel-Spikes)
+    if (rectDelta >= pulseThr) {
+      if (piezoActiveCount == 0) {
+        piezoFirstPulseUs = currentMicros;
+        piezoBurstEnergy = 0;
+      }
+      if (piezoActiveCount < 255) {
+        piezoActiveCount++;
+      }
+      uint32_t contrib = (rectDelta > piezoThreshold) ? (uint32_t)piezoThreshold : (uint32_t)rectDelta;
+      if (piezoBurstEnergy < 60000UL) {
+        piezoBurstEnergy += contrib;
+      }
+      piezoLastPulseMs = currentMillis;
+    } else if (envVal < envLow) {
+      piezoActiveCount = 0;
+      piezoBurstEnergy = 0;
+    }
+
+    // 2d. PDBG zeigt Rauschen/leichte Taps (< threshold) sowie bestätigte Bursts (>= 2 Pulse),
+    //     blendet aber isolierte 1-Sample-Störspitzen aus
+    if (piezoDebugEnabled && ((envVal < piezoThreshold) || (piezoActiveCount >= 2))) {
+      if (envVal > piezoDebugPeakDelta) {
+        piezoDebugPeakDelta = envVal;
+      }
+    }
+
+    // 2e. Schmitt-Trigger-Hysterese: nach Sperrzeit/Trigger erst nach ruhiger Phase unter ~55 % neu scharfschalten
+    if (!piezoEnvArmed) {
+      if (envVal < envLow) {
+        if (!piezoQuietActive) {
+          piezoQuietActive = true;
+          piezoQuietSinceMs = currentMillis;
+        } else if (currentMillis - piezoQuietSinceMs >= piezoHystQuietMs) {
+          piezoEnvArmed = true;
+          piezoQuietActive = false;
         }
       } else {
-        // Ruhepegel langsam nachführen (Gleitender Mittelwert, Alpha = 1/16)
-        piezoBaselineX16 = piezoBaselineX16 - (piezoBaselineX16 >> 4) + piezoValue;
+        piezoQuietActive = false;
       }
+    }
+
+    // 2f. Trigger-Bedingung: scharf + Hüllkurve >= Schwelle + >= 3 Pulse + >= 1,2 ms Dauer + Energie >= 2,5 * Schwelle
+    uint32_t reqEnergy = ((uint32_t)piezoThreshold * 5UL) >> 1;
+    if (piezoEnvArmed &&
+        (envVal >= piezoThreshold) &&
+        (piezoActiveCount >= piezoBurstMinPulses) &&
+        (piezoBurstEnergy >= reqEnergy) &&
+        ((currentMicros - piezoFirstPulseUs) >= piezoBurstMinSpanUs)) {
+      piezoTriggered = true;
+      piezoHitTime = currentMillis;
+      resetPiezoEnvelope(true);
+    }
+
+    // 2g. Ruhepegel langsam nachführen (Alpha = 1/64 -> tau ca. 38 ms; blockiert nicht bei dauerhaftem Sub-Threshold-DC-Drift)
+    if (!piezoTriggered && (envVal < piezoThreshold) && (rectDelta < piezoThreshold)) {
+      piezoBaselineX64 = piezoBaselineX64 - (piezoBaselineX64 >> 6) + piezoValue;
     }
   } else {
     piezoTriggered = false;
     piezoHitTime = 0;
+    resetPiezoEnvelope(true);
   }
 
   // Live-Piezo-Telemetrie für Service-Menü "Sensoren" (nur aktiv nach PDBG:ON)
   if (piezoDebugEnabled && (vccMeasurePhase == 0) && (currentMillis - lastPiezoDebugMs >= piezoDebugIntervalMs)) {
-    int curBaseline = (int)(piezoBaselineX16 >> 4);
+    int curBaseline = (int)(piezoBaselineX64 >> 6);
     Serial.print("PDBG:");
     Serial.print(curBaseline);
     Serial.print(":");
