@@ -148,8 +148,8 @@ Der einfachste und schnellste Weg ist das einsatzbereite **VisionPi2000-Image (`
 
 1. **Image herunterladen:** Lade die aktuelle `.img.xz`-Datei aus den **GitHub Releases** herunter (ein vorheriges Entpacken ist nicht notwendig).
 2. **Auf SD-Karte schreiben (mind. 8 GB):**
-   - **Mit balenaEtcher:** *Flash from file* → `.img.xz` auswählen → SD-Karte wählen → *Flash!*
-   - **Mit Raspberry Pi Imager:** *Raspberry Pi 3* oder *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
+  - **Mit balenaEtcher:** *Flash from file* → `.img.xz` auswählen → SD-Karte wählen → *Flash!*
+  - **Mit Raspberry Pi Imager:** *Raspberry Pi 3* oder *Raspberry Pi 4* wählen → *Betriebssystem wählen → Eigenes Image verwenden* → `.img.xz` auswählen → SD-Karte wählen. **Wichtig:** Bei der Abfrage zu den *OS-Anpassungen* auf **„Nein“** klicken (keine eigenen Benutzer-, Passwort- oder WLAN-Daten injizieren), damit das Image im sicheren Werkszustand bleibt.
 3. **Erster Start im Automaten:** Stecke die SD-Karte in den Raspberry Pi (3B, 3B+ oder 4B) und schalte den Automaten ein. Beim allerersten Start erweitert das System automatisch die Partition auf die volle Kapazität deiner SD-Karte, erzeugt eindeutige System-IDs, aktiviert den **OverlayFS-Schreibschutz** und führt **einmalig einen automatischen Neustart** durch. *(Den Automaten während dieser ersten ca. 1–2 Minuten bitte nicht ausschalten.)*
 4. **WLAN verbinden:** Nach dem Neustart kannst du den Automaten direkt im **Service-Menü per WPS-Knopfdruck oder über das WLAN-Hotspot-Setup (QR-Code)** mit deinem Router koppeln – alternativ hinterlegst du SSID und Passwort offline am PC in der Datei `settings.json` auf der Partition `bootfs`.
 
@@ -203,13 +203,14 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 22.12.2026 – Piezo-Hüllkurve & Energie-Gate (`v1.9.4`), 7-Schlag-Auto-Kalibrierung (`v1.6.3`), Grenzwerte `10–750` & Pi-3B/3B+-Stream-Profil (`v1.2.9`)
+### 22.12.2026 – MAX7219-Digit-Refresh (`v1.9.5`), Piezo-Hüllkurve & Energie-Gate (`v1.9.4`), 7-Schlag-Auto-Kalibrierung (`v1.6.3`) & Pi-3B/3B+-Stream-Profil (`v1.2.9`)
 
-- **Arduino-Firmware (`v1.9.4`):**
-  - **Software-Hüllkurvendetektor (`CR3 + R19 ∥ C30`):** Einweggleichrichtung mit sofortiger Ladung und exponentieller RC-Entladung (`τ = 33 ms`, Fixed-Point `x16`) sowie Schmitt-Trigger-Hysterese (Wiedereinschalten nach mind. `15 ms` unter ~55 % der Schwelle).
-  - **Dauer- & Energie-Gate gegen Einzel-Spikes:** Ein Fehlwurf (`MISS:1`) wird erst ausgelöst, wenn der Schmitt-Trigger scharf ist, die Hüllkurve die Schwelle erreicht, mindestens **3 aktive Pulse** (`>= 50 %` Schwelle) über mind. **`1,2 ms`** anliegen und die auf `1×` Schwelle je Sample gedeckelte Burst-Energie mindestens **`2,5×` Schwelle** beträgt.
-  - **Erweiterter Schwellwertbereich & Überlaufschutz:** Bereich auf **`10–750`**, Standardwert auf **`80`** angehoben und `envLow` auf `uint32_t` abgesichert.
-  - **Gefilterte `PDBG:`-Ausgabe:** Sendet im Diagnosebetrieb die Hüllkurven-Werte für Rauschen/Taps sowie bestätigte Bursts (`piezoActiveCount >= 2`) und blendet isolierte 1-Sample-Störspitzen aus.
+- **Arduino-Firmware (`v1.9.5` – inkl. `v1.9.4`):**
+  - **Zyklischer MAX7219-Digit-Refresh gegen SPI-Bitfehler (`v1.9.5`):** Der gestaffelte 200-ms-Refresh wurde von 5 auf **13 Schritte** erweitert (Schritte `0..4`: Steuerregister, Schritte `5..12`: Digits `0..7` aus `displayMem` über alle 5 Stränge, voller Durchlauf alle `2,6 s`). Gelegentliche einmalige SPI-/EMV-Bitfehler (z. B. vereinzelte Geister-LEDs) heilen sich damit automatisch selbst. Der Refresh pausiert im `130-ms`-Piezo-Vorrangfenster (`!piezoTriggered`) sowie während aktiver Piezo-Bursts (`piezoActiveCount == 0`), damit Matrix-Scan und Piezo-Auswertung ungestört bleiben.
+  - **Software-Hüllkurvendetektor (`CR3 + R19 ∥ C30`, `v1.9.4`):** Einweggleichrichtung mit sofortiger Ladung und exponentieller RC-Entladung (`τ = 33 ms`, Fixed-Point `x16`) sowie Schmitt-Trigger-Hysterese (Wiedereinschalten nach mind. `15 ms` unter ~55 % der Schwelle).
+  - **Dauer- & Energie-Gate gegen Einzel-Spikes (`v1.9.4`):** Ein Fehlwurf (`MISS:1`) wird erst ausgelöst, wenn der Schmitt-Trigger scharf ist, die Hüllkurve die Schwelle erreicht, mindestens **3 aktive Pulse** (`>= 50 %` Schwelle) über mind. **`1,2 ms`** anliegen und die auf `1×` Schwelle je Sample gedeckelte Burst-Energie mindestens **`2,5×` Schwelle** beträgt.
+  - **Erweiterter Schwellwertbereich & Überlaufschutz (`v1.9.4`):** Bereich auf **`10–750`**, Standardwert auf **`80`** angehoben und `envLow` auf `uint32_t` abgesichert.
+  - **Gefilterte `PDBG:`-Ausgabe (`v1.9.4`):** Sendet im Diagnosebetrieb die Hüllkurven-Werte für Rauschen/Taps sowie bestätigte Bursts (`piezoActiveCount >= 2`) und blendet isolierte 1-Sample-Störspitzen aus.
 - **Hauptmenü (`visionpi.py` v1.3.8-main):**
   - **Proxy-Synchronisation:** Obergrenze in `ArduinoSerialProxy.set_piezo_threshold()` auf **`750`** angehoben sowie `DEFAULT_SETTINGS`, Initialwerte, Fallbacks und Re-Sync-Pfade einheitlich auf **`80`** gesetzt.
 - **Service-Menü (`game_service.py` v1.6.3):**
