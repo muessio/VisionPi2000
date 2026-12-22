@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.9.4 (Piezo-Maximalwert auf 750 + Default 80 + uint32_t-Überlaufschutz für envLow + Software-Hüllkurve CR3/R19/C30)
+// Version 1.9.5 (Zyklischer MAX7219 Digit-Refresh 0..7 gegen SPI-Bitfehler + Piezo-Pause während Refresh + 1.9.4 Piezo-Hüllkurve)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.9.4";
+const char* FIRMWARE_VERSION = "1.9.5";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -110,7 +110,7 @@ unsigned long lastIrChangeTime = 0;
 const unsigned long irDebounceTime = 300; // Sende-Intervall (300ms), solange IR aktiv ist
 
 unsigned long lastDisplayRefresh = 0;
-const unsigned long displayRefreshInterval = 200; // Gestaffelter Register-Refresh: 1 Register pro 200 ms
+const unsigned long displayRefreshInterval = 200; // Gestaffelter Register- & Digit-Refresh: 1 Schritt pro 200 ms (13 Schritte = 2,6 s)
 byte refreshStep = 0;
 
 inline void clockBit(byte b0, byte b1, byte b2, byte b3, byte b4) {
@@ -565,16 +565,21 @@ void setup() {
 void loop() {
   unsigned long currentMillis = millis();
 
-  // Gestaffeltes Auffrischen der MAX7219-Steuerregister (1 Register alle 200 ms)
-  if (currentMillis - lastDisplayRefresh >= displayRefreshInterval) {
-    switch (refreshStep) {
-      case 0: sendCommandToAll(0x0F, 0x00); break; // Display-Test Aus
-      case 1: sendCommandToAll(0x09, 0x00); break; // Kein BCD-Decode
-      case 2: sendCommandToAll(0x0B, 0x07); break; // Scan-Limit: alle 8 Digits
-      case 3: sendCommandToAll(0x0A, 0x0F); break; // Maximale Helligkeit
-      case 4: sendCommandToAll(0x0C, 0x01); break; // Normalbetrieb (kein Shutdown)
+  // Gestaffeltes Auffrischen der MAX7219-Steuerregister (0..4) & Digit-Daten (5..12) alle 200 ms (13 Schritte = 2,6 s)
+  // Pausiert im 130-ms-Piezo-Vorrangfenster und während eines aktiven Piezo-Bursts, damit Matrix & Piezo ungestört bleiben.
+  if (!piezoTriggered && (piezoActiveCount == 0) && (currentMillis - lastDisplayRefresh >= displayRefreshInterval)) {
+    if (refreshStep < 5) {
+      switch (refreshStep) {
+        case 0: sendCommandToAll(0x0F, 0x00); break; // Display-Test Aus
+        case 1: sendCommandToAll(0x09, 0x00); break; // Kein BCD-Decode
+        case 2: sendCommandToAll(0x0B, 0x07); break; // Scan-Limit: alle 8 Digits
+        case 3: sendCommandToAll(0x0A, 0x0F); break; // Maximale Helligkeit
+        case 4: sendCommandToAll(0x0C, 0x01); break; // Normalbetrieb (kein Shutdown)
+      }
+    } else {
+      updateDigitForAllStrands(refreshStep - 5);     // Digit 0..7 aus displayMem zyklisch auffrischen
     }
-    refreshStep = (refreshStep + 1) % 5;
+    refreshStep = (refreshStep + 1) % 13;
     lastDisplayRefresh = currentMillis;
   }
 
