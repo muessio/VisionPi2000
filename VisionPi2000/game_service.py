@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.6.1
+# Version: 1.6.3
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -22,7 +22,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.6.1"
+VERSION = "1.6.3"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -819,9 +819,14 @@ def do_piezo_autocalib(
         screen.blit(surf, ((sw - surf.get_width()) // 2, y))
 
     NOISE_DURATION_S = 3.0
-    TARGET_TAPS = 5
+    TARGET_TAPS = 7
     CAPTURE_WINDOW_S = 0.35
     COOLDOWN_S = 0.65
+    PDBG_STALE_TIMEOUT_S = 0.8
+
+    init_pz = (getattr(pygame, "_vp2000_piezo_info", None) or {}) if has_proxy_piezo else {}
+    last_proxy_update = float(init_pz.get("last_update") or 0.0)
+    last_sample_time = 0.0
 
     phase = "noise"  # "noise" -> "taps" -> "result"
     phase_start = time.time()
@@ -835,22 +840,32 @@ def do_piezo_autocalib(
     capture_peak = 0
     cooldown_until = 0.0
     recommended = None
-    tap_median = 0
+    tap_basis = 0
+    discarded_idx = None
+    used_indices = set()
     low_snr_warning = False
 
     def _reset_calib():
-        nonlocal phase, phase_start, noise_max, taps, capturing, capture_start
-        nonlocal capture_peak, cooldown_until, recommended, tap_median, low_snr_warning
+        nonlocal phase, phase_start, noise_max, latest_peak, last_proxy_update, last_sample_time
+        nonlocal taps, capturing, capture_start, capture_peak, cooldown_until
+        nonlocal recommended, tap_basis, discarded_idx, used_indices, low_snr_warning
         phase = "noise"
         phase_start = time.time()
         noise_max = 0
+        latest_peak = 0
+        last_sample_time = 0.0
+        if has_proxy_piezo:
+            cur_pz = getattr(pygame, "_vp2000_piezo_info", None) or {}
+            last_proxy_update = float(cur_pz.get("last_update") or 0.0)
         taps = []
         capturing = False
         capture_start = 0.0
         capture_peak = 0
         cooldown_until = 0.0
         recommended = None
-        tap_median = 0
+        tap_basis = 0
+        discarded_idx = None
+        used_indices = set()
         low_snr_warning = False
 
     if ser:
@@ -863,6 +878,7 @@ def do_piezo_autocalib(
     while True:
         now = time.time()
         raw_data = None
+        sample_fresh = False
         if ser and getattr(ser, "in_waiting", 0) > 0:
             try:
                 raw_data = ser.readline().decode("utf-8", "ignore").strip()
@@ -887,6 +903,8 @@ def do_piezo_autocalib(
                     try:
                         latest_baseline = int(parts[1])
                         latest_peak = int(parts[2])
+                        sample_fresh = True
+                        last_sample_time = now
                     except ValueError:
                         pass
             elif raw_data in ("BTN:PLAYER", "BTN:COMBO"):
@@ -896,17 +914,35 @@ def do_piezo_autocalib(
             elif raw_data == "BTN:START" and phase == "result" and recommended is not None:
                 return max(piezo_min, min(piezo_max, int(recommended)))
 
-        # Bei Proxy-Modus kommen die Live-PDBG-Daten über pygame._vp2000_piezo_info
+        # Bei Proxy-Modus kommen die Live-PDBG-Daten über pygame._vp2000_piezo_info (nur frische Pakete werten)
         if has_proxy_piezo:
             pz_info = getattr(pygame, "_vp2000_piezo_info", None) or {}
-            if pz_info.get("baseline") is not None:
-                latest_baseline = int(pz_info["baseline"])
-            if pz_info.get("last_peak") is not None:
-                latest_peak = int(pz_info["last_peak"])
+            if "last_update" in pz_info and pz_info.get("last_update") is not None:
+                try:
+                    upd_ts = float(pz_info["last_update"])
+                except (TypeError, ValueError):
+                    upd_ts = 0.0
+                if upd_ts > last_proxy_update:
+                    last_proxy_update = upd_ts
+                    if pz_info.get("baseline") is not None:
+                        latest_baseline = int(pz_info["baseline"])
+                    if pz_info.get("last_peak") is not None:
+                        latest_peak = int(pz_info["last_peak"])
+                        sample_fresh = True
+                        last_sample_time = now
+            else:
+                if pz_info.get("baseline") is not None:
+                    latest_baseline = int(pz_info["baseline"])
+                if pz_info.get("last_peak") is not None:
+                    latest_peak = int(pz_info["last_peak"])
+                    sample_fresh = True
+                    last_sample_time = now
+
+        pdbg_stale = (last_sample_time == 0.0) or ((now - last_sample_time) > PDBG_STALE_TIMEOUT_S)
 
         # --- Zustandsmaschine ---
         if phase == "noise":
-            if latest_peak > noise_max:
+            if sample_fresh and latest_peak > noise_max:
                 noise_max = latest_peak
             if now - phase_start >= NOISE_DURATION_S:
                 phase = "taps"
@@ -916,7 +952,7 @@ def do_piezo_autocalib(
         elif phase == "taps":
             min_tap_trigger = max(noise_max * 2 + 8, noise_max + 15, 20)
             if capturing:
-                if latest_peak > capture_peak:
+                if sample_fresh and latest_peak > capture_peak:
                     capture_peak = latest_peak
                 if now - capture_start >= CAPTURE_WINDOW_S:
                     taps.append(capture_peak)
@@ -924,17 +960,21 @@ def do_piezo_autocalib(
                     capture_peak = 0
                     cooldown_until = now + COOLDOWN_S
                     if len(taps) >= TARGET_TAPS:
-                        sorted_taps = sorted(taps)
-                        tap_median = sorted_taps[len(sorted_taps) // 2]
+                        # Untersten Wert (ranked_indices[0]) verwerfen; 2. und 3. niedrigsten Wert mitteln
+                        ranked_indices = sorted(range(len(taps)), key=lambda i: taps[i])
+                        discarded_idx = ranked_indices[0]
+                        used_indices = {ranked_indices[1], ranked_indices[2]}
+                        lower_pair_avg = (taps[ranked_indices[1]] + taps[ranked_indices[2]]) / 2.0
+                        tap_basis = int(round(lower_pair_avg))
                         min_safe = max(piezo_min, noise_max * 3, noise_max + 12)
-                        rec = int(round(tap_median * 0.55))
+                        rec = int(round(lower_pair_avg * 0.55))
                         if rec < min_safe:
-                            rec = min(int(round(tap_median * 0.75)), min_safe)
+                            rec = min(int(round(lower_pair_avg * 0.75)), min_safe)
                         recommended = max(piezo_min, min(piezo_max, rec))
-                        low_snr_warning = (tap_median < (noise_max * 2 + 12))
+                        low_snr_warning = (lower_pair_avg < (noise_max * 2 + 12))
                         phase = "result"
             else:
-                if now >= cooldown_until and latest_peak >= min_tap_trigger:
+                if now >= cooldown_until and sample_fresh and latest_peak >= min_tap_trigger:
                     capturing = True
                     capture_start = now
                     capture_peak = latest_peak
@@ -964,9 +1004,10 @@ def do_piezo_autocalib(
             pygame.draw.rect(screen, GOLD, (bar_x, bar_y, bar_w, bar_h), width=2, border_radius=8)
 
             base_s = str(latest_baseline) if latest_baseline is not None else "--"
+            peak_s = str(latest_peak) if not pdbg_stale else "--"
             _draw_centered(_fit(sub_font.render(
-                f"Baseline: {base_s}   |   Aktueller Peak: {latest_peak}   |   Ruhe-Max: {noise_max}",
-                True, WHITE
+                f"Baseline: {base_s}   |   Aktueller Peak: {peak_s}   |   Ruhe-Max: {noise_max}",
+                True, WHITE if not pdbg_stale else GOLD
             ), card_w), box_y + int(box_h * 0.66))
 
             _draw_centered(_fit(small_font.render(
@@ -981,7 +1022,7 @@ def do_piezo_autocalib(
             pygame.draw.rect(screen, (14, 34, 50), (card_x, hint_y, card_w, hint_h), border_radius=10)
             pygame.draw.rect(screen, NEON_CYAN, (card_x, hint_y, card_w, hint_h), width=2, border_radius=10)
 
-            h1 = _fit(font.render("Klopfe 5× mit Gefühl (z. B. Schraubendreher-Griff)", True, WHITE), card_w - 28)
+            h1 = _fit(font.render("Klopfe 7× mit Gefühl (z. B. Schraubendreher-Griff)", True, WHITE), card_w - 28)
             h2 = _fit(font.render("an der WEITEST ENTFERNTEN Stelle vom Piezo", True, NEON_GREEN), card_w - 28)
             h3 = _fit(sub_font.render("(genau gegenüber auf dem Fehlwurfring – ca. 1 Sek. Pause dazwischen)", True, GOLD), card_w - 28)
             _draw_centered(h1, hint_y + int(hint_h * 0.12))
@@ -1005,8 +1046,8 @@ def do_piezo_autocalib(
                     val_txt = "--"
                 pygame.draw.rect(screen, bg_s, (sx, slot_y, slot_w, slot_h), border_radius=8)
                 pygame.draw.rect(screen, bd_s, (sx, slot_y, slot_w, slot_h), width=2, border_radius=8)
-                lbl_n = small_font.render(f"#{idx + 1}", True, GOLD if idx == len(taps) else (180, 195, 205))
-                val_n = font.render(val_txt, True, txt_c)
+                lbl_n = _fit(small_font.render(f"#{idx + 1}", True, GOLD if idx == len(taps) else (180, 195, 205)), slot_w - 8)
+                val_n = _fit(font.render(val_txt, True, txt_c), slot_w - 8)
                 screen.blit(lbl_n, (sx + (slot_w - lbl_n.get_width()) // 2, slot_y + int(slot_h * 0.14)))
                 screen.blit(val_n, (sx + (slot_w - val_n.get_width()) // 2, slot_y + int(slot_h * 0.52)))
 
@@ -1016,6 +1057,9 @@ def do_piezo_autocalib(
             elif now < cooldown_until:
                 st_txt = "Kurz warten..."
                 st_col = (180, 195, 205)
+            elif pdbg_stale:
+                st_txt = "Warte auf aktuelle Piezo-Daten vom Arduino..."
+                st_col = NEON_RED if last_sample_time > 0.0 else GOLD
             else:
                 st_txt = f"Bereit für Klopfer #{len(taps) + 1}   (Live-Peak: {latest_peak}  |  Ruhe-Max: {noise_max})"
                 st_col = NEON_GREEN
@@ -1026,37 +1070,60 @@ def do_piezo_autocalib(
             ), box_w - 40), box_y + box_h - int(box_h * 0.072))
 
         else:  # result
-            _draw_centered(_fit(big_font.render("KALIBRIERUNG ABGESCHLOSSEN", True, NEON_GREEN), card_w), box_y + int(box_h * 0.16))
+            _draw_centered(_fit(big_font.render("KALIBRIERUNG ABGESCHLOSSEN", True, NEON_GREEN), card_w), box_y + int(box_h * 0.155))
 
-            res_y = box_y + int(box_h * 0.27)
-            res_h = int(box_h * 0.44)
+            res_y = box_y + int(box_h * 0.255)
+            res_h = int(box_h * 0.505)
             pygame.draw.rect(screen, (12, 42, 38), (card_x, res_y, card_w, res_h), border_radius=10)
             pygame.draw.rect(screen, NEON_GREEN if not low_snr_warning else GOLD, (card_x, res_y, card_w, res_h), width=2, border_radius=10)
 
             rec_mv = (recommended * 1100.0) / 1023.0
             rec_mv_txt = f"{rec_mv:.1f}".replace(".", ",")
-            taps_txt = ", ".join(str(t) for t in taps)
 
             _draw_centered(_fit(big_font.render(
                 f"EMPFOHLENER SCHWELLWERT: {recommended}  ({rec_mv_txt} mV)",
                 True, GOLD
-            ), card_w - 28), res_y + int(res_h * 0.12))
+            ), card_w - 28), res_y + int(res_h * 0.08))
 
             _draw_centered(_fit(sub_font.render(
-                f"Grundrauschen (Max): {noise_max}   |   Klopfen (Median): {tap_median}",
+                f"Grundrauschen (Max): {noise_max}   |   Basis (2.+3. min Ø): {tap_basis}",
                 True, WHITE
-            ), card_w - 28), res_y + int(res_h * 0.44))
+            ), card_w - 28), res_y + int(res_h * 0.29))
+
+            # 7 Einzelwerte als farblich markierte Karten anzeigen (Basis grün, kleinster verworfen)
+            chip_pad_x = 18
+            chip_gap = int((card_w - 2 * chip_pad_x) * 0.022)
+            chip_w = ((card_w - 2 * chip_pad_x) - chip_gap * (len(taps) - 1)) // max(1, len(taps))
+            chip_h = int(res_h * 0.28)
+            chip_y = res_y + int(res_h * 0.42)
+            for idx, val in enumerate(taps):
+                cx = card_x + chip_pad_x + idx * (chip_w + chip_gap)
+                if idx in used_indices:
+                    c_bg, c_bd, c_tc, c_lw = (14, 62, 42), NEON_GREEN, NEON_GREEN, 3
+                    tag_txt = "BASIS"
+                elif idx == discarded_idx:
+                    c_bg, c_bd, c_tc, c_lw = (36, 20, 24), (160, 82, 92), (210, 145, 152), 2
+                    tag_txt = "MIN"
+                else:
+                    c_bg, c_bd, c_tc, c_lw = (10, 26, 40), (48, 84, 104), NEON_CYAN, 2
+                    tag_txt = f"#{idx + 1}"
+                pygame.draw.rect(screen, c_bg, (cx, chip_y, chip_w, chip_h), border_radius=7)
+                pygame.draw.rect(screen, c_bd, (cx, chip_y, chip_w, chip_h), width=c_lw, border_radius=7)
+                lbl_c = _fit(small_font.render(tag_txt, True, c_tc), chip_w - 8)
+                val_c = _fit(font.render(str(val), True, c_tc), chip_w - 8)
+                screen.blit(lbl_c, (cx + (chip_w - lbl_c.get_width()) // 2, chip_y + int(chip_h * 0.13)))
+                screen.blit(val_c, (cx + (chip_w - val_c.get_width()) // 2, chip_y + int(chip_h * 0.50)))
 
             _draw_centered(_fit(small_font.render(
-                f"Einzelwerte: [{taps_txt}]   •   Danach weiter per ROT (-1) / GRAU (+1) feinjustierbar",
+                "Grün (BASIS): gemittelter 2.+3. kleinster Wert  •  MIN: verworfen  •  Feinjustierung: ROT (-1) / GRAU (+1)",
                 True, NEON_CYAN
-            ), card_w - 28), res_y + int(res_h * 0.66))
+            ), card_w - 28), res_y + int(res_h * 0.745))
 
             if low_snr_warning:
                 _draw_centered(_fit(small_font.render(
                     "Hinweis: Signal-Rausch-Abstand gering – ggf. etwas kräftiger klopfen oder neu messen.",
                     True, NEON_RED
-                ), card_w - 28), res_y + int(res_h * 0.83))
+                ), card_w - 28), res_y + int(res_h * 0.865))
 
             _draw_centered(_fit(sub_font.render(
                 "START: Wert übernehmen   |   BLAU: Neu messen   |   SPIELERWECHSEL: Abbrechen",
@@ -1233,7 +1300,7 @@ def do_wps_connect(screen, bg_img, header_img, role_font, font, sub_font, sw, sh
                     bg_lock.release()
             except Exception:
                 pass
-        _run_sudo_logged(f"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; nmcli device disconnect wlan0 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
+        _run_sudo_logged(rf"nmcli connection down {HOTSPOT_CON} 2>/dev/null || true; nmcli connection delete {HOTSPOT_CON} 2>/dev/null || true; nmcli device disconnect wlan0 2>/dev/null || true; pkill -f 'dnsmasq.*10\.42\.0' || true", log_lines, timeout=8)
         _run_sudo_logged("systemctl stop NetworkManager || true", log_lines, timeout=10)
         _run_sudo_logged("systemctl stop wpa_supplicant || true", log_lines, timeout=10)
 
@@ -1886,7 +1953,7 @@ def _stop_hotspot_ap(reconnect_saved=False):
     """Beendet den temporären Hotspot sauber, räumt AP-Prozesse/Regeln weg und setzt wlan0 in den Station-Modus zurück."""
     subprocess.run(["sudo", "nmcli", "connection", "down", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
     subprocess.run(["sudo", "nmcli", "connection", "delete", HOTSPOT_CON], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
-    run_sudo("pkill -f 'dnsmasq.*10\.42\.0' || true")
+    run_sudo(r"pkill -f 'dnsmasq.*10\.42\.0' || true")
     run_sudo("ip link set wlan0 down || true; iw dev wlan0 set type managed || ip link set wlan0 mode default || true; ip link set wlan0 up || true")
     time.sleep(0.8)
     if reconnect_saved:
@@ -3134,13 +3201,13 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
                             )
                             if cal_val is not None:
                                 piezo_threshold = max(PIEZO_MIN, min(PIEZO_MAX, int(cal_val)))
-                                _send_piezo_threshold(piezo_threshold)
-                                _reset_piezo_max()
                                 pz_live = getattr(pygame, "_vp2000_piezo_info", None) or {}
                                 cur_b = pz_live.get("baseline") if has_proxy_piezo else piezo_baseline
                                 cur_p = pz_live.get("last_peak") if has_proxy_piezo else piezo_last_peak
                                 cur_m = pz_live.get("max_peak", 0) if has_proxy_piezo else piezo_max_peak
                                 _append_piezo_ref_log(piezo_threshold, cur_b, cur_p, cur_m)
+                                _send_piezo_threshold(piezo_threshold)
+                                _reset_piezo_max()
                                 snapshot_notice = f"Auto-Kalibrierung übernommen: Schwelle = {piezo_threshold}"
                                 snapshot_notice_until = pygame.time.get_ticks() + 4000
                                 _sync_piezo_diag(True)
