@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.7
+# Version: 1.2.8
 # Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,11 +16,11 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.7"
+VERSION = "1.2.8"
 PORT = 8080
 
 def _detect_pi_stream_profile(model_override=None):
-    """Erkennt das Raspberry-Pi-Modell einmalig (Read-Only) und wählt passende Stream-FPS."""
+    """Erkennt das Raspberry-Pi-Modell einmalig (Read-Only) und wählt passende Stream-FPS & Auflösung."""
     model = str(model_override or "").strip()
     if not model:
         try:
@@ -31,11 +31,11 @@ def _detect_pi_stream_profile(model_override=None):
 
     low = model.lower()
     if any(tag in low for tag in ("pi 3", "pi 2", "pi zero")):
-        return (model or "Raspberry Pi 3"), 0.18, 0.22, "~5,5 FPS (Pi-3-Profil)"
-    return (model or "Raspberry Pi 4+"), 0.09, 0.16, "~11 FPS (Standard-Profil)"
+        return (model or "Raspberry Pi 3"), True, 0.09, 0.16, "~11 FPS • Kompakt-Auflösung (Pi-3-Profil)"
+    return (model or "Raspberry Pi 4+"), False, 0.09, 0.16, "~11 FPS • HD-Auflösung (Standard-Profil)"
 
 
-PI_MODEL_NAME, FRAME_INTERVAL_NORMAL, FRAME_INTERVAL_REMOTE, PI_STREAM_PROFILE_TEXT = _detect_pi_stream_profile()
+PI_MODEL_NAME, IS_LOW_POWER_PI, FRAME_INTERVAL_NORMAL, FRAME_INTERVAL_REMOTE, PI_STREAM_PROFILE_TEXT = _detect_pi_stream_profile()
 REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
 
@@ -498,11 +498,14 @@ def _encoder_worker():
             sw, sh = src.get_width(), src.get_height()
             is_16_9 = (sw / float(sh)) > 1.5
 
-            # 1:1 Durchreichung für 1280x720 (16:9) & 1024x768 (4:3); Full-HD (1920x1080) wird auf HD (1280x720) skaliert
-            if is_16_9 and (sw > 1280 or sh > 720):
-                target_size = (1280, 720)
-            elif (not is_16_9) and (sw > 1024 or sh > 768):
-                target_size = (1024, 768)
+            # Pi 3/2/Zero: eine Stufe niedriger auflösen (854x480 / 640x480) für flüssige ~11 FPS bei geringerer CPU-Last
+            if IS_LOW_POWER_PI:
+                max_w, max_h = (854, 480) if is_16_9 else (640, 480)
+            else:
+                max_w, max_h = (1280, 720) if is_16_9 else (1024, 768)
+
+            if sw > max_w or sh > max_h:
+                target_size = (max_w, max_h)
             else:
                 target_size = None
 
