@@ -1,7 +1,7 @@
 {
-  "version": "1.9.3",
+  "version": "1.9.4",
   "file": "VisionPi2000.hex",
-  "sha256": "c607560c705ac96281f710f4e33308716147583b0df501c4b23bf806311c5495",
+  "sha256": "c95ccaa65e8d79f0d8cb2e95f02aa90432c5939e366c56ef1c590ff00df41ef9",
   "fqbn": "arduino:avr:mega:cpu=atmega2560",
-  "built_at": "2026-12-22T07:49:02Z"
+  "built_at": "2026-12-22T09:05:50Z"
 }
