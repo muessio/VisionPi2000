@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.9.3 (Software-Hüllkurve CR3/R19/C30 + Energie-/Dauer-Gate + Schmitt-Trigger-Hysterese U21:A + langsame Baseline-Nachführung X64)
+// Version 1.9.4 (Piezo-Maximalwert auf 750 + Default 80 + uint32_t-Überlaufschutz für envLow + Software-Hüllkurve CR3/R19/C30)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.9.3";
+const char* FIRMWARE_VERSION = "1.9.4";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -67,9 +67,9 @@ const int piezoDebounceDelay = 500;     // Piezo-Sperrzeit nach Treffer/Fehlwurf
 unsigned long piezoHitTime = 0;
 bool piezoTriggered = false;
 bool piezoSensorEnabled = true;
-int piezoThreshold = 30;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 30, Bereich: 10..200, 1.1V-Ref)
+int piezoThreshold = 80;                // Dynamisch einstellbar über PIEZO:<Wert> (Standard: 80, Bereich: 10..750, 1.1V-Ref)
 const int PIEZO_THRESHOLD_MIN = 10;
-const int PIEZO_THRESHOLD_MAX = 200;
+const int PIEZO_THRESHOLD_MAX = 750;
 int32_t piezoBaselineX64 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x64, Alpha = 1/64)
 const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
 
@@ -722,7 +722,7 @@ void loop() {
     }
 
     int envVal = (int)(piezoEnvX16 >> 4);
-    int envLow = (piezoThreshold * (int)piezoEnvHystPct) / 100;
+    int envLow = (int)(((uint32_t)piezoThreshold * (uint32_t)piezoEnvHystPct) / 100UL);
     if (envLow < 4) envLow = 4;
     int pulseThr = piezoThreshold >> 1;
     if (pulseThr < 4) pulseThr = 4;
