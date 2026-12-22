@@ -1,5 +1,5 @@
 # Datei: web_streamer.py
-# Version: 1.2.8
+# Version: 1.2.9
 # Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
 
 import http.server
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.8"
+VERSION = "1.2.9"
 PORT = 8080
 
 def _detect_pi_stream_profile(model_override=None):
@@ -31,7 +31,7 @@ def _detect_pi_stream_profile(model_override=None):
 
     low = model.lower()
     if any(tag in low for tag in ("pi 3", "pi 2", "pi zero")):
-        return (model or "Raspberry Pi 3"), True, 0.09, 0.16, "~11 FPS • Kompakt-Auflösung (Pi-3-Profil)"
+        return (model or "Raspberry Pi 3"), True, 0.09, 0.16, "~11 FPS • 800x600 / 960x540 (Pi-3-Profil)"
     return (model or "Raspberry Pi 4+"), False, 0.09, 0.16, "~11 FPS • HD-Auflösung (Standard-Profil)"
 
 
@@ -498,9 +498,9 @@ def _encoder_worker():
             sw, sh = src.get_width(), src.get_height()
             is_16_9 = (sw / float(sh)) > 1.5
 
-            # Pi 3/2/Zero: eine Stufe niedriger auflösen (854x480 / 640x480) für flüssige ~11 FPS bei geringerer CPU-Last
+            # Pi 3/2/Zero: 800x600 (4:3) bzw. 960x540 (16:9, zwischen 854x480 und 1280x720) für flüssige ~11 FPS
             if IS_LOW_POWER_PI:
-                max_w, max_h = (854, 480) if is_16_9 else (640, 480)
+                max_w, max_h = (960, 540) if is_16_9 else (800, 600)
             else:
                 max_w, max_h = (1280, 720) if is_16_9 else (1024, 768)
 
