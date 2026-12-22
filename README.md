@@ -205,7 +205,7 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ### 22.12.2026 – Piezo-Hüllkurve & Energie-Gate (`v1.9.4`), 7-Schlag-Auto-Kalibrierung (`v1.6.3`), Grenzwerte `10–750` & Pi-3B/3B+-Stream-Profil (`v1.2.9`)
 
-- **Arduino-Firmware (`v1.9.4` – nach `v1.9.3`):**
+- **Arduino-Firmware (`v1.9.4`):**
   - **Software-Hüllkurvendetektor (`CR3 + R19 ∥ C30`):** Einweggleichrichtung mit sofortiger Ladung und exponentieller RC-Entladung (`τ = 33 ms`, Fixed-Point `x16`) sowie Schmitt-Trigger-Hysterese (Wiedereinschalten nach mind. `15 ms` unter ~55 % der Schwelle).
   - **Dauer- & Energie-Gate gegen Einzel-Spikes:** Ein Fehlwurf (`MISS:1`) wird erst ausgelöst, wenn der Schmitt-Trigger scharf ist, die Hüllkurve die Schwelle erreicht, mindestens **3 aktive Pulse** (`>= 50 %` Schwelle) über mind. **`1,2 ms`** anliegen und die auf `1×` Schwelle je Sample gedeckelte Burst-Energie mindestens **`2,5×` Schwelle** beträgt.
   - **Erweiterter Schwellwertbereich & Überlaufschutz:** Bereich auf **`10–750`**, Standardwert auf **`80`** angehoben und `envLow` auf `uint32_t` abgesichert.
@@ -213,19 +213,19 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 - **Hauptmenü (`visionpi.py` v1.3.8-main):**
   - **Proxy-Synchronisation:** Obergrenze in `ArduinoSerialProxy.set_piezo_threshold()` auf **`750`** angehoben sowie `DEFAULT_SETTINGS`, Initialwerte, Fallbacks und Re-Sync-Pfade einheitlich auf **`80`** gesetzt.
 - **Service-Menü (`game_service.py` v1.6.3):**
-  - **7-Schlag-Auto-Kalibrierung (`v1.6.2` / `v1.6.3`):** Erfasst 3 s Ruhe-Grundrauschen und **7 Referenz-Klopfer**. Nach dem Sortieren wird der kleinste Wert (**`MIN`**) verworfen, aus dem 2. und 3. kleinsten Wert (**`BASIS`**) der Mittelwert gebildet und mit Faktor **`0,55`** verrechnet (abgesichert durch `min_safe`, Low-SNR-Hinweis und harte Begrenzung auf `10–750`).
+  - **7-Schlag-Auto-Kalibrierung (`v1.6.3`):** Erfasst 3 s Ruhe-Grundrauschen und **7 Referenz-Klopfer**. Nach dem Sortieren wird der kleinste Wert (**`MIN`**) verworfen, aus dem 2. und 3. kleinsten Wert (**`BASIS`**) der Mittelwert gebildet und mit Faktor **`0,55`** verrechnet (abgesichert durch `min_safe`, Low-SNR-Hinweis und harte Begrenzung auf `10–750`).
   - **Farbige Ergebnisansicht & Freshness-Schutz (`v1.6.3`):** Zeigt alle 7 Einzelwerte als farblich markierte Karten (`BASIS` grün, `MIN` verworfen) und wertet im Kalibrierassistenten nur noch frische `PDBG:`-Pakete aus (`0,8 s`-Timeout verhindert hängengebliebene Peaks bei Aussetzern).
   - **Bugfixes (`v1.6.3`):** CSV-Reihenfolge beim Speichern nach `/boot/firmware/piezo_ref_log.csv` korrigiert (`max_peak` wird nun **vor** `_reset_piezo_max()` ausgelesen) und Regex-Escape-Sequenzen in den `pkill`-Aufrufen von `do_wps_connect()` und `_stop_hotspot_ap()` als Raw-Strings bereinigt.
 - **Web-Streamer (`web_streamer.py` v1.2.9):**
-  - **Optimiertes Raspberry-Pi-3B/3B+-Stream-Profil:** Streams auf Raspberry Pi 3B / 3B+ laufen nun mit **`~11 FPS`** (`0,09 s` normal, `0,16 s` im 5-Sekunden-Remote-Prioritätsfenster) in den abgestimmten Kompakt-Auflösungen **`800×600` (4:3)** und **`960×540` (16:9 qHD)** – schärfer als `640×480` / `854×480`, aber deutlich ressourcenschonender als die `1:1`-HD-Auflösung des Pi 4B.
+  - **Optimiertes Raspberry-Pi-3B/3B+-Stream-Profil:** Streams auf Raspberry Pi 3B / 3B+ laufen nun mit **`~11 FPS`** (`0,09 s` normal, `0,16 s` im 5-Sekunden-Remote-Prioritätsfenster) in den abgestimmten Kompakt-Auflösungen **`800×600` (4:3)** und **`960×540` (16:9 qHD)**.
 
 ### 21.12.2026 – Arduino-Firmware `v1.9.2` (High-Speed-Matrix-Scan & Hit-Lockout), OTA-Updates, Piezo-Live-Referenz & Pi-3-Stream-Optimierung
 
-- **Arduino-Firmware (`v1.9.2` – Stand nach `v1.9.0` & `v1.9.1`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
+- **Arduino-Firmware (`v1.9.2`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
   - **Hit-Sperrfenster gegen Nachhall-`MISS:1` (`v1.9.2`):** Im Piezo-Auswertungsblock greift nun zusätzlich `hitLockoutActive` (`lastHitTime > 0 && currentMillis - lastHitTime <= debounceDelay`). Direkt nach einem gültigen Matrixtreffer (`250 ms`) wird kein neuer Piezo-Trigger mehr scharfgeschaltet – verhindert falsche Fehlwürfe nach Treffern in engen/bereits belegten Segmenten.
   - **Bereinigter `MISS:1`-Pfad (`v1.9.2`):** Den redundanten `MISS:1`-Block nach `PDBG:` entfernt, sodass die Fehlwurf-Entscheidung sauber an einer einzigen Stelle im High-Speed-`piezoTriggered`-Pfad liegt.
   - **High-Speed-Matrix-Scan & Port-Register (`v1.9.1`):** Einschwingzeit auf `75 µs` (`matrixSettleUs = 75`) reduziert, direkte Port-Register-Abfragen (`colPortIn`/`colBitMask`) sowie Validitäts-Cache (`segValid`) ergänzt und während des `130-ms`-Piezo-Fensters einen exklusiven High-Speed-Scan ohne Nebenaufgaben aktiviert.
-  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`, `v1.9.0`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
+  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
   - **Automatisierte `.hex`-Builds:** Bei jedem Push auf `Arduino_Mega/Arduino-MEGA-2560_Schnittstellen_VisionPi2000.ino` (in `main` oder `stable`) kompiliert GitHub Actions den Sketch per `arduino-cli` für den ATmega2560 und legt `Arduino_Mega/build/VisionPi2000.hex` sowie `arduino_version.json` (inkl. Version und SHA256-Hash) direkt im Branch ab (inkl. `concurrency`-Schutz und `git pull --rebase`).
 - **Hauptmenü (`visionpi.py` v1.3.7):**
   - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Service-Menü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnose-Panel und schaltet nach dem Schließen der Web-Diagnose nach ca. 12 Sekunden selbstständig wieder auf `PDBG:OFF`.
