@@ -217,7 +217,6 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 - **Service-Menü (`game_service.py` v1.6.4):**
   - **Dual-Homed LAN/WLAN-Erkennung (`eth*` / `en*`):** Prüft den LAN-Status jetzt immer parallel zu WLAN statt nur als Fallback. Bei aktivem LAN + WLAN zeigt die Kopfzeile ausschließlich die erreichbare LAN-IP und markiert das parallele WLAN als `Standby` (`Verbunden (LAN): <LAN-IP>  •  WLAN (<SSID>): Standby`), während die Detailzeile LAN-Link sowie WLAN-Protokoll und Funkwerte auflistet.
   - **Korrekter Live-Traffic & Watchdog-Schutz:** Bei aktivem LAN misst der Live-Traffic direkt das LAN-Interface statt des ruhenden WLANs; `_get_iface_ip()` fällt nicht mehr auf Fremd-Interfaces (`hostname -I`) zurück, und der WLAN-Watchdog löst bei aktivem LAN keinen falschen Offline-Hinweis aus.
-- **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):** Unverändert beibehalten.
 - **Dokumentation (`README.md`):** LAN-Empfehlung für Webstream und Online-Spiel beim Raspberry Pi 3B (2,4-GHz-WLAN) ergänzt.
 
 ### 22.12.2026 – MAX7219-Digit-Refresh (`v1.9.5`), Piezo-Hüllkurve & Energie-Gate (`v1.9.4`), 7-Schlag-Auto-Kalibrierung (`v1.6.3`) & Pi-3B/3B+-Stream-Profil (`v1.2.9`)
