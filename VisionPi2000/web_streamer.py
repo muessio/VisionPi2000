@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.2.9
-# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote & Live-Systemdiagnose)
+# Version: 1.3.0
+# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
 
 import http.server
 import socketserver
@@ -16,11 +16,48 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.2.9"
+VERSION = "1.3.0"
 PORT = 8080
 
-def _detect_pi_stream_profile(model_override=None):
-    """Erkennt das Raspberry-Pi-Modell einmalig (Read-Only) und wählt passende Stream-FPS & Auflösung."""
+# 4-stufige netzwerkabhängige Stream-Profile (unabhängig vom Pi-Modell)
+# Stufe 1 = Maximal (LAN / starkes 5 GHz), Stufe 4 = Notbetrieb (schwaches WLAN)
+STREAM_TIERS = {
+    1: {
+        "name": "Maximal",
+        "size_16_9": (1280, 720),
+        "size_4_3": (1024, 768),
+        "interval": 0.09,   # ~11 FPS
+        "fps_text": "~11 FPS",
+    },
+    2: {
+        "name": "Standard",
+        "size_16_9": (960, 540),
+        "size_4_3": (800, 600),
+        "interval": 0.125,  # ~8 FPS
+        "fps_text": "~8 FPS",
+    },
+    3: {
+        "name": "Sparsam",
+        "size_16_9": (800, 450),
+        "size_4_3": (640, 480),
+        "interval": 0.20,   # ~5 FPS
+        "fps_text": "~5 FPS",
+    },
+    4: {
+        "name": "Notbetrieb",
+        "size_16_9": (640, 360),
+        "size_4_3": (640, 480),
+        "interval": 0.33,   # ~3 FPS
+        "fps_text": "~3 FPS",
+    },
+}
+
+NET_CHECK_INTERVAL = 10.0      # Sekunden zwischen Netzwerk-Checks (nur bei aktiven Clients)
+UPGRADE_HYSTERESIS_COUNT = 2   # Erst nach 2 stabilen Messungen hochstufen (Runterstufen sofort)
+
+
+def _detect_pi_model(model_override=None):
+    """Liest das Raspberry-Pi-Modell einmalig (Read-Only) für Diagnosezwecke aus."""
     model = str(model_override or "").strip()
     if not model:
         try:
@@ -30,12 +67,14 @@ def _detect_pi_stream_profile(model_override=None):
             model = ""
 
     low = model.lower()
-    if any(tag in low for tag in ("pi 3", "pi 2", "pi zero")):
-        return (model or "Raspberry Pi 3"), True, 0.09, 0.16, "~11 FPS • 800x600 / 960x540 (Pi-3-Profil)"
-    return (model or "Raspberry Pi 4+"), False, 0.09, 0.16, "~11 FPS • HD-Auflösung (Standard-Profil)"
+    is_low_power = any(tag in low for tag in ("pi 3", "pi 2", "pi zero"))
+    return (model or ("Raspberry Pi 3" if is_low_power else "Raspberry Pi 4+")), is_low_power
 
 
-PI_MODEL_NAME, IS_LOW_POWER_PI, FRAME_INTERVAL_NORMAL, FRAME_INTERVAL_REMOTE, PI_STREAM_PROFILE_TEXT = _detect_pi_stream_profile()
+PI_MODEL_NAME, IS_LOW_POWER_PI = _detect_pi_model()
+FRAME_INTERVAL_NORMAL = STREAM_TIERS[2]["interval"]
+FRAME_INTERVAL_REMOTE = 0.16
+PI_STREAM_PROFILE_TEXT = "Auto • Initialisierung..."
 REMOTE_PRIORITY_WINDOW = 5.0   # Sekunden mit gedrosseltem Stream für flüssige Bedienung
 MAX_CLIENTS = 2
 
@@ -48,6 +87,16 @@ frame_condition = threading.Condition()
 
 active_clients = 0
 clients_lock = threading.Lock()
+
+_net_lock = threading.Lock()
+_net_wakeup = threading.Event()
+_net_state = {
+    "base_tier": 2,
+    "upgrade_streak": 0,
+    "is_lan": False,
+    "link_desc": "Initialisierung...",
+    "last_probe": 0.0,
+}
 
 _write_surface = None
 _ready_surface = None
@@ -152,6 +201,206 @@ def _find_sys_bin(name):
     return name
 
 
+def _is_lan_active():
+    """Prüft rein Read-Only über /sys/class/net, ob ein kabelgebundenes LAN-Interface aktiv ist."""
+    net_dir = "/sys/class/net"
+    if not os.path.isdir(net_dir):
+        return False
+    try:
+        for iface in os.listdir(net_dir):
+            if not (iface.startswith("eth") or iface.startswith("en")):
+                continue
+            state_path = os.path.join(net_dir, iface, "operstate")
+            carrier_path = os.path.join(net_dir, iface, "carrier")
+            try:
+                with open(state_path, "r", encoding="utf-8", errors="ignore") as f:
+                    oper = f.read().strip().lower()
+                if oper == "up":
+                    return True
+                if oper == "unknown" and os.path.isfile(carrier_path):
+                    with open(carrier_path, "r", encoding="utf-8", errors="ignore") as f:
+                        if f.read().strip() == "1":
+                            return True
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
+
+def _parse_iw_link_metrics(iw_stdout):
+    """Extrahiert Frequenz (MHz), Signal (dBm) und TX-Bitrate (MBit/s) aus 'iw dev wlan0 link'."""
+    out = str(iw_stdout or "")
+    if "Connected to " not in out:
+        return None
+
+    freq_mhz = None
+    signal_dbm = None
+    tx_mbps = None
+
+    m_freq = re.search(r'freq:\s*([0-9]+)', out)
+    if m_freq:
+        freq_mhz = int(m_freq.group(1))
+
+    m_sig = re.search(r'signal:\s*(-?[0-9]+)\s*dBm', out)
+    if m_sig:
+        signal_dbm = int(m_sig.group(1))
+
+    m_tx = re.search(r'tx bitrate:\s*([0-9]+(?:\.[0-9]+)?)\s*([kMG])?Bit/s', out, re.IGNORECASE)
+    if m_tx:
+        val = float(m_tx.group(1))
+        unit = (m_tx.group(2) or "M").upper()
+        if unit == "K":
+            tx_mbps = val / 1000.0
+        elif unit == "G":
+            tx_mbps = val * 1000.0
+        else:
+            tx_mbps = val
+
+    return {
+        "freq_mhz": freq_mhz,
+        "signal_dbm": signal_dbm,
+        "tx_mbps": tx_mbps,
+    }
+
+
+def _classify_network_tier(is_lan, wifi_metrics):
+    """Bestimmt die Basis-Stufe (1..4) und eine kompakte Link-Beschreibung anhand LAN/WLAN-Messwerten."""
+    if is_lan:
+        return 1, "LAN"
+
+    if not wifi_metrics:
+        return 2, "Standard"
+
+    freq_mhz = wifi_metrics.get("freq_mhz")
+    signal_dbm = wifi_metrics.get("signal_dbm")
+    tx_mbps = wifi_metrics.get("tx_mbps")
+    is_5ghz = (freq_mhz is not None and freq_mhz >= 5000)
+
+    band_txt = "5 GHz" if is_5ghz else "2,4 GHz"
+    details = []
+    if tx_mbps is not None:
+        tx_str = f"{int(round(tx_mbps))} MBit/s" if tx_mbps >= 10.0 else f"{tx_mbps:.1f} MBit/s".replace(".", ",")
+        details.append(tx_str)
+    if signal_dbm is not None:
+        details.append(f"{signal_dbm} dBm")
+    link_desc = f"{band_txt} ({', '.join(details)})" if details else band_txt
+
+    if (tx_mbps is not None and tx_mbps < 24.0) or (signal_dbm is not None and signal_dbm < -75):
+        return 4, link_desc
+
+    if is_5ghz:
+        if (tx_mbps is not None and tx_mbps >= 150.0) and (signal_dbm is None or signal_dbm >= -68):
+            return 1, link_desc
+        if (tx_mbps is None or tx_mbps >= 54.0) and (signal_dbm is None or signal_dbm >= -75):
+            return 2, link_desc
+        return 3, link_desc
+
+    # 2,4 GHz
+    if (tx_mbps is None or tx_mbps >= 54.0) and (signal_dbm is None or signal_dbm >= -65):
+        return 2, link_desc
+    return 3, link_desc
+
+
+def _probe_network_once(force_apply=False):
+    """Führt genau eine Read-Only-Netzwerkmessung durch und aktualisiert die Basis-Stufe mit Hysterese."""
+    is_lan = _is_lan_active()
+    wifi_metrics = None
+    if not is_lan:
+        try:
+            iw_res = subprocess.run(
+                [_find_sys_bin("iw"), "dev", "wlan0", "link"],
+                capture_output=True, text=True, timeout=2
+            )
+            wifi_metrics = _parse_iw_link_metrics(iw_res.stdout or "")
+        except Exception:
+            wifi_metrics = None
+
+    raw_tier, link_desc = _classify_network_tier(is_lan, wifi_metrics)
+    now = time.time()
+
+    with _net_lock:
+        cur_tier = _net_state["base_tier"]
+        if force_apply or _net_state["last_probe"] == 0.0:
+            _net_state["base_tier"] = raw_tier
+            _net_state["upgrade_streak"] = 0
+        elif raw_tier > cur_tier:
+            # Runterstufen sofort
+            _net_state["base_tier"] = raw_tier
+            _net_state["upgrade_streak"] = 0
+        elif raw_tier < cur_tier:
+            # Hochstufen erst nach UPGRADE_HYSTERESIS_COUNT stabilen Messungen
+            _net_state["upgrade_streak"] += 1
+            if _net_state["upgrade_streak"] >= UPGRADE_HYSTERESIS_COUNT:
+                _net_state["base_tier"] = raw_tier
+                _net_state["upgrade_streak"] = 0
+        else:
+            _net_state["upgrade_streak"] = 0
+
+        _net_state["is_lan"] = is_lan
+        _net_state["link_desc"] = link_desc
+        _net_state["last_probe"] = now
+
+    return _get_effective_stream_config()
+
+
+def _get_effective_stream_config():
+    """Liefert (tier_id, tier_dict, profile_text) inkl. automatischer 2-Client-Drosselung im WLAN."""
+    with _net_lock:
+        base_tier = _net_state["base_tier"]
+        is_lan = _net_state["is_lan"]
+        link_desc = _net_state["link_desc"]
+
+    clients = active_clients
+    eff_tier = base_tier
+    multi_client_downshift = False
+    if (not is_lan) and clients >= 2 and eff_tier < 4:
+        eff_tier += 1
+        multi_client_downshift = True
+
+    tier_cfg = STREAM_TIERS[eff_tier]
+    w16, h16 = tier_cfg["size_16_9"]
+    w43, h43 = tier_cfg["size_4_3"]
+    extra_txt = ", 2 Clients" if multi_client_downshift else ""
+    profile_text = (
+        f"Auto • {link_desc}{extra_txt} → "
+        f"{w16}x{h16} / {w43}x{h43} @ {tier_cfg['fps_text']}"
+    )
+    return eff_tier, tier_cfg, profile_text
+
+
+def _net_monitor_worker():
+    """Hintergrund-Thread für adaptive Skalierung: prüft nur alle 10s, solange Clients aktiv sind."""
+    try:
+        _probe_network_once(force_apply=True)
+    except Exception:
+        pass
+
+    while True:
+        if active_clients <= 0:
+            _net_wakeup.wait(timeout=5.0)
+            _net_wakeup.clear()
+            if active_clients <= 0:
+                continue
+            # Beim ersten neuen Client direkt frisch messen, falls letzte Messung älter als 10s
+            with _net_lock:
+                age = time.time() - _net_state["last_probe"]
+            if age >= NET_CHECK_INTERVAL:
+                try:
+                    _probe_network_once(force_apply=False)
+                except Exception:
+                    pass
+            continue
+
+        _net_wakeup.wait(timeout=NET_CHECK_INTERVAL)
+        _net_wakeup.clear()
+        if active_clients > 0:
+            try:
+                _probe_network_once(force_apply=False)
+            except Exception:
+                pass
+
+
 def _format_uptime(seconds):
     sec = max(0, int(seconds))
     days, rem = divmod(sec, 86400)
@@ -196,6 +445,15 @@ def _decode_throttled(hex_val):
 
 def collect_system_diagnostics():
     """Sammelt reine Live-Telemetrie des Raspberry Pi & Automaten (100% Read-Only, 0 SD-Schreibzugriffe)."""
+    with _net_lock:
+        probe_age = time.time() - _net_state["last_probe"]
+    if probe_age >= NET_CHECK_INTERVAL:
+        try:
+            _probe_network_once(force_apply=(_net_state["last_probe"] == 0.0))
+        except Exception:
+            pass
+    _, _, current_profile_text = _get_effective_stream_config()
+
     diag = {
         "cpu_temp_c": None,
         "cpu_temp_text": "--",
@@ -241,7 +499,7 @@ def collect_system_diagnostics():
         "piezo_max_peak_mv": None,
         "piezo_last_snapshot": "",
         "pi_model": PI_MODEL_NAME,
-        "stream_profile": PI_STREAM_PROFILE_TEXT,
+        "stream_profile": current_profile_text,
         "stream_clients": active_clients,
         "versions": {}
     }
@@ -498,11 +756,8 @@ def _encoder_worker():
             sw, sh = src.get_width(), src.get_height()
             is_16_9 = (sw / float(sh)) > 1.5
 
-            # Pi 3/2/Zero: 800x600 (4:3) bzw. 960x540 (16:9, zwischen 854x480 und 1280x720) für flüssige ~11 FPS
-            if IS_LOW_POWER_PI:
-                max_w, max_h = (960, 540) if is_16_9 else (800, 600)
-            else:
-                max_w, max_h = (1280, 720) if is_16_9 else (1024, 768)
+            _, tier_cfg, _ = _get_effective_stream_config()
+            max_w, max_h = tier_cfg["size_16_9"] if is_16_9 else tier_cfg["size_4_3"]
 
             if sw > max_w or sh > max_h:
                 target_size = (max_w, max_h)
@@ -1181,6 +1436,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                         self.end_headers()
                         return
                     active_clients += 1
+                _net_wakeup.set()
 
                 try:
                     self.connection.settimeout(5.0)
@@ -1240,6 +1496,8 @@ def background_server():
 
 
 def start_streaming_thread():
+    t_net = threading.Thread(target=_net_monitor_worker, daemon=True)
+    t_net.start()
     t_enc = threading.Thread(target=_encoder_worker, daemon=True)
     t_enc.start()
     t_srv = threading.Thread(target=background_server, daemon=True)
@@ -1252,8 +1510,9 @@ def update_stream_frame(screen):
         return
 
     now = time.time()
+    _, tier_cfg, _ = _get_effective_stream_config()
     in_remote_window = (now - _last_remote_press_time) < REMOTE_PRIORITY_WINDOW
-    interval = FRAME_INTERVAL_REMOTE if in_remote_window else FRAME_INTERVAL_NORMAL
+    interval = max(tier_cfg["interval"], FRAME_INTERVAL_REMOTE) if in_remote_window else tier_cfg["interval"]
 
     if (not _force_next_frame) and (now - _last_capture_time < interval):
         return
