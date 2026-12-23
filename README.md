@@ -207,7 +207,11 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 ### 23.12.2026 – Adaptive Netzwerk-Skalierung im Web-Streamer (`v1.3.0`) & Dual-Homed LAN/WLAN-Anzeige im Service-Menü (`v1.6.4`)
 
 - **Web-Streamer (`web_streamer.py` v1.3.0):**
-  - **4-stufige netzwerkabhängige Skalierung (statt starrer Modell-Weiche):** Passt Auflösung und Bildrate automatisch anhand LAN-Status, Frequenzband, TX-Bitrate und Signalpegel an (`Maximal`: `1280×720` / `1024×768` @ `~11 FPS` bei LAN oder starkem 5 GHz; `Standard`: `960×540` / `800×600` @ `~8 FPS` bei gutem 2,4 GHz; `Sparsam`: `800×450` / `640×480` @ `~5 FPS`; `Notbetrieb`: `640×360` / `640×480` @ `~3 FPS`).
+  - **4-stufige netzwerkabhängige Skalierung (statt starrer Modell-Weiche):** Passt Auflösung (jeweils `16:9` / `4:3`) und Bildrate automatisch anhand von LAN-Status, Frequenzband, TX-Bitrate und Signalpegel an:
+    - **Stufe 1 – Maximal (`~11 FPS`):** `1280×720` (16:9) / `1024×768` (4:3) – bei **LAN** oder starkem **5-GHz-WLAN** (`≥ 150 MBit/s` & `≥ -68 dBm`).
+    - **Stufe 2 – Standard (`~8 FPS`):** `960×540` (16:9) / `800×600` (4:3) – bei gutem **2,4-GHz-WLAN** (`≥ 54 MBit/s` & `≥ -65 dBm`) oder mittlerem **5-GHz-WLAN**.
+    - **Stufe 3 – Sparsam (`~5 FPS`):** `800×450` (16:9) / `640×480` (4:3) – bei schwächerem WLAN (`24–53 MBit/s` oder `-66` bis `-75 dBm`).
+    - **Stufe 4 – Notbetrieb (`~3 FPS`):** `640×360` (16:9) / `640×480` (4:3) – bei sehr schwachem WLAN (`< 24 MBit/s` oder `< -75 dBm`).
   - **10-Sekunden-Monitor, Hysterese & 2-Client-Drosselung:** Läuft nur bei aktiven Zuschauern im Hintergrund; Stufenwechsel erfolgen ohne Verbindungsabriss im laufenden MJPEG-Stream. Bei 2 gleichzeitigen WLAN-Clients wird automatisch eine Stufe tiefer geschaltet.
   - **Diagnose-Anzeige:** *Stream-Profil* zeigt Band, Link-Rate, Signal und aktives Zielprofil live an.
 - **Service-Menü (`game_service.py` v1.6.4):**
