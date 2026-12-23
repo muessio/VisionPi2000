@@ -1,5 +1,5 @@
 # Datei: game_service.py
-# Version: 1.6.3
+# Version: 1.6.4
 # Service-, WLAN- & Update-Menü im VisionPi2000 Cyber-Circuit-Design (4:3 & 16:9 Support)
 
 import pygame
@@ -22,7 +22,7 @@ try:
 except ImportError:
     qrcode = None
 
-VERSION = "1.6.3"
+VERSION = "1.6.4"
 GAMES = ["Service-Menü"]
 OPTIONS = ["Einstellungen & Update", "WLAN & Einrichtung", "Display & Lampen", "Matrix", "Sensoren", "Chip-Test"]
 
@@ -244,8 +244,8 @@ def _chan_to_band_str(chan_str):
     return f"Kanal {ch}"
 
 
-def _get_iface_ip(iface):
-    """Liest die IPv4-Adresse eines bestimmten Netzwerk-Interfaces schnell aus."""
+def _get_iface_ip(iface, allow_fallback=False):
+    """Liest die IPv4-Adresse eines bestimmten Netzwerk-Interfaces (ohne Fremd-Interface-Fallback)."""
     try:
         res = subprocess.run(
             [_find_bin("ip"), "-4", "-o", "addr", "show", iface],
@@ -256,13 +256,57 @@ def _get_iface_ip(iface):
             return m.group(1)
     except Exception:
         pass
+    if allow_fallback:
+        try:
+            ip_res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2)
+            if ip_res.stdout:
+                return ip_res.stdout.split()[0]
+        except Exception:
+            pass
+    return "Keine IP"
+
+
+def _get_active_lan_info():
+    """Erkennt ein aktives LAN-Interface (eth* / en*) inkl. IPv4 und Link-Speed (analog web_streamer.py)."""
+    net_dir = "/sys/class/net"
+    if not os.path.isdir(net_dir):
+        return False, "", "Keine IP", ""
     try:
-        ip_res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2)
-        if ip_res.stdout:
-            return ip_res.stdout.split()[0]
+        for iface in sorted(os.listdir(net_dir)):
+            if not (iface.startswith("eth") or iface.startswith("en")):
+                continue
+            state_path = os.path.join(net_dir, iface, "operstate")
+            carrier_path = os.path.join(net_dir, iface, "carrier")
+            is_up = False
+            try:
+                with open(state_path, "r", encoding="utf-8", errors="ignore") as f:
+                    oper = f.read().strip().lower()
+                if oper == "up":
+                    is_up = True
+                elif oper == "unknown" and os.path.isfile(carrier_path):
+                    with open(carrier_path, "r", encoding="utf-8", errors="ignore") as f:
+                        if f.read().strip() == "1":
+                            is_up = True
+            except Exception:
+                continue
+            if not is_up:
+                continue
+
+            lan_ip = _get_iface_ip(iface, allow_fallback=False)
+            speed_str = ""
+            speed_path = os.path.join(net_dir, iface, "speed")
+            if os.path.isfile(speed_path):
+                try:
+                    with open(speed_path, "r", encoding="utf-8", errors="ignore") as f:
+                        spd = int(f.read().strip())
+                    if spd > 0:
+                        speed_str = f"Link: {spd} MBit/s"
+                except Exception:
+                    pass
+            return True, iface, lan_ip, speed_str
     except Exception:
         pass
-    return "Keine IP"
+    return False, "", "Keine IP", ""
 
 
 def _read_iface_bytes(iface):
@@ -484,13 +528,16 @@ def _get_active_wifi_protocol(scan_security="", ssid=""):
     return _classify_wifi_protocol(key_mgmt=nm_km, scan_security=scan_security, wpa_cli_km="")
 
 def get_network_details(prev_stats=None):
-    """Liefert kompakte Live-Netzwerkdaten (WLAN Protokoll, Band/Kanal/Link/Signal, LAN-Fallback & Live-Traffic)."""
+    """Liefert kompakte Live-Netzwerkdaten (WLAN Protokoll, Band/Kanal/Link/Signal, LAN-Status & Live-Traffic)."""
     now = time.time()
     info = {
         "connected": False,
         "iface": "",
         "ssid": "",
         "ip": "Keine IP",
+        "lan_connected": False,
+        "lan_iface": "",
+        "lan_ip": "Keine IP",
         "protocol": "",
         "protocol_level": "none",
         "headline": "Nicht verbunden",
@@ -499,6 +546,7 @@ def get_network_details(prev_stats=None):
         "stats": None
     }
 
+    wifi_connected = False
     ssid = ""
     band_str = ""
     link_str = ""
@@ -514,8 +562,7 @@ def get_network_details(prev_stats=None):
         out_txt = iw_res.stdout or ""
         if "Connected to " in out_txt:
             ssid, band_str, link_str, signal_str = _parse_iw_link(out_txt)
-            info["connected"] = True
-            info["iface"] = "wlan0"
+            wifi_connected = True
     except Exception:
         pass
 
@@ -523,8 +570,7 @@ def get_network_details(prev_stats=None):
     nm_info = _get_nmcli_wifi_info()
     if nm_info:
         nm_ssid, nm_band, nm_link, nm_sig, nm_sec = nm_info
-        info["connected"] = True
-        info["iface"] = "wlan0"
+        wifi_connected = True
         scan_sec = nm_sec
         if not ssid:
             ssid = nm_ssid
@@ -535,46 +581,61 @@ def get_network_details(prev_stats=None):
         if not signal_str:
             signal_str = nm_sig
 
-    if info["connected"] and info["iface"] == "wlan0":
-        ip = _get_iface_ip("wlan0")
+    wifi_ip = "Keine IP"
+    proto_label = ""
+    proto_level = "none"
+    wifi_details = ""
+    if wifi_connected:
+        wifi_ip = _get_iface_ip("wlan0", allow_fallback=False)
         proto_label, proto_level = _get_active_wifi_protocol(scan_security=scan_sec, ssid=ssid)
-        info["ssid"] = ssid or "WLAN"
-        info["ip"] = ip
+        ssid = ssid or "WLAN"
+        parts = [p for p in (band_str, link_str, signal_str) if p]
+        wifi_details = "  •  ".join(parts) if parts else "WLAN aktiv"
+
+    # 3. LAN-Status (eth* / en*) immer prüfen – auch bei parallelem WLAN (Dual-Homed)
+    lan_active, lan_iface, lan_ip, lan_speed_str = _get_active_lan_info()
+    info["lan_connected"] = lan_active
+    info["lan_iface"] = lan_iface
+    info["lan_ip"] = lan_ip
+
+    if lan_active and wifi_connected:
+        # LAN hat im Linux-Routing (Metrik) Vorrang -> LAN-IP nach vorn & Live-Traffic auf LAN messen
+        info["connected"] = True
+        info["iface"] = lan_iface
+        info["ssid"] = ssid
+        info["ip"] = lan_ip if lan_ip != "Keine IP" else wifi_ip
+        info["protocol"] = "LAN (Aktiv)"
+        info["protocol_level"] = "lan"
+        info["headline"] = f"Verbunden (LAN): {lan_ip}  •  WLAN ({ssid}): {wifi_ip}"
+        det_parts = []
+        if lan_speed_str:
+            det_parts.append(f"LAN {lan_speed_str}")
+        else:
+            det_parts.append(f"LAN ({lan_iface})")
+        if proto_label:
+            det_parts.append(f"WLAN: {proto_label}")
+        if wifi_details:
+            det_parts.append(wifi_details)
+        info["details"] = "  •  ".join(det_parts)
+    elif lan_active:
+        info["connected"] = True
+        info["iface"] = lan_iface
+        info["ip"] = lan_ip
+        info["protocol"] = "LAN (Kabel)"
+        info["protocol_level"] = "lan"
+        info["headline"] = f"Verbunden (LAN / {lan_iface})  •  IP: {lan_ip}"
+        info["details"] = f"Kabelverbindung ({lan_iface})  •  {lan_speed_str}" if lan_speed_str else f"Kabelverbindung ({lan_iface})"
+    elif wifi_connected:
+        info["connected"] = True
+        info["iface"] = "wlan0"
+        info["ssid"] = ssid
+        info["ip"] = wifi_ip
         info["protocol"] = proto_label
         info["protocol_level"] = proto_level
-        info["headline"] = f"Verbunden ({info['ssid']})  •  IP: {ip}"
-        parts = [p for p in (band_str, link_str, signal_str) if p]
-        info["details"] = "  •  ".join(parts) if parts else "WLAN aktiv"
+        info["headline"] = f"Verbunden ({ssid})  •  IP: {wifi_ip}"
+        info["details"] = wifi_details
 
-    # 3. LAN-Fallback (eth0), falls Kabel eingesteckt ist
-    if not info["connected"]:
-        try:
-            oper = ""
-            if os.path.exists("/sys/class/net/eth0/operstate"):
-                with open("/sys/class/net/eth0/operstate", "r") as f:
-                    oper = f.read().strip()
-            if oper == "up":
-                ip = _get_iface_ip("eth0")
-                speed_str = ""
-                if os.path.exists("/sys/class/net/eth0/speed"):
-                    try:
-                        with open("/sys/class/net/eth0/speed", "r") as f:
-                            spd = int(f.read().strip())
-                        if spd > 0:
-                            speed_str = f"Link: {spd} MBit/s"
-                    except Exception:
-                        pass
-                info["connected"] = True
-                info["iface"] = "eth0"
-                info["ip"] = ip
-                info["protocol"] = "LAN (Kabel)"
-                info["protocol_level"] = "lan"
-                info["headline"] = f"Verbunden (LAN / eth0)  •  IP: {ip}"
-                info["details"] = f"Kabelverbindung (eth0)  •  {speed_str}" if speed_str else "Kabelverbindung (eth0)"
-        except Exception:
-            pass
-
-    # 4. Live-Traffic aus /sys/class/net/<iface>/statistics berechnen
+    # 4. Live-Traffic aus /sys/class/net/<iface>/statistics berechnen (bei LAN+WLAN über das aktive LAN-Interface)
     if info["connected"] and info["iface"]:
         rx, tx = _read_iface_bytes(info["iface"])
         if rx is not None and tx is not None:
@@ -591,7 +652,6 @@ def get_network_details(prev_stats=None):
                 info["traffic"] = "Live-Traffic: ↓ 0,0 MBit/s  ↑ 0,0 MBit/s"
 
     return info
-
 def get_wifi_status():
     return get_network_details()["headline"]
 
@@ -2919,7 +2979,8 @@ def run_game(screen, ser, display, players, game_name, option_name, mode_name):
             card_w = int(box_w * 0.88)
             card_x = box_x + (box_w - card_w) // 2
             wd_state = getattr(pygame, "_vp2000_wifi_state", None) or {}
-            is_zombie = bool(net_info["connected"] and net_info.get("iface") == "wlan0" and wd_state.get("gw_ok") is False)
+            has_lan = bool(net_info.get("lan_connected"))
+            is_zombie = bool(net_info["connected"] and net_info.get("iface") == "wlan0" and wd_state.get("gw_ok") is False and not has_lan)
             is_connected = net_info["connected"] and not is_zombie
 
             # Karte 1: Aktueller Verbindungsstatus inkl. Protokoll-Badge (WPA / WPA2 / WPA3), Funkdaten & Live-Traffic
