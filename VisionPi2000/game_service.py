@@ -606,7 +606,10 @@ def get_network_details(prev_stats=None):
         info["ip"] = lan_ip if lan_ip != "Keine IP" else wifi_ip
         info["protocol"] = "LAN (Aktiv)"
         info["protocol_level"] = "lan"
-        info["headline"] = f"Verbunden (LAN): {lan_ip}  •  WLAN ({ssid}): {wifi_ip}"
+        if lan_ip != "Keine IP":
+            info["headline"] = f"Verbunden (LAN): {lan_ip}  •  WLAN ({ssid}): Standby"
+        else:
+            info["headline"] = f"Verbunden (LAN): {lan_ip}  •  WLAN ({ssid}): {wifi_ip}"
         det_parts = []
         if lan_speed_str:
             det_parts.append(f"LAN {lan_speed_str}")
@@ -652,6 +655,8 @@ def get_network_details(prev_stats=None):
                 info["traffic"] = "Live-Traffic: ↓ 0,0 MBit/s  ↑ 0,0 MBit/s"
 
     return info
+
+
 def get_wifi_status():
     return get_network_details()["headline"]
 
