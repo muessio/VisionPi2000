@@ -162,7 +162,7 @@ sudo chown -R visionpi2000:visionpi2000 "$TARGET_DIR"
 # =====================================================================
 echo "Wende RAM-, Journal- und WLAN-Optimierungen dauerhaft auf das System an..."
 
-# 11.1 WLAN-Ländercode (DE), USB-Stabilität (Pi 3B FIQ-Fix & Autosuspend), HDMI-Hotplug (Pi 3/4/5), USB-Stromfreigabe (Pi 1-5) & Pi-3B-Audio-Fix verankern
+# 11.1 WLAN-Ländercode (DE), USB-Stabilität, HDMI-Hotplug (Pi 3/4/5), USB-Stromfreigabe (Pi 1-5) & Pi-3-Fixes ([pi3]-Filter) verankern
 CMDLINE_FILE="$BOOT_DIR/cmdline.txt"
 if [ -f "$CMDLINE_FILE" ]; then
     # Vorhandenes vc4.force_hotplug ggf. auf 3 (beide HDMI-Ports) aktualisieren
@@ -170,7 +170,13 @@ if [ -f "$CMDLINE_FILE" ]; then
         sudo sed -i '1 s/vc4\.force_hotplug=[^[:space:]]*/vc4.force_hotplug=3/g' "$CMDLINE_FILE"
     fi
 
-    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "dwc_otg.fiq_enable=0" "dwc_otg.fiq_fsm_enable=0" "vc4.force_hotplug=3"; do
+    # dwc_otg.fiq_enable=0 / dwc_otg.fiq_fsm_enable=0 ggf. entfernen (Hardware-USB-FIQ bleibt auf Pi 3B/3B+ aktiv -> weniger SoftIRQ-Last & bessere WLAN-Latenz; dwc_otg wird auf Pi 4B/5 ohnehin nicht genutzt)
+    if grep -qE "dwc_otg\.fiq_(fsm_)?enable=0" "$CMDLINE_FILE"; then
+        echo "Entferne dwc_otg.fiq_enable=0 / dwc_otg.fiq_fsm_enable=0 aus $CMDLINE_FILE..."
+        sudo sed -i -E '1 s/[[:space:]]*dwc_otg\.fiq_(fsm_)?enable=0//g; 1 s/[[:space:]]+/ /g; 1 s/^[[:space:]]+//; 1 s/[[:space:]]+$//' "$CMDLINE_FILE"
+    fi
+
+    for param in "usbcore.autosuspend=-1" "cfg80211.ieee80211_regdom=DE" "vc4.force_hotplug=3"; do
         key="${param%%=*}="
         if ! grep -q "$key" "$CMDLINE_FILE"; then
             echo "Setze Kernel-Parameter $param in $CMDLINE_FILE..."
@@ -200,14 +206,15 @@ if [ -f "$CONFIG_FILE" ]; then
         fi
     fi
 
-    # Pi-3B-spezifischer Analog-Audio-Fix (verhindert Klinken-Fiepen, lässt Pi 4/5 unberührt)
-    if ! grep -q "^audio_pwm_mode=1" "$CONFIG_FILE" || ! grep -q "^disable_audio_dither=1" "$CONFIG_FILE"; then
-        echo "Konfiguriere Pi-3B-Audio-Parameter (audio_pwm_mode=1, disable_audio_dither=1) in $CONFIG_FILE..."
+    # Pi-3B/3B+-spezifische Boot-Parameter im [pi3]-Abschnitt (Audio-Fix & Hardware-Bluetooth-Aus für freie 2,4-GHz-Antenne; wird vom Bootloader nur auf Pi 3 ausgewertet, lässt Pi 4B/5 unberührt)
+    if ! grep -q "^audio_pwm_mode=1" "$CONFIG_FILE" || ! grep -q "^disable_audio_dither=1" "$CONFIG_FILE" || ! grep -q "^dtoverlay=disable-bt" "$CONFIG_FILE"; then
+        echo "Konfiguriere Pi-3-Parameter (audio_pwm_mode=1, disable_audio_dither=1, dtoverlay=disable-bt) im [pi3]-Abschnitt von $CONFIG_FILE..."
         {
             echo ""
             echo "[pi3]"
             grep -q "^audio_pwm_mode=1" "$CONFIG_FILE" || echo "audio_pwm_mode=1"
             grep -q "^disable_audio_dither=1" "$CONFIG_FILE" || echo "disable_audio_dither=1"
+            grep -q "^dtoverlay=disable-bt" "$CONFIG_FILE" || echo "dtoverlay=disable-bt"
             echo "[all]"
         } | sudo tee -a "$CONFIG_FILE" > /dev/null
     fi
@@ -327,6 +334,21 @@ cat << 'EOF' | sudo tee "${SYS_ROOT}/etc/NetworkManager/conf.d/default-wifi-powe
 [connection]
 wifi.powersave = 2
 EOF
+
+# Pi-3B/3B+-WLAN-Optimierung (Laufzeit-Prüfung beim Booten/Verbinden, nicht im Update-Skript):
+# Erzwingt Power-Save-Off per iw nur wenn die SD-Karte in einem Pi 3B / 3B+ läuft (lässt Pi 4B+ unberührt)
+echo "Installiere NetworkManager-Dispatcher für hartes WLAN-Power-Save-Off (Laufzeit-Filter: Pi 3B/3B+)..."
+sudo mkdir -p "${SYS_ROOT}/etc/NetworkManager/dispatcher.d"
+cat << 'EOF' | sudo tee "${SYS_ROOT}/etc/NetworkManager/dispatcher.d/99-pi3-wifi-powersave-off" > /dev/null
+#!/bin/sh
+if [ "$1" = "wlan0" ] && [ "$2" = "up" ]; then
+    if [ -r /proc/device-tree/model ] && tr -d '\0' < /proc/device-tree/model | grep -qiE "Raspberry Pi 3 Model B( Plus)?"; then
+        /usr/sbin/iw dev wlan0 set power_save off 2>/dev/null || /sbin/iw dev wlan0 set power_save off 2>/dev/null || true
+    fi
+fi
+EOF
+sudo chmod 0755 "${SYS_ROOT}/etc/NetworkManager/dispatcher.d/99-pi3-wifi-powersave-off"
+sudo chown root:root "${SYS_ROOT}/etc/NetworkManager/dispatcher.d/99-pi3-wifi-powersave-off"
 
 # 11.7b avrdude für Arduino-Firmware-Updates im Service-Menü dauerhaft nachrüsten
 if [ ! -x "${SYS_ROOT}/usr/bin/avrdude" ]; then
