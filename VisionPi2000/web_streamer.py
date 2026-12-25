@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
 # Version: 1.3.2
-# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, aktiver Stream-Watchdog, 503-freier Slot-Handover bei Reconnect, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
+# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, aktiver Stream-Watchdog, 503-freier Slot-Handover, Bedarfs-Zombie-Sweep, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
 
 import http.server
 import socketserver
@@ -55,6 +55,7 @@ STREAM_TIERS = {
 NET_CHECK_INTERVAL = 10.0      # Sekunden zwischen Netzwerk-Checks (nur bei aktiven Clients)
 UPGRADE_HYSTERESIS_COUNT = 2   # Erst nach 2 stabilen Messungen hochstufen (Runterstufen sofort)
 STREAM_SOCKET_TIMEOUT = 8.0    # Schreib-Timeout für MJPEG-Clients (tolerant bei TV-Browser-Pausen)
+STREAM_ZOMBIE_IDLE_SEC = 6.5   # Ab dieser Idle-Zeit gilt ein Slot bei Platzmangel als hängender Zombie
 
 
 def _detect_pi_model(model_override=None):
@@ -503,6 +504,7 @@ def collect_system_diagnostics():
         "pi_model": PI_MODEL_NAME,
         "stream_profile": current_profile_text,
         "stream_clients": active_clients,
+        "stream_max_clients": MAX_CLIENTS,
         "versions": {}
     }
 
@@ -785,6 +787,26 @@ def _encoder_worker():
                 frame_condition.notify_all()
         except Exception:
             pass
+
+
+def _configure_stream_socket(sock):
+    """Aktiviert NODELAY, begrenzten Sendepuffer und schnelles Linux-TCP-Keepalive für MJPEG-Sockets."""
+    sock.settimeout(STREAM_SOCKET_TIMEOUT)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 5)
+        if hasattr(socket, "TCP_KEEPINTVL"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 2)
+        if hasattr(socket, "TCP_KEEPCNT"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 2)
+    except Exception:
+        pass
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+    except Exception:
+        pass
 
 
 class StreamHandler(http.server.BaseHTTPRequestHandler):
@@ -1295,6 +1317,9 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     const piParts = [];
                     if (d.pi_model) piParts.push(d.pi_model);
                     if (d.stream_profile) piParts.push('Stream: ' + d.stream_profile);
+                    if (d.stream_clients != null) {
+                        piParts.push('Clients: ' + d.stream_clients + '/' + (d.stream_max_clients || 2));
+                    }
                     setDiagVal('d-pi', piParts.join('  •  ') || '--', 'ok');
                     setDiagVal('d-power', d.power_text, d.power_level);
                     setDiagVal('d-vcc-cur', 'Aktuell: ' + (d.vcc_current_text || '--'), d.vcc_level);
@@ -1530,13 +1555,21 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 stop_ev = threading.Event()
                 my_token = object()
                 evicted = []
+                now_m = time.monotonic()
 
                 with clients_lock:
-                    # 503-freier Slot-Handover: Eigene Vorgänger-Verbindung (gleiche prev-SID oder Client-ID) direkt ablösen
+                    # 1. 503-freier Slot-Handover: Eigene Vorgänger-Verbindung (gleiche prev-SID oder Client-ID) direkt ablösen
                     for existing_sid in list(_stream_clients.keys()):
                         ex = _stream_clients[existing_sid]
                         if (prev_sid and existing_sid == prev_sid) or (cid and ex.get("cid") == cid):
                             evicted.append(_stream_clients.pop(existing_sid))
+
+                    # 2. Bedarfs-Zombie-Sweep ausschließlich bei Platzmangel (vor 503)
+                    if len(_stream_clients) >= MAX_CLIENTS:
+                        for existing_sid in list(_stream_clients.keys()):
+                            ex = _stream_clients[existing_sid]
+                            if (now_m - ex["last_ts"]) > STREAM_ZOMBIE_IDLE_SEC:
+                                evicted.append(_stream_clients.pop(existing_sid))
 
                     if len(_stream_clients) >= MAX_CLIENTS:
                         active_clients = len(_stream_clients)
@@ -1546,7 +1579,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                         return
 
                     my_entry = {
-                        "last_ts": time.monotonic(),
+                        "last_ts": now_m,
                         "cid": cid,
                         "stop": stop_ev,
                         "sock": self.connection,
@@ -1571,16 +1604,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 _net_wakeup.set()
 
                 try:
-                    self.connection.settimeout(STREAM_SOCKET_TIMEOUT)
-                    self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    try:
-                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-                    except Exception:
-                        pass
-                    try:
-                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
-                    except Exception:
-                        pass
+                    _configure_stream_socket(self.connection)
 
                     self.send_response(200)
                     self.send_header("Age", "0")
