@@ -204,6 +204,14 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
+### 25.12.2026 – Dauerbetrieb-Stabilisierung & 503-freier Reconnect im Web-Streamer (`v1.3.2`)
+
+- **Web-Streamer (`web_streamer.py` v1.3.2):**
+  - **Aktiver Stream-Watchdog & RAM-Healthcheck (`/api/stream_health`):** Prüft alle `6 s` (nur bei sichtbarem Tab, ohne zusätzliche CPU- oder SD-Belastung) den Zeitstempel des zuletzt gesendeten Frames im Arbeitsspeicher. Bricht die MJPEG-Verbindung ab oder hängt länger als `6,5 s`, startet der Browser den Stream automatisch neu – auch wenn `img.onerror` nicht auslöst.
+  - **Präventiver 15-Minuten-Reconnect (Smart-TV-Fix):** Lädt den MJPEG-Stream alle 15 Minuten sauber neu, bevor interne Browser-Puffer von Smart-TVs nach ca. 30–40 Minuten volllaufen und das Bild einfrieren.
+  - **503-freier Slot-Handover bei 2 Clients:** Jeder Browser-Tab übermittelt eine feste Client-ID (`cid`) sowie die vorherige Stream-ID (`prev`). Beim Reconnect oder Neuladen (F5) löst der Server den eigenen alten Slot direkt vor der `MAX_CLIENTS`-Prüfung ab und schließt den alten Socket sauber – ohne kurzes `HTTP 503` bei zwei aktiven Geräten.
+  - **Stabilere TCP-Verbindung:** `SO_KEEPALIVE` aktiviert und das Schreib-Timeout auf `8,0 s` angehoben, damit kurze Browser-Pausen die Verbindung nicht abbrechen.
+
 ### 23.12.2026 – Adaptive Netzwerk-Skalierung im Web-Streamer (`v1.3.0`) & Dual-Homed LAN/WLAN-Anzeige im Service-Menü (`v1.6.4`)
 
 - **Web-Streamer (`web_streamer.py` v1.3.0):**
