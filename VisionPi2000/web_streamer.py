@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.3.0
-# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, Auto-Reconnect, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
+# Version: 1.3.1
+# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, aktiver Stream-Watchdog, TV-Auto-Reconnect, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
 
 import http.server
 import socketserver
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 PORT = 8080
 
 # 4-stufige netzwerkabhängige Stream-Profile (unabhängig vom Pi-Modell)
@@ -54,6 +54,7 @@ STREAM_TIERS = {
 
 NET_CHECK_INTERVAL = 10.0      # Sekunden zwischen Netzwerk-Checks (nur bei aktiven Clients)
 UPGRADE_HYSTERESIS_COUNT = 2   # Erst nach 2 stabilen Messungen hochstufen (Runterstufen sofort)
+STREAM_SOCKET_TIMEOUT = 8.0    # Schreib-Timeout für MJPEG-Clients (tolerant bei TV-Browser-Pausen)
 
 
 def _detect_pi_model(model_override=None):
@@ -87,6 +88,7 @@ frame_condition = threading.Condition()
 
 active_clients = 0
 clients_lock = threading.Lock()
+_stream_clients = {}           # sid -> time.monotonic() des letzten gesendeten Frames
 
 _net_lock = threading.Lock()
 _net_wakeup = threading.Event()
@@ -786,7 +788,7 @@ def _encoder_worker():
 
 
 class StreamHandler(http.server.BaseHTTPRequestHandler):
-    timeout = 5.0
+    timeout = STREAM_SOCKET_TIMEOUT
 
     def setup(self):
         super().setup()
@@ -1100,7 +1102,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
 
     <main class="cyber-frame">
         <div class="cyber-inner">
-            <img id="stream-img" class="stream-view" src="/stream.mjpg" alt="VisionPi2000 Live Stream" />
+            <img id="stream-img" class="stream-view" alt="VisionPi2000 Live Stream" />
         </div>
     </main>
 
@@ -1174,6 +1176,58 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
     <script>
         const img = document.getElementById('stream-img');
         let diagTimer = null;
+
+        // Ultraleichter Stream-Watchdog + präventiver 15-Min-Reconnect (v. a. für Smart-TV-Browser)
+        const STREAM_HEALTH_INTERVAL_MS = 6000;
+        const STREAM_MAX_IDLE_SEC = 6.5;
+        const STREAM_PREVENTIVE_REFRESH_MS = 15 * 60 * 1000;
+        let currentSid = '';
+        let streamStartedAt = 0;
+        let lastReconnectAt = 0;
+        let healthCheckBusy = false;
+
+        function makeSid() {
+            return Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        }
+
+        function startStream(force) {
+            const now = Date.now();
+            if (!force && (now - lastReconnectAt) < 2000) return;
+            lastReconnectAt = now;
+            streamStartedAt = now;
+            currentSid = makeSid();
+            img.src = '/stream.mjpg?sid=' + encodeURIComponent(currentSid) + '&t=' + now;
+        }
+
+        function checkStreamHealth() {
+            if (document.hidden || healthCheckBusy || !currentSid) return;
+            const now = Date.now();
+            if ((now - streamStartedAt) >= STREAM_PREVENTIVE_REFRESH_MS) {
+                startStream(false);
+                return;
+            }
+            healthCheckBusy = true;
+            fetch('/api/stream_health?sid=' + encodeURIComponent(currentSid) + '&t=' + now, { cache: 'no-store' })
+                .then(r => r.ok ? r.json() : null)
+                .then(d => {
+                    if (!d || !d.ok || d.idle_s > STREAM_MAX_IDLE_SEC) {
+                        startStream(false);
+                    }
+                })
+                .catch(() => {})
+                .finally(() => { healthCheckBusy = false; });
+        }
+
+        img.onerror = function() {
+            setTimeout(() => startStream(false), 1500);
+        };
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) checkStreamHealth();
+        });
+
+        startStream(true);
+        setInterval(checkStreamHealth, STREAM_HEALTH_INTERVAL_MS);
 
         function fmtPiezoWithMv(val, mvStr) {
             if (val == null) return '--';
@@ -1310,12 +1364,6 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         } catch (e) {}
         updateRemoteToggleUi();
 
-        img.onerror = function() {
-            setTimeout(() => {
-                img.src = '/stream.mjpg?t=' + Date.now();
-            }, 1500);
-        };
-
         let statusTimer = null;
         let lastTapTime = 0;
         function sendBtn(key, el, ev) {
@@ -1355,6 +1403,28 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(html.encode("utf-8"))
+
+            elif path == "/api/stream_health":
+                qs = parse_qs(parsed.query)
+                sid = (qs.get("sid", [""])[0] or "").strip()
+                now_m = time.monotonic()
+                with clients_lock:
+                    last_ts = _stream_clients.get(sid) if sid else None
+                    cnt = active_clients
+                if last_ts is not None:
+                    idle_s = round(max(0.0, now_m - last_ts), 2)
+                    ok_val = True
+                else:
+                    idle_s = 999.0
+                    ok_val = False
+                body = json.dumps({"ok": ok_val, "clients": cnt, "idle_s": idle_s}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, max-age=0")
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
             elif path == "/api/status":
                 body = json.dumps(collect_system_diagnostics()).encode("utf-8")
@@ -1430,17 +1500,25 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
 
             elif path == "/stream.mjpg":
+                qs = parse_qs(parsed.query)
+                sid = (qs.get("sid", [""])[0] or "").strip() or f"anon_{id(self)}"
+
                 with clients_lock:
                     if active_clients >= MAX_CLIENTS:
                         self.send_response(503)
                         self.end_headers()
                         return
                     active_clients += 1
+                    _stream_clients[sid] = time.monotonic()
                 _net_wakeup.set()
 
                 try:
-                    self.connection.settimeout(5.0)
+                    self.connection.settimeout(STREAM_SOCKET_TIMEOUT)
                     self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    try:
+                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                    except Exception:
+                        pass
                     try:
                         self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
                     except Exception:
@@ -1470,10 +1548,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                         ).encode("ascii")
                         self.wfile.write(header + frame + b"\r\n")
                         self.wfile.flush()
+                        _stream_clients[sid] = time.monotonic()
                 except Exception:
                     pass
                 finally:
                     with clients_lock:
+                        _stream_clients.pop(sid, None)
                         active_clients = max(0, active_clients - 1)
             else:
                 self.send_response(404)
