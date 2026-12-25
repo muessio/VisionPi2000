@@ -1,6 +1,6 @@
 # Datei: web_streamer.py
-# Version: 1.3.1
-# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, aktiver Stream-Watchdog, TV-Auto-Reconnect, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
+# Version: 1.3.2
+# Ultra-leichter HTTP-Streamer (Hybrid, Triple-Buffered, aktiver Stream-Watchdog, 503-freier Slot-Handover bei Reconnect, Web-Remote, Adaptive Netzwerk-Skalierung & Live-Systemdiagnose)
 
 import http.server
 import socketserver
@@ -16,7 +16,7 @@ from collections import deque
 from urllib.parse import urlparse, parse_qs
 import pygame
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 PORT = 8080
 
 # 4-stufige netzwerkabhängige Stream-Profile (unabhängig vom Pi-Modell)
@@ -88,7 +88,7 @@ frame_condition = threading.Condition()
 
 active_clients = 0
 clients_lock = threading.Lock()
-_stream_clients = {}           # sid -> time.monotonic() des letzten gesendeten Frames
+_stream_clients = {}           # sid -> {"last_ts": float, "cid": str, "stop": Event, "sock": socket, "token": object}
 
 _net_lock = threading.Lock()
 _net_wakeup = threading.Event()
@@ -1177,7 +1177,7 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
         const img = document.getElementById('stream-img');
         let diagTimer = null;
 
-        // Ultraleichter Stream-Watchdog + präventiver 15-Min-Reconnect (v. a. für Smart-TV-Browser)
+        // Ultraleichter Stream-Watchdog + 503-freier Slot-Handover (v. a. für Smart-TV-Browser & 2 Clients)
         const STREAM_HEALTH_INTERVAL_MS = 6000;
         const STREAM_MAX_IDLE_SEC = 6.5;
         const STREAM_PREVENTIVE_REFRESH_MS = 15 * 60 * 1000;
@@ -1190,13 +1190,34 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             return Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
         }
 
+        function getClientId() {
+            try {
+                let cid = sessionStorage.getItem('vp2000_cid');
+                if (!cid) {
+                    cid = 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+                    sessionStorage.setItem('vp2000_cid', cid);
+                }
+                return cid;
+            } catch (e) {
+                return 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+            }
+        }
+        const clientId = getClientId();
+
         function startStream(force) {
             const now = Date.now();
             if (!force && (now - lastReconnectAt) < 2000) return;
             lastReconnectAt = now;
             streamStartedAt = now;
+            const prevSid = currentSid;
             currentSid = makeSid();
-            img.src = '/stream.mjpg?sid=' + encodeURIComponent(currentSid) + '&t=' + now;
+            let url = '/stream.mjpg?sid=' + encodeURIComponent(currentSid)
+                + '&cid=' + encodeURIComponent(clientId);
+            if (prevSid) {
+                url += '&prev=' + encodeURIComponent(prevSid);
+            }
+            url += '&t=' + now;
+            img.src = url;
         }
 
         function checkStreamHealth() {
@@ -1409,7 +1430,8 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                 sid = (qs.get("sid", [""])[0] or "").strip()
                 now_m = time.monotonic()
                 with clients_lock:
-                    last_ts = _stream_clients.get(sid) if sid else None
+                    entry = _stream_clients.get(sid) if sid else None
+                    last_ts = entry["last_ts"] if entry else None
                     cnt = active_clients
                 if last_ts is not None:
                     idle_s = round(max(0.0, now_m - last_ts), 2)
@@ -1502,14 +1524,50 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
             elif path == "/stream.mjpg":
                 qs = parse_qs(parsed.query)
                 sid = (qs.get("sid", [""])[0] or "").strip() or f"anon_{id(self)}"
+                prev_sid = (qs.get("prev", [""])[0] or "").strip()
+                cid = (qs.get("cid", [""])[0] or "").strip()
+
+                stop_ev = threading.Event()
+                my_token = object()
+                evicted = []
 
                 with clients_lock:
-                    if active_clients >= MAX_CLIENTS:
+                    # 503-freier Slot-Handover: Eigene Vorgänger-Verbindung (gleiche prev-SID oder Client-ID) direkt ablösen
+                    for existing_sid in list(_stream_clients.keys()):
+                        ex = _stream_clients[existing_sid]
+                        if (prev_sid and existing_sid == prev_sid) or (cid and ex.get("cid") == cid):
+                            evicted.append(_stream_clients.pop(existing_sid))
+
+                    if len(_stream_clients) >= MAX_CLIENTS:
+                        active_clients = len(_stream_clients)
                         self.send_response(503)
+                        self.send_header("Connection", "close")
                         self.end_headers()
                         return
-                    active_clients += 1
-                    _stream_clients[sid] = time.monotonic()
+
+                    my_entry = {
+                        "last_ts": time.monotonic(),
+                        "cid": cid,
+                        "stop": stop_ev,
+                        "sock": self.connection,
+                        "token": my_token,
+                    }
+                    _stream_clients[sid] = my_entry
+                    active_clients = len(_stream_clients)
+
+                if evicted:
+                    for old in evicted:
+                        try:
+                            old["stop"].set()
+                        except Exception:
+                            pass
+                        try:
+                            old["sock"].shutdown(socket.SHUT_RDWR)
+                        except Exception:
+                            pass
+                    with frame_condition:
+                        frame_condition.notify_all()
+
                 _net_wakeup.set()
 
                 try:
@@ -1532,10 +1590,12 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                     self.end_headers()
 
                     my_last_id = -1
-                    while True:
+                    while not stop_ev.is_set():
                         with frame_condition:
                             if frame_id == my_last_id:
                                 frame_condition.wait(timeout=0.5)
+                            if stop_ev.is_set():
+                                break
                             if latest_jpeg is None:
                                 continue
                             frame = latest_jpeg
@@ -1548,13 +1608,15 @@ class StreamHandler(http.server.BaseHTTPRequestHandler):
                         ).encode("ascii")
                         self.wfile.write(header + frame + b"\r\n")
                         self.wfile.flush()
-                        _stream_clients[sid] = time.monotonic()
+                        my_entry["last_ts"] = time.monotonic()
                 except Exception:
                     pass
                 finally:
                     with clients_lock:
-                        _stream_clients.pop(sid, None)
-                        active_clients = max(0, active_clients - 1)
+                        cur = _stream_clients.get(sid)
+                        if cur is not None and cur.get("token") is my_token:
+                            _stream_clients.pop(sid, None)
+                        active_clients = len(_stream_clients)
             else:
                 self.send_response(404)
                 self.end_headers()
