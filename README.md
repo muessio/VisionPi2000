@@ -204,7 +204,7 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 25.12.2026 – Dauerbetrieb-Stabilisierung & 503-freier Reconnect im Web-Streamer (`v1.3.2`)
+### 25.12.2026 – Web-Stream Dauerbetrieb-Stabilisierung & 503-freier Reconnect im Web-Streamer (`v1.3.2`)
 
 - **Web-Streamer (`web_streamer.py` v1.3.2):**
   - **Aktiver Stream-Watchdog & RAM-Healthcheck (`/api/stream_health`):** Prüft alle `6 s` (nur bei sichtbarem Tab, ohne zusätzliche CPU- oder SD-Belastung) den Zeitstempel des zuletzt gesendeten Frames im Arbeitsspeicher. Bricht die MJPEG-Verbindung ab oder hängt länger als `6,5 s`, startet der Browser den Stream automatisch neu – auch wenn `img.onerror` nicht auslöst.
