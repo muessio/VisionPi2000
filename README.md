@@ -204,134 +204,134 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
-### 25.12.2026 – Web-Stream Dauerbetrieb-Stabilisierung & 503-freier Reconnect im Web-Streamer (`v1.3.2`)
+### 25.12.2026 – Webstream-Dauerbetriebsstabilisierung & 503-freier Reconnect im Web-Streamer (`v1.3.2`)
 
 - **Web-Streamer (`web_streamer.py` v1.3.2):**
   - **Aktiver Stream-Watchdog & RAM-Healthcheck (`/api/stream_health`):** Prüft alle `6 s` (nur bei sichtbarem Tab, ohne zusätzliche CPU- oder SD-Belastung) den Zeitstempel des zuletzt gesendeten Frames im Arbeitsspeicher. Bricht die MJPEG-Verbindung ab oder hängt länger als `6,5 s`, startet der Browser den Stream automatisch neu – auch wenn `img.onerror` nicht auslöst.
-  - **Präventiver 15-Minuten-Reconnect (Smart-TV-Fix):** Lädt den MJPEG-Stream alle 15 Minuten sauber neu, bevor interne Browser-Puffer von Smart-TVs nach ca. 30–40 Minuten volllaufen und das Bild einfrieren.
-  - **503-freier Slot-Handover bei 2 Clients:** Jeder Browser-Tab übermittelt eine feste Client-ID (`cid`) sowie die vorherige Stream-ID (`prev`). Beim Reconnect oder Neuladen (F5) löst der Server den eigenen alten Slot direkt vor der `MAX_CLIENTS`-Prüfung ab und schließt den alten Socket sauber – ohne kurzes `HTTP 503` bei zwei aktiven Geräten.
-  - **Stabilere TCP-Verbindung:** `SO_KEEPALIVE` aktiviert und das Schreib-Timeout auf `8,0 s` angehoben, damit kurze Browser-Pausen die Verbindung nicht abbrechen.
+  - **Präventiver 15-Minuten-Reconnect (Smart-TV-Fix):** Lädt den MJPEG-Stream alle 15 Minuten sauber neu, bevor interne Browserpuffer von Smart-TVs nach ca. 30–40 Minuten volllaufen und das Bild einfrieren.
+  - **503-freier Slot-Handover bei 2 Clients:** Jeder Browsertab übermittelt eine feste Client-ID (`cid`) sowie die vorherige Stream-ID (`prev`). Beim Reconnect oder Neuladen (F5) löst der Server den eigenen alten Slot direkt vor der `MAX_CLIENTS`-Prüfung ab und schließt den alten Socket sauber – ohne kurzes `HTTP 503` bei zwei aktiven Geräten.
+  - **Stabilere TCP-Verbindung:** `SO_KEEPALIVE` aktiviert und das Schreib-Timeout auf `8,0 s` angehoben, damit kurze Browserpausen die Verbindung nicht abbrechen.
 
-### 23.12.2026 – Adaptive Netzwerk-Skalierung im Web-Streamer (`v1.3.0`) & Dual-Homed LAN/WLAN-Anzeige im Service-Menü (`v1.6.4`)
+### 23.12.2026 – Adaptive Netzwerkskalierung im Web-Streamer (`v1.3.0`) & Dual-Homed LAN/WLAN-Anzeige im Servicemenü (`v1.6.4`)
 
 - **Web-Streamer (`web_streamer.py` v1.3.0):**
-  - **4-stufige netzwerkabhängige Skalierung (statt starrer Modell-Weiche):** Passt Auflösung (jeweils `16:9` / `4:3`) und Bildrate automatisch anhand von LAN-Status, Frequenzband, TX-Bitrate und Signalpegel an:
+  - **4-stufige netzwerkabhängige Skalierung (statt starrer Modellweiche):** Passt Auflösung (jeweils `16:9` / `4:3`) und Bildrate automatisch anhand von LAN-Status, Frequenzband, TX-Bitrate und Signalpegel an:
     - **Stufe 1 – Maximal (`~11 FPS`):** `1280×720` (16:9) / `1024×768` (4:3) – bei **LAN** oder starkem **5-GHz-WLAN** (`≥ 150 MBit/s` & `≥ -68 dBm`).
     - **Stufe 2 – Standard (`~8 FPS`):** `960×540` (16:9) / `800×600` (4:3) – bei gutem **2,4-GHz-WLAN** (`≥ 54 MBit/s` & `≥ -65 dBm`) oder mittlerem **5-GHz-WLAN**.
     - **Stufe 3 – Sparsam (`~5 FPS`):** `800×450` (16:9) / `640×480` (4:3) – bei schwächerem WLAN (`24–53 MBit/s` oder `-66` bis `-75 dBm`).
     - **Stufe 4 – Notbetrieb (`~3 FPS`):** `640×360` (16:9) / `640×480` (4:3) – bei sehr schwachem WLAN (`< 24 MBit/s` oder `< -75 dBm`).
   - **10-Sekunden-Monitor, Hysterese & 2-Client-Drosselung:** Läuft nur bei aktiven Zuschauern im Hintergrund; Stufenwechsel erfolgen ohne Verbindungsabriss im laufenden MJPEG-Stream. Bei 2 gleichzeitigen WLAN-Clients wird automatisch eine Stufe tiefer geschaltet.
-  - **Diagnose-Anzeige:** *Stream-Profil* zeigt Band, Link-Rate, Signal und aktives Zielprofil live an.
-- **Service-Menü (`game_service.py` v1.6.4):**
+  - **Diagnoseanzeige:** *Streamprofil* zeigt Band, Link-Rate, Signal und aktives Zielprofil live an.
+- **Servicemenü (`game_service.py` v1.6.4):**
   - **Dual-Homed LAN/WLAN-Erkennung (`eth*` / `en*`):** Prüft den LAN-Status jetzt immer parallel zu WLAN statt nur als Fallback. Bei aktivem LAN + WLAN zeigt die Kopfzeile ausschließlich die erreichbare LAN-IP und markiert das parallele WLAN als `Standby` (`Verbunden (LAN): <LAN-IP>  •  WLAN (<SSID>): Standby`), während die Detailzeile LAN-Link sowie WLAN-Protokoll und Funkwerte auflistet.
-  - **Korrekter Live-Traffic & Watchdog-Schutz:** Bei aktivem LAN misst der Live-Traffic direkt das LAN-Interface statt des ruhenden WLANs; `_get_iface_ip()` fällt nicht mehr auf Fremd-Interfaces (`hostname -I`) zurück, und der WLAN-Watchdog löst bei aktivem LAN keinen falschen Offline-Hinweis aus.
-- **Dokumentation (`README.md`):** LAN-Empfehlung für Webstream und Online-Spiel beim Raspberry Pi 3B (2,4-GHz-WLAN) ergänzt.
+  - **Korrekter Live-Traffic & Watchdog-Schutz:** Bei aktivem LAN misst der Live-Traffic direkt das LAN-Interface statt des ruhenden WLANs; `_get_iface_ip()` fällt nicht mehr auf Fremdinterfaces (`hostname -I`) zurück, und der WLAN-Watchdog löst bei aktivem LAN keinen falschen Offlinehinweis aus.
+- **Dokumentation (`README.md`):** LAN-Empfehlung für Webstream und Onlinespiel beim Raspberry Pi 3B (2,4-GHz-WLAN) ergänzt.
 
-### 22.12.2026 – MAX7219-Digit-Refresh (`v1.9.5`), Piezo-Hüllkurve & Energie-Gate (`v1.9.4`), 7-Schlag-Auto-Kalibrierung (`v1.6.3`) & Pi-3B/3B+-Stream-Profil (`v1.2.9`)
+### 22.12.2026 – MAX7219-Digit-Refresh (`v1.9.5`), Piezo-Hüllkurve & Energie-Gate (`v1.9.4`), 7-Schlag-Autokalibrierung (`v1.6.3`) & Pi-3B/3B+-Streamprofil (`v1.2.9`)
 
 - **Arduino-Firmware (`v1.9.5` – inkl. `v1.9.4`):**
   - **Zyklischer MAX7219-Digit-Refresh gegen SPI-Bitfehler (`v1.9.5`):** Der gestaffelte 200-ms-Refresh wurde von 5 auf **13 Schritte** erweitert (Schritte `0..4`: Steuerregister, Schritte `5..12`: Digits `0..7` aus `displayMem` über alle 5 Stränge, voller Durchlauf alle `2,6 s`). Gelegentliche einmalige SPI-/EMV-Bitfehler (z. B. vereinzelte Geister-LEDs) heilen sich damit automatisch selbst. Der Refresh pausiert im `130-ms`-Piezo-Vorrangfenster (`!piezoTriggered`) sowie während aktiver Piezo-Bursts (`piezoActiveCount == 0`), damit Matrix-Scan und Piezo-Auswertung ungestört bleiben.
   - **Software-Hüllkurvendetektor (`CR3 + R19 ∥ C30`, `v1.9.4`):** Einweggleichrichtung mit sofortiger Ladung und exponentieller RC-Entladung (`τ = 33 ms`, Fixed-Point `x16`) sowie Schmitt-Trigger-Hysterese (Wiedereinschalten nach mind. `15 ms` unter ~55 % der Schwelle).
-  - **Dauer- & Energie-Gate gegen Einzel-Spikes (`v1.9.4`):** Ein Fehlwurf (`MISS:1`) wird erst ausgelöst, wenn der Schmitt-Trigger scharf ist, die Hüllkurve die Schwelle erreicht, mindestens **3 aktive Pulse** (`>= 50 %` Schwelle) über mind. **`1,2 ms`** anliegen und die auf `1×` Schwelle je Sample gedeckelte Burst-Energie mindestens **`2,5×` Schwelle** beträgt.
+  - **Dauer- & Energie-Gate gegen Einzelspikes (`v1.9.4`):** Ein Fehlwurf (`MISS:1`) wird erst ausgelöst, wenn der Schmitt-Trigger scharf ist, die Hüllkurve die Schwelle erreicht, mindestens **3 aktive Pulse** (`>= 50 %` Schwelle) über mind. **`1,2 ms`** anliegen und die auf `1×` Schwelle je Sample gedeckelte Burst-Energie mindestens **`2,5×` Schwelle** beträgt.
   - **Erweiterter Schwellwertbereich & Überlaufschutz (`v1.9.4`):** Bereich auf **`10–750`**, Standardwert auf **`80`** angehoben und `envLow` auf `uint32_t` abgesichert.
   - **Gefilterte `PDBG:`-Ausgabe (`v1.9.4`):** Sendet im Diagnosebetrieb die Hüllkurven-Werte für Rauschen/Taps sowie bestätigte Bursts (`piezoActiveCount >= 2`) und blendet isolierte 1-Sample-Störspitzen aus.
 - **Hauptmenü (`visionpi.py` v1.3.8-main):**
-  - **Proxy-Synchronisation:** Obergrenze in `ArduinoSerialProxy.set_piezo_threshold()` auf **`750`** angehoben sowie `DEFAULT_SETTINGS`, Initialwerte, Fallbacks und Re-Sync-Pfade einheitlich auf **`80`** gesetzt.
-- **Service-Menü (`game_service.py` v1.6.3):**
-  - **7-Schlag-Auto-Kalibrierung (`v1.6.3`):** Erfasst 3 s Ruhe-Grundrauschen und **7 Referenz-Klopfer**. Nach dem Sortieren wird der kleinste Wert (**`MIN`**) verworfen, aus dem 2. und 3. kleinsten Wert (**`BASIS`**) der Mittelwert gebildet und mit Faktor **`0,55`** verrechnet (abgesichert durch `min_safe`, Low-SNR-Hinweis und harte Begrenzung auf `10–750`).
+  - **Proxysynchronisation:** Obergrenze in `ArduinoSerialProxy.set_piezo_threshold()` auf **`750`** angehoben sowie `DEFAULT_SETTINGS`, Initialwerte, Fallbacks und Re-Sync-Pfade einheitlich auf **`80`** gesetzt.
+- **Servicemenü (`game_service.py` v1.6.3):**
+  - **7-Schlag-Autokalibrierung (`v1.6.3`):** Erfasst 3 s Ruhegrundrauschen und **7 Referenzklopfer**. Nach dem Sortieren wird der kleinste Wert (**`MIN`**) verworfen, aus dem 2. und 3. kleinsten Wert (**`BASIS`**) der Mittelwert gebildet und mit Faktor **`0,55`** verrechnet (abgesichert durch `min_safe`, Low-SNR-Hinweis und harte Begrenzung auf `10–750`).
   - **Farbige Ergebnisansicht & Freshness-Schutz (`v1.6.3`):** Zeigt alle 7 Einzelwerte als farblich markierte Karten (`BASIS` grün, `MIN` verworfen) und wertet im Kalibrierassistenten nur noch frische `PDBG:`-Pakete aus (`0,8 s`-Timeout verhindert hängengebliebene Peaks bei Aussetzern).
   - **Bugfixes (`v1.6.3`):** CSV-Reihenfolge beim Speichern nach `/boot/firmware/piezo_ref_log.csv` korrigiert (`max_peak` wird nun **vor** `_reset_piezo_max()` ausgelesen) und Regex-Escape-Sequenzen in den `pkill`-Aufrufen von `do_wps_connect()` und `_stop_hotspot_ap()` als Raw-Strings bereinigt.
 - **Web-Streamer (`web_streamer.py` v1.2.9):**
-  - **Optimiertes Raspberry-Pi-3B/3B+-Stream-Profil:** Streams auf Raspberry Pi 3B / 3B+ laufen nun mit **`~11 FPS`** (`0,09 s` normal, `0,16 s` im 5-Sekunden-Remote-Prioritätsfenster) in den abgestimmten Kompakt-Auflösungen **`800×600` (4:3)** und **`960×540` (16:9 qHD)**.
+  - **Optimiertes Raspberry-Pi-3B/3B+-Streamprofil:** Streams auf Raspberry Pi 3B / 3B+ laufen nun mit **`~11 FPS`** (`0,09 s` normal, `0,16 s` im 5-Sekunden-Remote-Prioritätsfenster) in den abgestimmten Kompaktauflösungen **`800×600` (4:3)** und **`960×540` (16:9 qHD)**.
 
 ### 21.12.2026 – Arduino-Firmware `v1.9.2` (High-Speed-Matrix-Scan & Hit-Lockout), OTA-Updates, Piezo-Live-Referenz & Pi-3-Stream-Optimierung
 
 - **Arduino-Firmware (`v1.9.2`) & automatischer GitHub-Actions-Build (`.github/workflows/build_arduino.yml`):**
   - **Hit-Sperrfenster gegen Nachhall-`MISS:1` (`v1.9.2`):** Im Piezo-Auswertungsblock greift nun zusätzlich `hitLockoutActive` (`lastHitTime > 0 && currentMillis - lastHitTime <= debounceDelay`). Direkt nach einem gültigen Matrixtreffer (`250 ms`) wird kein neuer Piezo-Trigger mehr scharfgeschaltet – verhindert falsche Fehlwürfe nach Treffern in engen/bereits belegten Segmenten.
-  - **Bereinigter `MISS:1`-Pfad (`v1.9.2`):** Den redundanten `MISS:1`-Block nach `PDBG:` entfernt, sodass die Fehlwurf-Entscheidung sauber an einer einzigen Stelle im High-Speed-`piezoTriggered`-Pfad liegt.
-  - **High-Speed-Matrix-Scan & Port-Register (`v1.9.1`):** Einschwingzeit auf `75 µs` (`matrixSettleUs = 75`) reduziert, direkte Port-Register-Abfragen (`colPortIn`/`colBitMask`) sowie Validitäts-Cache (`segValid`) ergänzt und während des `130-ms`-Piezo-Fensters einen exklusiven High-Speed-Scan ohne Nebenaufgaben aktiviert.
-  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezo-Pegel – ohne den Matrix-Scan zu blockieren.
+  - **Bereinigter `MISS:1`-Pfad (`v1.9.2`):** Den redundanten `MISS:1`-Block nach `PDBG:` entfernt, sodass die Fehlwurfentscheidung sauber an einer einzigen Stelle im High-Speed-`piezoTriggered`-Pfad liegt.
+  - **High-Speed-Matrix-Scan & Port-Register (`v1.9.1`):** Einschwingzeit auf `75 µs` (`matrixSettleUs = 75`) reduziert, direkte Port-Register-Abfragen (`colPortIn`/`colBitMask`) sowie Validitätscache (`segValid`) ergänzt und während des `130-ms`-Piezo-Fensters einen exklusiven High-Speed-Scan ohne Nebenaufgaben aktiviert.
+  - **Piezo-Live-Referenz (`PDBG:ON` / `PDBG:OFF`):** Sendet im Diagnosebetrieb alle 200 ms `PDBG:<baseline>:<peakDelta>` zur hersteller- und boardübergreifenden Kalibrierung der Piezopegel – ohne den Matrix-Scan zu blockieren.
   - **Automatisierte `.hex`-Builds:** Bei jedem Push auf `Arduino_Mega/Arduino-MEGA-2560_Schnittstellen_VisionPi2000.ino` (in `main` oder `stable`) kompiliert GitHub Actions den Sketch per `arduino-cli` für den ATmega2560 und legt `Arduino_Mega/build/VisionPi2000.hex` sowie `arduino_version.json` (inkl. Version und SHA256-Hash) direkt im Branch ab (inkl. `concurrency`-Schutz und `git pull --rebase`).
 - **Hauptmenü (`visionpi.py` v1.3.7):**
-  - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Service-Menü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnose-Panel und schaltet nach dem Schließen der Web-Diagnose nach ca. 12 Sekunden selbstständig wieder auf `PDBG:OFF`.
+  - **Zentrale `PDBG:`-Verarbeitung im `ArduinoSerialProxy`:** Fängt `PDBG:`-Telemetrie zentral für Hauptmenü, laufende Spiele und Servicemenü ab, ohne die Spielmodule zu stören. Aktiviert `PDBG:ON` automatisch bei geöffnetem Web-Diagnosepanel und schaltet nach dem Schließen der Web-Diagnose nach ca. 12 Sekunden selbstständig wieder auf `PDBG:OFF`.
   - **Saubere Port-Freigabe (`close()`):** Neue `ArduinoSerialProxy.close()`-Methode schließt die serielle Verbindung thread-sicher vor einem `avrdude`-Flashvorgang.
-- **Service-Menü (`game_service.py` v1.6.0):**
+- **Servicemenü (`game_service.py` v1.6.0):**
   - **Arduino-Firmware-Update (OTA):** Neuer Menüpunkt *„Arduino-Firmware (Online via GitHub)“* unter *Einstellungen & Update*. Lädt `arduino_version.json` und `VisionPi2000.hex` in den RAM, prüft SHA256-Hash sowie Intel-HEX-Integrität (inkl. EOF-Record), flasht den Mega 2560 per `avrdude`, schreibt ein Protokoll nach `/boot/firmware/arduino_update_log.txt` und startet VisionPi2000 anschließend sauber neu.
-  - **Piezo-Live-Referenz & CSV-Snapshots:** Die Sensoren-Diagnose zeigt Baseline, Peak, Max-Peak und Arduino-VCC live an (ab Firmware `v1.9.0`; bei älterer Firmware erscheint ein klarer Versionshinweis). Mit `START` werden Referenz-Snapshots nach `/boot/firmware/piezo_ref_log.csv` gespeichert; `BLAU` setzt Schwellwert und Max-Peak zurück.
+  - **Piezo-Live-Referenz & CSV-Snapshots:** Die Sensorendiagnose zeigt Baseline, Peak, Max-Peak und Arduino-VCC live an (ab Firmware `v1.9.0`; bei älterer Firmware erscheint ein klarer Versionshinweis). Mit `START` werden Referenzsnapshots nach `/boot/firmware/piezo_ref_log.csv` gespeichert; `BLAU` setzt Schwellwert und Max-Peak zurück.
 - **Web-Streamer (`web_streamer.py` v1.2.7):**
-  - **Latenzfreier Live-Stream (Bufferbloat-Fix & Triple-Buffering):** Begrenzt den TCP-Sendepuffer (`SO_SNDBUF = 65536`) auf `/stream.mjpg`, damit sich im Spielbetrieb keine veralteten Frames mehr anstauen. Sauberes Triple-Buffering mit `_ready_fresh`-Flag verhindert Tearing sowie das Zurückspringen im Leerlauf und encodiert ausschließlich echte neue Frames – bei unveränderter 1:1-Auflösung für `1280×720` und `1024×768`.
-  - **Automatische Pi-Modell-Erkennung & Stream-Profile:** Liest beim Start einmalig `/proc/device-tree/model` (Read-Only) aus und drosselt auf Raspberry Pi 3B / 3B+ automatisch auf **~5,5 FPS** (Remote-Fenster: ~4,5 FPS), während Pi 4B / 5 weiterhin mit **~11 FPS** (Remote-Fenster: ~6 FPS) streamen. Das erkannte Modell und aktive Profil werden in der neuen Diagnose-Karte *Hardware & Stream-Profil* angezeigt.
-  - **Live-Piezo-Karte im Browser:** Neue Diagnose-Karte *Piezo-Live-Referenz (Menü, Spiel & Service)* inkl. mV-Anzeige (1,1-V-Referenz), `Max zurücksetzen` (`/api/piezo_reset`) und automatischer `PDBG:ON`-Aktivierung bei geöffnetem Diagnose-Panel.
-  - **Vollständiger Takt-/Throttling-Klartext:** Ergänzt die Decodierung der `vcgencmd get_throttled`-Bits `1` (`0x2` → *ARM-Takt begrenzt AKTIV*) und `17` (`0x20000` → *ARM-Takt zeitweise begrenzt*), sodass im Diagnose-Panel keine rohen Hex-Flags mehr angezeigt werden.
+  - **Latenzfreier Livestream (Bufferbloat-Fix & Triple-Buffering):** Begrenzt den TCP-Sendepuffer (`SO_SNDBUF = 65536`) auf `/stream.mjpg`, damit sich im Spielbetrieb keine veralteten Frames mehr anstauen. Sauberes Triple-Buffering mit `_ready_fresh`-Flag verhindert Tearing sowie das Zurückspringen im Leerlauf und encodiert ausschließlich echte neue Frames – bei unveränderter 1:1-Auflösung für `1280×720` und `1024×768`.
+  - **Automatische Pi-Modell-Erkennung & Streamprofile:** Liest beim Start einmalig `/proc/device-tree/model` (Read-Only) aus und drosselt auf Raspberry Pi 3B / 3B+ automatisch auf **~5,5 FPS** (Remote-Fenster: ~4,5 FPS), während Pi 4B / 5 weiterhin mit **~11 FPS** (Remote-Fenster: ~6 FPS) streamen. Das erkannte Modell und aktive Profil werden in der neuen Diagnosekarte *Hardware & Streamprofil* angezeigt.
+  - **Live-Piezo-Karte im Browser:** Neue Diagnosekarte *Piezo-Live-Referenz (Menü, Spiel & Service)* inkl. mV-Anzeige (1,1-V-Referenz), `Max zurücksetzen` (`/api/piezo_reset`) und automatischer `PDBG:ON`-Aktivierung bei geöffnetem Diagnosepanel.
+  - **Vollständiger Takt-/Throttling-Klartext:** Ergänzt die Decodierung der `vcgencmd get_throttled`-Bits `1` (`0x2` → *ARM-Takt begrenzt AKTIV*) und `17` (`0x20000` → *ARM-Takt zeitweise begrenzt*), sodass im Diagnosepanel keine rohen Hex-Flags mehr angezeigt werden.
 - **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):**
   - **`avrdude`-Unterstützung:** Installiert `avrdude` bei der Ersteinrichtung direkt mit und rüstet es auf Bestandsautomaten in `Update.sh` dauerhaft (inkl. Bind-Mounts & `chroot /media/root-ro` im OverlayFS-Modus) nach.
-  - **Zeitzonen-Fix (`Europe/Berlin`):** Verankert die deutsche Zeitzone (CET/CEST) dauerhaft über `/etc/localtime` und `/etc/timezone` (OverlayFS-sicher), sodass Zeitstempel in `voltage_log.json`, `piezo_ref_log.csv` und Diagnose-Logs ohne UTC-Versatz stimmen.
+  - **Zeitzonenfix (`Europe/Berlin`):** Verankert die deutsche Zeitzone (CET/CEST) dauerhaft über `/etc/localtime` und `/etc/timezone` (OverlayFS-sicher), sodass Zeitstempel in `voltage_log.json`, `piezo_ref_log.csv` und Diagnoselogs ohne UTC-Versatz stimmen.
   - Kleiner Tippfehler im Openbox-Autostart von `Software_u_Setup.sh` (`nmcli radio wifi on`) behoben.
 
 ### 20.12.2026 – Raspberry Pi 3B / 3B+ Support, Stromlaufplan REV. 2 (Piezo-Schutzbeschaltung) & HDMI-Hotplug-Fix
 
 - **Stromlaufplan (`REV. 2`) & Piezo-Schutzbeschaltung (`A0`):**
-  - **Piezo-Eingangsschutz (`R1` = 4,7 kΩ + `D1` = 1N5819):** Ergänzung eines seriellen **`4,7-kΩ`-Widerstands (`R1`)** in der Piezo-Signalleitung (`Pin [S]` → `Pin [A0]`) sowie einer antiparallelen **Schottky-Diode `1N5819` (`D1`)** direkt auf der Arduino-Seite zwischen `A0` (Kathode/Ring) und `GND` (Anode). Verhindert zuverlässig Fehlauslösungen („Fehlwurf“ trotz hartem Matrixtreffer) – insbesondere bei Arduino-Mega-Klonen mit ~4,7 V USB-Betriebsspannung durch Entkopplungsdiode (z. B. Keyestudio), indem positive Piezo-Spannungsspitzen strombegrenzt und negative Halbwellen bereits bei ca. −0,2 V vor den internen ESD-Schutzdioden des ATmega2560 gegen Masse abgeleitet werden. *(Hinweis: Durch das sauberere Signal kann der `piezo_threshold` im Service-Menü anschließend ggf. etwas höher eingestellt werden, z. B. im Bereich um ~105.)*
+  - **Piezo-Eingangsschutz (`R1` = 4,7 kΩ + `D1` = 1N5819):** Ergänzung eines seriellen **`4,7-kΩ`-Widerstands (`R1`)** in der Piezo-Signalleitung (`Pin [S]` → `Pin [A0]`) sowie einer antiparallelen **Schottky-Diode `1N5819` (`D1`)** direkt auf der Arduino-Seite zwischen `A0` (Kathode/Ring) und `GND` (Anode). Verhindert zuverlässig Fehlauslösungen („Fehlwurf“ trotz hartem Matrixtreffer) – insbesondere bei Arduino-Mega-Klonen mit ~4,7 V USB-Betriebsspannung durch Entkopplungsdiode (z. B. Keyestudio), indem positive Piezo-Spannungsspitzen strombegrenzt und negative Halbwellen bereits bei ca. −0,2 V vor den internen ESD-Schutzdioden des ATmega2560 gegen Masse abgeleitet werden. *(Hinweis: Durch das sauberere Signal kann der `piezo_threshold` im Servicemenü anschließend ggf. etwas höher eingestellt werden, z. B. im Bereich um ~105.)*
   - **5-V-Warnhinweis im Stromlaufplan:** Markierung (`*`) an `VCC Pi 4B` sowie Hinweistext *„Die Verwendung der 5V aus dem Automatennetzteil kann zu Störungen führen (Pi)“* ergänzt und Revisionsstand auf **`REV. 2`** aktualisiert.
 - **Setup- & Update-Skripte (`Software_u_Setup.sh` / `Update.sh`):**
   - **Stabile Arduino-USB-Verbindung am Pi 3B/3B+:** `dwc_otg.fiq_enable=0` und `dwc_otg.fiq_fsm_enable=0` werden automatisch in der `cmdline.txt` gesetzt und beseitigen die bisherigen USB-Verbindungsabbrüche am Pi 3.
   - **HDMI-Hotplug-Schutz (`vc4.force_hotplug=3`):** Verhindert zuverlässig dunkelbleibende Bildschirme beim Übergang von den Boot-Texten zur Grafikoberfläche (modellübergreifend für Pi 3, Pi 4 und Pi 5, ohne feste Auflösungsvorgabe).
-  - **Pi-3-Analog-Audio-Fix (`[pi3]`):** Setzt `audio_pwm_mode=1` und `disable_audio_dither=1` gezielt im `[pi3]`-Abschnitt der `config.txt`, um Klinken-Fiepen auf dem Pi 3B/3B+ zu vermeiden, ohne Pi 4/5 zu beeinflussen.
+  - **Pi-3-Analog-Audio-Fix (`[pi3]`):** Setzt `audio_pwm_mode=1` und `disable_audio_dither=1` gezielt im `[pi3]`-Abschnitt der `config.txt`, um Klinkenfiepen auf dem Pi 3B/3B+ zu vermeiden, ohne Pi 4/5 zu beeinflussen.
 - **Dokumentation (`README.md`):**
-  - Raspberry Pi 3B+ (preisgünstige Alternative zum im Einzelhandel oft schlecht verfügbaren Pi 4B 1 GB) und Raspberry Pi 3B offiziell in Stückliste, Auflösungs-Empfehlung (`4:3` / `16:9_720`) und Installationsanleitung aufgenommen – inklusive Hinweisen zu Micro-USB-Kabeln und Passivkühlung.
+  - Raspberry Pi 3B+ (preisgünstige Alternative zum im Einzelhandel oft schlecht verfügbaren Pi 4B 1 GB) und Raspberry Pi 3B offiziell in Stückliste, Auflösungsempfehlung (`4:3` / `16:9_720`) und Installationsanleitung aufgenommen – inklusive Hinweisen zu Micro-USB-Kabeln und Passivkühlung.
   - Allgemeine Empfehlung zur **Entkopplung der 5-V-Versorgung des Raspberry Pi** (für alle Pi-Modelle via eigenem 12-V/5-V-DC/DC-Wandler oder separatem 5-V-Netzteil bei gemeinsamer sternförmiger GND-Verbindung) ergänzt.
 
-### 14.12.2026 – Neues Spiel „Circuit Stack“, vereinheitlichte Spielerfarben, Online-Randleisten & Raumauswahl (`v1.3.7`)
+### 14.12.2026 – Neues Spiel „Circuit Stack“, vereinheitlichte Spielerfarben, Onlinerandleisten & Raumauswahl (`v1.3.7`)
 
 - **Neues Spielmodul – Circuit Stack (`game_circuit_stack.py` v1.0.2):**
   - Taktisches Cyber-Circuit-Spiel mit 21-Node-Pyramide (`1–20` + Bullseye) in drei Varianten: *Standard (7 Runden)*, *Blitz (5 Runden)* und *Marathon (10 Runden)*.
-  - Nodes fallen nach 3 Treffern (Bullseye nach 2) und lösen beim Wegbrechen unterer Stütz-Nodes automatische **Kaskaden-Boni** aus; bei komplett abgeräumtem Feld (`GRID CLEARED`) entsteht sofort eine neue Pyramide.
+  - Nodes fallen nach 3 Treffern (Bullseye nach 2) und lösen beim Wegbrechen unterer Stütz-Nodes automatische **Kaskadenboni** aus; bei komplett abgeräumtem Feld (`GRID CLEARED`) entsteht sofort eine neue Pyramide.
   - Vollständig in Hauptmenü (`visionpi.py` v1.3.5), Spieleanleitung (`game_spieleanleitung.py` v1.3.0), Asset-Preloader und `online_manager.py` integriert.
-- **Vereinheitlichte Spieler-Farbpalette (alle 9 Spielmodule):**
+- **Vereinheitlichte Spielerfarbpalette (alle 9 Spielmodule):**
   - Alle Spielmodule (`game_x01.py`, `game_cricket.py`, `game_elimination.py`, `game_splitscore.py`, `game_shanghai.py`, `game_aroundclock.py`, `game_cyber_rallye.py`, `game_fruit_splasher.py` und `game_circuit_stack.py`) nutzen nun dieselbe 8-Farben-Berry-Palette (Spieler 1–8) sowie einheitliches Gold (`BERRY_COLOR`) für *Bullseye-Berry*.
 - **Online-Multiplayer (`online_manager.py` v1.3.7) & deterministische Synchronisation:**
-  - **Überlagerungsfreie Online-Randleisten:** Das bisherige obere Online-Banner wurde durch zwei schmale, gecachte senkrechte Randleisten ersetzt – **links** (von unten nach oben) für Online-Modus und Lobby-ID, **rechts** (von oben nach unten) für die Anzeige, wer gerade am Wurf ist (`DU BIST AM WURF` / `GEGNER AM WURF`). Das Spielbild bleibt in voller Auflösung erhalten, ohne Pi oder Web-Livestream zusätzlich zu belasten.
-  - **Raumauswahl-Liste bei mehreren Lobbys:** Ist genau ein passender Raum für die gewählte Disziplin offen, tritt der Gast direkt bei. Sind mehrere Räume offen, öffnet sich automatisch eine gefilterte Raumliste mit Raumnummer (`Lobby-XXXX`), aktueller Spielerzahl (`X/8`) und Option (Navigation über `BLAU`/`GRAU`/`ROT`, Bestätigung mit `START`).
-  - **Spielerlimit-Rückmeldung & abgestimmte Spielernamen:** Überschreitet die lokale Spieleranzahl die freien Slots der Lobby (max. 8 Spieler gesamt), zeigt der Gast-Automat eine klare rote Warnbox (*„BEITRITT NICHT MÖGLICH – ZU VIELE SPIELER!“*) inklusive Anzahl der freien Slots. Zudem stimmt die Reihenfolge von `ONLINE_PLAYER_NAMES` nun exakt mit der neuen 8-Farben-Berry-Palette überein.
-  - **Synchronisierte Zufallsfelder (`game_rng`):** `game_circuit_stack.py` (`v1.0.2`), `game_fruit_splasher.py` (`v1.4.2`), `game_cricket.py` (`v1.2.2`) und `game_cyber_rallye.py` (`v1.2.2`) nutzen nun jeweils eine isolierte, vom Match-Seed abgeleitete `game_rng`-Instanz, damit Pyramiden, Ziel-Beeren, *Crazy Cricket*-Zahlen und *Cyber Rallye*-Checkpoints/Boxenstopps auf Host und Gast zu 100 % synchron bleiben.
+  - **Überlagerungsfreie Onlinerandleisten:** Das bisherige obere Onlinebanner wurde durch zwei schmale, gecachte senkrechte Randleisten ersetzt – **links** (von unten nach oben) für Onlinemodus und Lobby-ID, **rechts** (von oben nach unten) für die Anzeige, wer gerade am Wurf ist (`DU BIST AM WURF` / `GEGNER AM WURF`). Das Spielbild bleibt in voller Auflösung erhalten, ohne Pi oder Web-Livestream zusätzlich zu belasten.
+  - **Raumauswahlliste bei mehreren Lobbys:** Ist genau ein passender Raum für die gewählte Disziplin offen, tritt der Gast direkt bei. Sind mehrere Räume offen, öffnet sich automatisch eine gefilterte Raumliste mit Raumnummer (`Lobby-XXXX`), aktueller Spielerzahl (`X/8`) und Option (Navigation über `BLAU`/`GRAU`/`ROT`, Bestätigung mit `START`).
+  - **Spielerlimit-Rückmeldung & abgestimmte Spielernamen:** Überschreitet die lokale Spieleranzahl die freien Slots der Lobby (max. 8 Spieler gesamt), zeigt der Gastautomat eine klare rote Warnbox (*„BEITRITT NICHT MÖGLICH – ZU VIELE SPIELER!“*) inklusive Anzahl der freien Slots. Zudem stimmt die Reihenfolge von `ONLINE_PLAYER_NAMES` nun exakt mit der neuen 8-Farben-Berry-Palette überein.
+  - **Synchronisierte Zufallsfelder (`game_rng`):** `game_circuit_stack.py` (`v1.0.2`), `game_fruit_splasher.py` (`v1.4.2`), `game_cricket.py` (`v1.2.2`) und `game_cyber_rallye.py` (`v1.2.2`) nutzen nun jeweils eine isolierte, vom Match-Seed abgeleitete `game_rng`-Instanz, damit Pyramiden, Zielbeeren, *Crazy Cricket*-Zahlen und *Cyber Rallye*-Checkpoints/Boxenstopps auf Host und Gast zu 100 % synchron bleiben.
 
-### 13.12.2026 – Neue 16:9-HD-Auflösung (`1280×720`), 1:1-Webstream & proportionales Menü-Layout (`v1.3.4`)
+### 13.12.2026 – Neue 16:9-HD-Auflösung (`1280×720`), 1:1-Webstream & proportionales Menülayout (`v1.3.4`)
 
 - **Hauptmenü (`visionpi.py` v1.3.4):**
-  - **Dritte Bildschirmauflösung:** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl. Das senkt RAM-Verbrauch und Render-Last auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
-  - **Proportionales Spalten-Layout:** Alle Abstände, Ecken und Zeilenabstände in `draw_column()` skalieren nun relativ zur Spaltengröße, sodass `4:3`, `1280×720` und `1920×1080` optisch einheitlich dargestellt werden.
-  - **Neuer Piezo-Standardwert (`60`):** Der Standard-Schwellwert für `piezo_threshold` wurde von `30` auf `60` angehoben, um Fehlauslösungen bei Treffern nahe der Spinne zu vermeiden und eine ausgewogene Empfindlichkeit ab Werk zu gewährleisten.
-- **Service-Menü (`game_service.py` v1.5.7):**
-  - **3-stufige Format-Auswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
-  - **Piezo-Reset & Initialwert (`60`):** Beim Anlegen der `settings.json` sowie beim Zurücksetzen per `BLAU` in der Sensoren-Diagnose wird nun der neue Standardwert `60` verwendet.
+  - **Dritte Bildschirmauflösung:** Neben `4:3` (`1024×768`) und `16:9` (`1920×1080`) steht nun `16:9` in HD (`1280×720`) zur Auswahl. Das senkt RAM-Verbrauch und Renderlast auf dem Raspberry Pi 4B deutlich und sorgt für flüssige Animationen (z. B. in *Fruit Splasher*) bei vollem 16:9-Seitenverhältnis.
+  - **Proportionales Spaltenlayout:** Alle Abstände, Ecken und Zeilenabstände in `draw_column()` skalieren nun relativ zur Spaltengröße, sodass `4:3`, `1280×720` und `1920×1080` optisch einheitlich dargestellt werden.
+  - **Neuer Piezostandardwert (`60`):** Der Standardschwellwert für `piezo_threshold` wurde von `30` auf `60` angehoben, um Fehlauslösungen bei Treffern nahe der Spinne zu vermeiden und eine ausgewogene Empfindlichkeit ab Werk zu gewährleisten.
+- **Servicemenü (`game_service.py` v1.5.7):**
+  - **3-stufige Formatauswahl:** Unter *Einstellungen & Update* kann nun direkt zwischen `4:3 (1024x768 Klassik)`, `16:9 (1280x720 HD)` und `16:9 (1920x1080 Full-HD)` umgeschaltet werden.
+  - **Piezo-Reset & Initialwert (`60`):** Beim Anlegen der `settings.json` sowie beim Zurücksetzen per `BLAU` in der Sensorendiagnose wird nun der neue Standardwert `60` verwendet.
 - **Web-Streamer (`web_streamer.py` v1.2.1):**
   - **1:1-Stream-Durchreichung:** `1024×768` (4:3) und `1280×720` (16:9 HD) werden ohne CPU-Skalierung 1:1 an den Browser durchgereicht. Die Auflösung `1920×1080` (Full-HD) wird auf `1280×720` herunterskaliert.
 
-### 11.12.2026 – Piezo-Steuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5-V-Überwachung (`v1.3.2`)
+### 11.12.2026 – Piezosteuerung & Feinabstimmung, Wurf-Rückgängigmachen & 5-V-Überwachung (`v1.3.2`)
 
 - **Hauptmenü (`visionpi.py` v1.3.2):**
-  - **Piezo-Schwellwert & Abschaltung:** `ArduinoSerialProxy` synchronisiert `piezo_enabled` und `piezo_threshold` (`10..200`, Standard `30`) beim Start, nach der Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY` an den Arduino und filtert `MISS:1` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
-  - **5-V-Spannung & System-Overlay (`v1.3.1`):** Liest die aktuellen Spannungswerte aus, merkt sich den niedrigsten Wert in der `voltage_log.json` auf der Boot-Partition, zeigt die 5-V-Spannung im Overlay (`ROT` + `BLAU` + `GRAU`) farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
-- **Service-Menü (`game_service.py` v1.5.6):**
-  - **Piezo-Sensor-Schalter:** Neuer Menüpunkt *„Piezo-Sensor (Fehlwurf-Erkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
-  - **Piezo-Schwellwert in der Sensoren-Diagnose:** Der Schwellwert (`10..200`) lässt sich direkt mit `ROT` (`-1`), `GRAU` (`+1`) und `BLAU` (Reset auf `30`) anpassen und per `SPIELERWECHSEL` dauerhaft in der `settings.json` speichern; ein deaktivierter Piezo-Sensor wird eindeutig in Rot angezeigt.
+  - **Piezoschwellwert & Abschaltung:** `ArduinoSerialProxy` synchronisiert `piezo_enabled` und `piezo_threshold` (`10..200`, Standard `30`) beim Start, nach der Rückkehr aus Untermenüs sowie automatisch bei `SYSTEM:READY` an den Arduino und filtert `MISS:1` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
+  - **5-V-Spannung & Systemoverlay (`v1.3.1`):** Liest die aktuellen Spannungswerte aus, merkt sich den niedrigsten Wert in der `voltage_log.json` auf der Boot-Partition, zeigt die 5-V-Spannung im Overlay (`ROT` + `BLAU` + `GRAU`) farbcodiert an und stellt geladene Module einheitlich in Cyan dar.
+- **Servicemenü (`game_service.py` v1.5.6):**
+  - **Piezosensor-Schalter:** Neuer Menüpunkt *„Piezo-Sensor (Fehlwurferkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
+  - **Piezoschwellwert in der Sensorendiagnose:** Der Schwellwert (`10..200`) lässt sich direkt mit `ROT` (`-1`), `GRAU` (`+1`) und `BLAU` (Reset auf `30`) anpassen und per `SPIELERWECHSEL` dauerhaft in der `settings.json` speichern; ein deaktivierter Piezosensor wird eindeutig in Rot angezeigt.
 - **Alle Spielmodule:**
   - **Wurf rückgängig machen (Undo):** Pro Spieler lassen sich bis zu 3 Würfe je Runde zurücknehmen – inklusive vollständiger Wiederherstellung von Punktestand, Runden-/Wurfstatus und Hardware-Anzeigen.
 - **Arduino-Firmware (`v1.8.4` / `v1.8.0`):**
   - **Piezo-Auswertung & Abschaltung (`v1.8.4`):** Auswertung über die interne 1,1-V-Referenz mit automatischem Ruhepegel-Abzug, angepasstem Schwellwertbereich (`10..200`, Standard `30`) sowie seriellen Befehlen `PIEZO:ON` und `PIEZO:OFF`.
   - **5-V-Überwachung & Versionsabfrage (`v1.8.0`):** Integrierte Messung der 5-V-Busspannung (`VCC:<aktuell_mV>:<min_mV>`, `VCC?`, `VCC:RESET`) sowie Firmware-Abfrage per `VER?`.
 - **Web-Streamer (`web_streamer.py` v1.2.0):**
-  - **5-V-Spannungsanzeige im Webstream:** Zeigt die aktuelle 5-V-Spannung, das Sitzungs-Minimum und den gespeicherten Tiefstwert inklusive Reset-Funktion direkt im Browser an – inklusive Hinweis, falls noch eine ältere Arduino-Firmware installiert ist.
+  - **5-V-Spannungsanzeige im Webstream:** Zeigt die aktuelle 5-V-Spannung, das Sitzungsminimum und den gespeicherten Tiefstwert inklusive Reset-Funktion direkt im Browser an – inklusive Hinweis, falls noch eine ältere Arduino-Firmware installiert ist.
 
 ### 10.12.2026 – Performance-Boost, IR-Sensor-Steuerung & aufgeräumtes Hauptmenü (`v1.2.5`)
 
 - **Hauptmenü (`visionpi.py` v1.2.5):**
-  - **Neues, ruhiges Hauptmenü („System & Hilfe“):** Das rollierende Menü wurde durch feste Listen ersetzt. *Service-Menü*, *Spieleanleitung* und *Über das Projekt* sind nun unter dem Punkt **System & Hilfe** gebündelt (Bereich per Blau, Unterpunkt per Grau) – alle Einträge passen ohne Scrollen ins 4:3- und 16:9-Layout.
-  - **Zentraler Asset-Cache & Leerlauf-Optimierung:** `preload_all_game_assets()` befüllt nun zentral `pygame._vp2000_cache` für alle 8 Spiele und 4 Untermenüs (inkl. vorgeskalierter Header). Ein `menu_dirty`-Flag verhindert unnötiges Neuzeichnen im Leerlauf und startet den Web-Livestream bei Client-Verbindung sofort ohne Tastendruck.
+  - **Neues, ruhiges Hauptmenü („System & Hilfe“):** Das rollierende Menü wurde durch feste Listen ersetzt. *Servicemenü*, *Spieleanleitung* und *Über das Projekt* sind nun unter dem Punkt **System & Hilfe** gebündelt (Bereich per Blau, Unterpunkt per Grau) – alle Einträge passen ohne Scrollen ins 4:3- und 16:9-Layout.
+  - **Zentraler Asset-Cache & Leerlaufoptimierung:** `preload_all_game_assets()` befüllt nun zentral `pygame._vp2000_cache` für alle 8 Spiele und 4 Untermenüs (inkl. vorgeskalierter Header). Ein `menu_dirty`-Flag verhindert unnötiges Neuzeichnen im Leerlauf und startet den Web-Livestream bei Client-Verbindung sofort ohne Tastendruck.
   - **Zentraler IR-Filter:** `StuckSerialProxy` unterstützt nun `set_ir_enabled()` und filtert `IR:DETECT` bei deaktiviertem Sensor zentral für alle Spielmodule heraus.
-- **Service-Menü (`game_service.py` v1.5.4):**
-  - **IR-Sensor-Schalter:** Neuer Menüpunkt *„IR-Sensor (Spielerwechsel-Erkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
-  - **Sensoren-Diagnose:** Zeigt bei deaktiviertem IR-Sensor eindeutig `DEAKTIVIERT (in Einstellungen)` in Rot an.
+- **Servicemenü (`game_service.py` v1.5.4):**
+  - **IR-Sensor-Schalter:** Neuer Menüpunkt *„IR-Sensor (Spielerwechselerkennung)“* unter *Einstellungen & Update* (dauerhaft in `settings.json` gespeichert, sofort wirksam ohne Neustart).
+  - **Sensorendiagnose:** Zeigt bei deaktiviertem IR-Sensor eindeutig `DEAKTIVIERT (in Einstellungen)` in Rot an.
   - **Performance:** Nutzt den zentralen Asset-Cache; statische Hinweistexte im WLAN-Hotspot-Setup werden vorab gerendert statt in jedem Frame.
 - **Arduino-Firmware (`v1.7.0`):**
   - Neue serielle Befehle `IR:ON` und `IR:OFF`, um die IR-Sensor-Ausgabe bei Bedarf direkt auf dem Arduino Mega abzuschalten.
@@ -340,33 +340,33 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 - **Untermenüs & Bild-Assets (`game_about.py` v1.3.5, `game_spieleanleitung.py` v1.2.8, `online_manager.py` v1.2.6):**
   - Vollständig an den zentralen Asset-Cache angebunden; Hintergründe als kompakte JPGs (`background.jpg`, `background_16_9.jpg`) und *Bullseye-Berry*-Avatare auf 512×512 optimiert.
 
-### 12/2026 (vorheriger Stand) – Web-Fernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
+### 12/2026 (vorheriger Stand) – Webfernsteuerung, Fruit-Splasher-Update, WLAN-Hotspot-Setup & Image-Workflow
 
-- **Web-Streamer & Smartphone-Web-Fernsteuerung (`web_streamer.py` v1.1.14):**
+- **Web-Streamer & Smartphone-Webfernsteuerung (`web_streamer.py` v1.1.14):**
   - Neue Browser-Fernbedienung über `http://<IP-des-Pi>:8080` für alle 5 Automaten-Tasten (inkl. TV-Modus, `onpointerdown`, `TCP_NODELAY` und dynamischer 5-Sekunden-Framerate-Priorisierung).
 - **Fruit Splasher (`game_fruit_splasher.py` v1.3.4):**
   - Behebt desynchronisierte 7-Segment-Anzeigen nach dem Spielsieg (Entfernung blockierender Sleeps) und optimiert Animationen durch Icon-Caching sowie Delta-Time-Steuerung.
-- **Service-Menü (`game_service.py` v1.3.5):**
+- **Servicemenü (`game_service.py` v1.3.5):**
   - Neuer Menüpunkt **„WLAN-Hotspot (Setup)“** (`VisionPi2000-Setup`, Port `8081`) mit zwei QR-Codes, sauberem Station-Mode-Reset (`wlan0`) und frischem Startzustand für WPS.
 - **GitHub-Actions Image-Workflow (`.github/workflows/build-pi-image.yml`):**
   - Saubere Branch-Übergabe (`stable` / `main`) an `Software_u_Setup.sh`, Branch-Kennzeichnung in Image-Dateiname und Release-Tag sowie Start-Eingaben für Release-Notizen (`changelog`) und Pre-Release-Status (`prerelease`).
 
 ### 12/2026 (Anfang Dezember) – Stuck-Dart-Erkennung, WPS- & Firmware-Fix
 
-- **Arduino-Firmware (`v1.6.5`):** Echte Matrix-Flankenerkennung, 1000-ms-Stuck-Dart-Erkennung (`STUCK:<Segment>` / `STUCK:CLEAR`, Piezo-Pause während Stuck), Boot-Schutz sowie `STUCK:IGNORE` und `STUCK:CHECK`.
-- **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.6):** Neue Methoden `show_stuck()` (`FA IL` + betroffenes Segment/Bullseye) und `clear_stuck()` mit automatischer Wiederherstellung des vorherigen Display-Zustands.
+- **Arduino-Firmware (`v1.6.5`):** Echte Matrix-Flankenerkennung, 1000-ms-Stuck-Dart-Erkennung (`STUCK:<Segment>` / `STUCK:CLEAR`, Piezopause während Stuck), Boot-Schutz sowie `STUCK:IGNORE` und `STUCK:CHECK`.
+- **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.6):** Neue Methoden `show_stuck()` (`FA IL` + betroffenes Segment/Bullseye) und `clear_stuck()` mit automatischer Wiederherstellung des vorherigen Displayzustands.
 - **Hauptmenü (`visionpi.py` v1.1.18 – v1.1.20):** Zentraler `StuckSerialProxy` für Hauptmenü und alle Spielmodule.
-- **Service-Menü (`game_service.py` v1.2.16):** Ausfallsicheres Online-Update mit Branch-Whitelist, Timeouts und `update_log.txt` auf `bootfs`; stabile 2,4-GHz-WPS-Kopplung mit Dual-Band-Betrieb; erweitertes WLAN-Statusmenü (Band/Kanal, Link-Rate, Signal, LAN-Fallback, Live-Traffic & Netto-Speedtest).
+- **Servicemenü (`game_service.py` v1.2.16):** Ausfallsicheres Online-Update mit Branch-Whitelist, Timeouts und `update_log.txt` auf `bootfs`; stabile 2,4-GHz-WPS-Kopplung mit Dual-Band-Betrieb; erweitertes WLAN-Statusmenü (Band/Kanal, Link-Rate, Signal, LAN-Fallback, Live-Traffic & Netto-Speedtest).
 - **Setup-, Update-Skripte & Image-Build:** Geprüfte BCM43455-WLAN-Firmware (`7.45.265`) direkt aus `Pi_Setup/`, Kaltstart-Netzwerkprüfung & `git clone`-Timeouts in `Update.sh` sowie optimierter WLAN-Restore in `openbox/autostart`.
 
 ### 11/2026 – Image-Build-Fix, „Cyber Rallye“, Cricket-Spieler-LEDs & Sensorik-/UI-Feinschliff
 
 - **GitHub-Actions SD-Karten-Image-Workflow (`.github/workflows/build-pi-image.yml`):**
   - `overlayroot` und `initramfs-tools` werden direkt im `chroot` vorinstalliert und der First-Boot-OverlayFS-Dienst wurde verbessert (inkl. Protokoll unter `/boot/firmware/overlay-setup.log`), sodass der Read-Only-Schreibschutz ab Boot 2 zuverlässig greift und Online-Updates sauber durchlaufen.
-- **Neues Spielmodul (`game_cyber_rallye.py` v1.0.5):** Etappen-Rennen im Cyber-Circuit-Design (*Sprint 500 km*, *Grand Prix 900 km*, *Battle-Rallye 600 km*) mit Neon-Highway-Streckenkarte, Checkpoint-Schranken, Bullseye-Boxenstopp, *Bullseye-Berry*-Bot sowie Hardware-Mapping (Kilometer auf den Spieleranzeigen, Drittel-Fortschritt auf den Cricket-LEDs); vollständig in Hauptmenü, Asset-Preloader und Spieleanleitung (`game_spieleanleitung.py` v1.2.7) integriert.
+- **Neues Spielmodul (`game_cyber_rallye.py` v1.0.5):** Etappenrennen im Cyber-Circuit-Design (*Sprint 500 km*, *Grand Prix 900 km*, *Battle-Rallye 600 km*) mit Neon-Highway-Streckenkarte, Checkpoint-Schranken, Bullseye-Boxenstopp, *Bullseye-Berry*-Bot sowie Hardware-Mapping (Kilometer auf den Spieleranzeigen, Drittel-Fortschritt auf den Cricket-LEDs); vollständig in Hauptmenü, Asset-Preloader und Spieleanleitung (`game_spieleanleitung.py` v1.2.7) integriert.
 - **Display-Mapper (`display_mapper_Vision_Dart.py` v1.1.2 – v1.1.4):** Separates Mapping `CRICKET_PLAYER_LEDS` (`PIND1..8`) mit `set_cricket_active_player()` ergänzt (inkl. Anbindung in `game_cricket.py` v1.1.8) sowie vertauschte 2./3. Cricket-LED bei Spieler 4 auf Segment 19 korrigiert.
-- **Arduino-Firmware (`v1.6.4`):** Separate 500-ms-Piezo-Sperrzeit nach Treffern/Fehlwürfen, 100 µs Matrix-Einschwingzeit, Piezo-Schwelle 18 und Spike-Filter (`piezoConfirmCount = 2`) optimiert.
-- **Alle Spielmodule & Hauptmenü (`visionpi.py` v1.1.16):** Einheitliche 1,5-Sekunden-Piezo-Sperre nach Spielerwechsel, eigene Gold-Farbe (`BERRY_COLOR` / `GOLDEN_BERRY`) für *Bullseye-Berry*, optimierter Checkout-Rechner (Bullseye am Finish-Ende, rechtsbündige 7-Segment-Ausgabe) sowie dynamische **`+ Berry`**-Anzeige bei der Spieleranzahl im Hauptmenü.
+- **Arduino-Firmware (`v1.6.4`):** Separate 500-ms-Piezo-Sperrzeit nach Treffern/Fehlwürfen, 100 µs Matrix-Einschwingzeit, Piezoschwelle 18 und Spike-Filter (`piezoConfirmCount = 2`) optimiert.
+- **Alle Spielmodule & Hauptmenü (`visionpi.py` v1.1.16):** Einheitliche 1,5-Sekunden-Piezosperre nach Spielerwechsel, eigene Goldfarbe (`BERRY_COLOR` / `GOLDEN_BERRY`) für *Bullseye-Berry*, optimierter Checkout-Rechner (Bullseye am Finish-Ende, rechtsbündige 7-Segment-Ausgabe) sowie dynamische **`+ Berry`**-Anzeige bei der Spieleranzahl im Hauptmenü.
 
 ---
 
