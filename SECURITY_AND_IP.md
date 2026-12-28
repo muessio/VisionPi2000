@@ -11,7 +11,7 @@
 * **Absicherung & Schutzbeschaltung:**
   * Drei getrennte `5×20-mm`-Feinsicherungen (`F1: 0,5 A`, `F2: 1,25 A`, `F3: 4,0 A`).
   * Durchgehender PE-Schutzring (`H1–H6` + `J_PE`) und zentrales RC-Glied (`10 nF` Klasse-Y2 `300 V AC` ∥ `2× 470 kΩ` in Reihe = `940 kΩ` Bleeder).
-  * Vor Erstinbetriebnahme zwingend die Bestückung (Kathoden `D_P1`/`D_P2`, MOSFET-Kühlfahnen `Q1–Q3`, Steckrichtung `J_TARGET`/`J_DISP`) visuell prüfen und das 5-Punkte-Multimeter-Prüfprotokoll aus [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md) abarbeiten.
+  * Vor Erstinbetriebnahme zwingend die Bestückung (Kathoden `D_P1`/`D_P2`, MOSFET-Kühlfahnen `Q1–Q3`, Steckrichtung `J_TARGET`/`J_DISP`) visuell prüfen und das 5-Punkte-Multimeter-Prüfprotokoll aus [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`](Dokumentation/Entwicklung_PCB/README.md) abarbeiten.
 * **Kein Spielzeug:** Aufgrund von Kleinteilen und Lötarbeiten nicht für Kinder unter 14 Jahren geeignet. Fertigung empfohlen mit bleifreiem HASL und RoHS-konformen Bauteilen.
 
 ---
