@@ -177,10 +177,10 @@ Alle Unterlagen zum **VisionPi2000 Interface Board (Revision 4)** werden kostenl
 * **Mechanik & Bauraum:** `285,0 × 108,0 mm` (2-Layer FR-4, 1,6 mm, THT-bestückbar), passt auf die oberen 6 Original-Befestigungspunkte (`H1–H6`); der Arduino Mega 2560 wird über Kopf (`≥ 15 mm` / ideal `18 mm` Stiftleisten) aufgesteckt, darunter bleiben ca. `285 × 95 mm` freier Bauraum für den Raspberry Pi und den 12-V/5-V-DC/DC-Wandler.
 
 #### Direktlinks zu Gerber-Dateien, Stücklisten & PCB-Bauanleitung (Rev. 4)
-* 📖 **PCB-Aufbau-, Sicherheits- & Prüf-Anleitung (Schritt-für-Schritt):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md)
+* 📖 **PCB-Aufbau-, Sicherheits- & Prüf-Anleitung (Schritt-für-Schritt):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`](Dokumentation/Entwicklung_PCB/README.md)
 * 🏭 **Gerber-Fertigungsdaten (2-Layer FR-4):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar)
 * 🛠️ **KiCad-Projekt (komplett geroutet):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_KiCad_komplett_geroutet.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_KiCad_komplett_geroutet.rar)
-* 📋 **Stücklisten & BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_BOM_v2.csv) · [`VisionPi2000_Rev4_Bestueckungsliste_THT.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Bestueckungsliste_THT.csv) · [`VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx) · [`Steckleistentypen_VisionPi2000.pdf`](Dokumentation/Entwicklung_PCB/Steckleistentypen_VisionPi2000.pdf)
+* 📋 **Stücklisten & BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_BOM_v2.csv) · [`Steckleistentypen_VisionPi2000.pdf`](Dokumentation/Entwicklung_PCB/Steckleistentypen_VisionPi2000.pdf)
 * 📐 **Stromlaufplan, Maßskizze & Funktionsgruppen:** [`VisionPi2000_Stromlaufplan_Rev.4.png`](Dokumentation/Entwicklung_PCB/VisionPi2000_Stromlaufplan_Rev.4.png) · [`VisionPi2000_Rev4_Massskizze.png`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Massskizze.png) · [`VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf`](Dokumentation/Entwicklung_PCB/VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf)
 
 ---
