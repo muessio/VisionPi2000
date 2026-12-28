@@ -50,7 +50,7 @@ Prüfe vor dem Löten alle Bauteile anhand dieser Übersicht (113 Platinenbautei
 | 1 | `C_P1` | `2,2 nF` Keramik | Aufdruck `222`, RM 5,0 mm (C0G/NP0 oder Folie, ungepolt) |
 | 5 | `C_B1–C_B5` | `10 nF` Keramik | Aufdruck `103`, RM 5,0 mm (X7R oder Folie, ungepolt) |
 | 1 | `C_Y2` | `10 nF` Y2 (`300 V AC`) | Sicherheitskondensator Klasse Y2, RM 15 mm (ungepolt) |
-| 3 | `Q1`, `Q2`, `Q3` | `IRLZ34N` (TO-220) | Logic-Level-MOSFET – **Kühlfahne nach Aufdruck ausrichten!** |
+| 3 | `Q1`, `Q2`, `Q3` | `IRLZ34N` (TO-220) | Logic-Level-MOSFET – **Pin 1 (Gate) ins eckige Pad links; Kühlfahne zeigt nach oben (Richtung Q1–Q3)** |
 | 3 | `F1`, `F2`, `F3` | Sicherungshalter `5×20 mm` | Offene PCB-Halterung (RM 22,5 mm) |
 | 3 | Zubehör für `F1–F3` | Feinsicherung `5×20 mm` (T) | 1× `0,5 A` (`F1`, −12 V), 1× `1,25 A` (`F2`, +12 V), 1× `4,0 A` (`F3`, +5 V) |
 | 7 | `J_ARD_*` (7 Header) | Stiftleisten RM `2,54 mm` | 1× 2×18p, 1× 1×10p, 5× 1×8p – **lange Stifte (`≥ 15 mm`, ideal `18 mm`)** |
