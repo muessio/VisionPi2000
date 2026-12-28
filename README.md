@@ -273,8 +273,8 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 ### 28.12.2026 – Interface-Board Revision 4 (Gerber, BOM, PCB-Bauanleitung) & Sicherheits-/IP-Dokumentation
 
 - **Hardware-Release Revision 4 (`Dokumentation/Entwicklung_PCB/`):**
-  - **Fertigungsdaten & Stücklisten veröffentlicht:** `VisionPi2000_Rev4_Gerber.rar`, `VisionPi2000_Rev4_BOM_v2.csv`, `VisionPi2000_Rev4_Bestueckungsliste_THT.csv`, `VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx` sowie die aktuelle Maß- & Einbauskizze `VisionPi2000_Rev4_Massskizze.png` (inkl. durchkontaktiertem PE-Schutzring `H1–H6`).
-  - **PCB-Bauanleitung (`VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`):** Vollständige, bereinigte Community-Aufbau-, Sicherheits- und Inbetriebnahmeanleitung (118-Teile-Checkliste, Lötlehre-Trick für den Arduino Mega 2560, 5-Punkte-Multimeter-Prüfprotokoll und Funktionsgruppen-Referenz).
+  - **Fertigungsdaten & Stücklisten veröffentlicht:** `VisionPi2000_Rev4_Gerber.rar`, `VisionPi2000_Rev4_BOM_v2.csv` sowie die aktuelle Maß- & Einbauskizze `VisionPi2000_Rev4_Massskizze.png` (inkl. durchkontaktiertem PE-Schutzring `H1–H6`).
+  - **PCB-Bauanleitung:** Vollständige, bereinigte Community-Aufbau-, Sicherheits- und Inbetriebnahmeanleitung (118-Teile-Checkliste, Lötlehre-Trick für den Arduino Mega 2560, 5-Punkte-Multimeter-Prüfprotokoll und Funktionsgruppen-Referenz).
   - **Technische Kernverbesserungen Rev. 4:** 3× `IRLZ34N` Low-Side-MOSFETs statt Optokoppler-Modul, `10-kΩ`-Pull-ups & `470-pF`/`10-nF`-EMV-Filter an Matrix/Tastern, integrierte Piezo-Schutzschaltung (Rev. 3), `100-Ω`-Dämpfung am IDC-Displaybus, galvanische Trennung von `+5V_EXT` / `+5V_ARD`, 3 getrennte Feinsicherungen (`0,5 A / 1,25 A / 4,0 A`) und Y2-RC-Erdung (`10 nF` Y2 ∥ `940 kΩ`).
 - **Dokumentation (`README.md`, `SECURITY_AND_IP.md`):**
   - Neue öffentliche Kurzfassung `SECURITY_AND_IP.md` für den nicht-kommerziellen Community-Nachbau und vollständige Aktualisierung der `README.md` auf Revision 4.
