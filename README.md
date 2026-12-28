@@ -164,7 +164,7 @@ Alle Unterlagen zum **VisionPi2000 Interface Board (Revision 4)** werden kostenl
 
 ![VisionPi2000 Interface Board Revision 4](Dokumentation/Entwicklung_PCB/VisionPi2000_Interface-Board_Revision_4.png)
 
-#### Wesentliche technische Verbesserungen in Revision 4 (kompatibel mit Firmware `v1.9.5`)
+#### Wesentliche technische Verbesserungen in Revision 4
 * **3-Kanal-MOSFET-Treiberstufe statt Optokoppler-Modul:** Drei N-Kanal-Logic-Level-MOSFETs (`IRLZ34N`, Low-Side, `330 Ω` Gate-Serie, `10 kΩ` Pull-down) für `D3` (Scheibenbeleuchtung), `D11` (LED Start) und `D12` (LED Spieler) – ausgelegt für hohe Kaltstartströme von 1,2-W-Lampen und definierten Sperrzustand beim Booten/Reset.
 * **EMV-feste 4×16-Target-Matrix (`D22–D28` / `D30–D45`):** `100 Ω` Serienwiderstände an den Scan-Zeilen, `330 Ω` Serienwiderstände, `10 kΩ` externe Pull-ups an `+5V_ARD` (effektiv `~6,7–8,3 kΩ`) sowie `470 pF` HF-Filterkondensatoren gegen GND an allen 16 Spalten (`τ ≈ 155 ns`, kein Ghosting, keine Geister-Treffer).
 * **Entstörte Bedientaster (`D46–D50`):** `330 Ω` Serie, `10 kΩ` Pull-up an `+5V_ARD` und `10 nF` Filterkondensatoren gegen GND für alternde Mikroschalter und lange Kabelbäume.
