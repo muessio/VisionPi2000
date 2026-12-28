@@ -1,6 +1,6 @@
 # Sicherheit, Kompatibilität & Geistiges Eigentum (IP) – VisionPi2000
 
-> **Hinweis:** Diese Übersicht dient als transparente, öffentliche Kurzfassung für den privaten, nicht-kommerziellen Community-Nachbau (Software, PCB-Bauanleitung, KiCad- & Gerber-Dateien). Sie stellt **keine** formale Rechts-, Sicherheits- oder Patentanwaltsberatung dar. Nachbau, Fertigung, Bestückung und Inbetriebnahme erfolgen auf eigene Verantwortung.
+> **Hinweis:** Diese Übersicht dient als transparente, öffentliche Kurzfassung für den privaten, nicht-kommerziellen Community-Nachbau (Software, PCB-Bauanleitung, KiCad- & Gerber-Dateien). Sie stellt **keine** formale Rechts- oder Sicherheitsberatung dar. Nachbau, Fertigung, Bestückung und Inbetriebnahme erfolgen auf eigene Verantwortung.
 
 ---
 
