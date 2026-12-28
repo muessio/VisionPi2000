@@ -24,7 +24,7 @@
 ## 2. Urheberrecht, Lizenz & Dritt-Software
 
 * **Source Available (rein privat / nicht-kommerziell):** Das Projekt **VisionPi2000** (Arduino-Firmware, Python-Engine, Display-Mapping, Setup-Skripte sowie Hardware-Dokumentation inkl. PCB-Layout Rev. 4, KiCad- und Gerber-Dateien) ist eine eigenständige, unentgeltliche Hobby-Entwicklung ohne kommerzielle Absicht:
-  > *Custom Dartsports Engine • Developed by Oliver Müssig*
+  > *Custom Dartsports Engine • Developed by Oliver Müssig •*
   Es gelten die Bedingungen der im Repository hinterlegten [`LICENSE`](LICENSE)-Datei.
 * **Keine Original-Software / keine fremden Assets:** Im Repository werden **weder** Original-EPROMs/ROM-Images **noch** proprietäre Programmteile, Logos oder Sounddateien von Automatenherstellern eingebettet oder ausgeliefert.
 * **Dritt-Software & Systemabhängigkeiten:** Beim Betrieb kommen reguläre Open-Source- und Systemkomponenten (u. a. Raspberry Pi OS, Python-Bibliotheken, Arduino-Umfeld) zum Einsatz; deren jeweilige Lizenzbedingungen bleiben unberührt.
