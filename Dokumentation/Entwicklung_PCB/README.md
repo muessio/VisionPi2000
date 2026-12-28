@@ -3,7 +3,7 @@
 [← Zurück zur Projekt-Übersicht](../../README.md) · [Sicherheit, Kompatibilität & IP](../../SECURITY_AND_IP.md)
 
 **Custom Dartsports Engine • Developed by Oliver Müssig**  
-*Kompatibel mit Arduino-Firmware `v1.9.5` & Arduino Mega 2560 · 2-Layer FR-4 (`285,0 × 108,0 × 1,6 mm`), bleifreies HASL*
+*Kompatibel mit allen Versionen der VisionPi2000 Arduino-Mega-Firmware & Arduino Mega 2560 · 2-Layer FR-4 (`285,0 × 108,0 × 1,6 mm`), bleifreies HASL*
 
 > **Projekt- & Nutzungshinweis (rein privat / nicht-kommerziell):**  
 > Diese Bauanleitung sowie die zugehörigen Schaltpläne, KiCad-Daten, Stücklisten und Gerber-Dateien werden kostenlos für den privaten, nicht-kommerziellen Hobby-Nachbau bereitgestellt. Es handelt sich um kein fertiges Endgerät und kein Original-Ersatzteil. Aufbau, Lötung, Prüfung und Einbau in einen Dartautomaten erfolgen ausschließlich auf eigene Verantwortung. Weitere Hinweise zu Sicherheit, Kompatibilität und Schutzrechten (IP) findest du in [`SECURITY_AND_IP.md`](../../SECURITY_AND_IP.md).
@@ -136,7 +136,7 @@ Die Platine misst `285,0 × 108,0 mm` und passt direkt auf die oberen 6 Original
 
 ## 7. Funktionsgruppen-Übersicht (Revision 4)
 
-Revision 4 kombiniert hohe Störfestigkeit mit Rückspeiseschutz bei voller Kompatibilität zur Firmware `v1.9.5` (aktive interne Pull-ups) und den originalen Ferritkernen:
+Revision 4 kombiniert hohe Störfestigkeit mit Rückspeiseschutz bei voller Kompatibilität zu allen Versionen der VisionPi2000 Arduino-Mega-Firmware (inkl. aktive interne Pull-ups) und den originalen Ferritkernen:
 
 | Funktionsgruppe | Arduino-Pins | Schutz- & Filterbeschaltung | Technischer Nutzen |
 | :--- | :--- | :--- | :--- |
