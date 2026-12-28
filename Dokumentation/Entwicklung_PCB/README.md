@@ -103,9 +103,9 @@ Führe diese 5 Messungen mit dem Multimeter (Durchgangs- / Widerstandsmessung) *
 
 | # | Messpunkte | Sollwert (ohne Arduino) | Prüfzweck |
 | :-: | :--- | :--- | :--- |
-| 1 | `GND` (`J_SL2.1`) ↔ `+5V_EXT` (`J_SL2.5`) | Hochohmig (`> 10 kΩ`, kein Piepen) | Kein Kurzschluss auf Automaten-5 V |
+| 1 | `GND` (`J_SL2.1`) ↔ `+5V_EXT` (`J_SL2.5`) | Hochohmig (`> 10 kΩ`, kein Piepen) | Kein Kurzschluss auf Automaten +5 V |
 | 2 | `GND` (`J_SL2.1`) ↔ `+12V` (`J_SL2.4`) / `−12V` (`J_SL2.3`) | Hochohmig (`> 10 kΩ`, kein Piepen) | Kein Kurzschluss auf ±12 V |
-| 3 | `+5V_EXT` (`J_SL2.5`) ↔ `+5V_ARD` (`J_ARD_PWR` Pin 5V) | Unendlich (`∞ / OL`) | Sichere Trennung von Automaten-5 V und Arduino-5 V |
+| 3 | `+5V_EXT` (`J_SL2.5`) ↔ `+5V_ARD` (`J_ARD_PWR` Pin 5V) | Unendlich (`∞ / OL`) | Sichere Trennung von Automaten +5 V und Arduino +5 V |
 | 4 | `GND` (`J_SL2.1`) ↔ `PE` (`J_PE` / `H1–H6`) | ca. `940 kΩ` (2× `470 kΩ` Bleeder) | Kein harter Kurzschluss, RC-Glied aktiv |
 | 5 | `J_PE` ↔ alle 6 Montagelöcher `H1–H6` | `< 0,5 Ω` (Durchgang) | Durchgehender PE-Schutzring intakt |
 
