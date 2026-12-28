@@ -32,7 +32,7 @@
 * **Schutzrechts-Einordnung (IP – Intellectual Property / Geistiges Eigentum):**
   * **Automaten-Basis & Schnittstellen:** Die adressierten Automaten-Generationen stammen überwiegend aus den Jahren 1996–2000; die zugehörige Grundtechnik ist langjährig bekannt und patentrechtlich regulär abgelaufen.
   * **Standard-Schaltungstechnik:** Filter-, Pull-up-, Piezo-Schutz- und MOSFET-Treiberstufen (`IRLZ34N`, `10 kΩ`, `470 pF`, `10 nF`, `BZX55C5V1`, `1N5819`, Y2-RC-Glied) nutzen allgemein bekannten Stand der Technik (diskrete Standard-THT-Bauteile).
-  * **Eigenverantwortung bei Nutzung & Erweiterungen:** Eine eigenständige Schutzrechtsprüfung (Freedom-to-Operate) bei eigenen Modifikationen, Zusatzfunktionen (auch im Bereich Netzwerk-/Online-Betrieb) oder jeder über die private Nutzung hinausgehenden Verwendung liegt in der Verantwortung des jeweiligen Nutzers.
+  * **Eigenverantwortung bei Nutzung & Erweiterungen:** Eine eigene Schutzrechtsprüfung bei weitergehenden Modifikationen, dem Betrieb eigener/fremder Infrastruktur oder jeder über den privaten Rahmen hinausgehenden Nutzung liegt beim jeweiligen Nutzer.
 
 ---
 
