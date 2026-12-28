@@ -99,7 +99,7 @@ Unabhängig davon, ob du mit dem **Rev.-4-PCB** oder per **Handverdrahtung** bau
 | **Youmile Piezoelektrischer Keramik-Vibrationssensor** | 5 Stk. Analog-Modul mit Dupont-Kabeln (Fehlwurferkennung) | ca. 7,99 € |
 | **Speedlink TWOXO Stereo-PC-Lautsprecher** | Klein, 3,5-mm-Klinke, 10 W, schwarz | ca. 8,00 € |
 | **Entkoppelte 5-V-Versorgung für den Pi** | Entweder **12-V-auf-5-V-DC/DC-Step-Down-Wandler (mind. 3 A)** *(bei Rev. 4 direkt an Klemme `J_DCDC` anschließbar)* **oder** separates 5-V-USB-Netzteil (z. B. Nongxiang 40-W-Ladegerät, ca. 22,99 €) | ca. 8,00 € – 22,99 € |
-| **Tbest Micro-HDMI-zu-VGA-Adapter** *(optional)* | Videokonverter-Adapter (1080p) – *nur für Pi 4B bei VGA-Monitor; Pi 3B/3B+ hat Standard-HDMI (alternativer Adapter: MT-VIKI HDMI zu VGA Adapter Stecker auf Buchse 1080P)* | ca. 9,87 € |
+| **Tbest Micro-HDMI-zu-VGA-Adapter** *(optional)* | Videokonverter-Adapter (1080p) – *nur für Pi 4B bei VGA-Monitor; Pi 3B/3B+ hat Standard-HDMI (alternativer Adapter für 3B/3B+: MT-VIKI HDMI zu VGA Adapter Stecker auf Buchse 1080P)* | ca. 9,87 € |
 
 > **⚡ Allgemeine Empfehlung zur 5-V-Stromversorgung (für alle Raspberry-Pi-Modelle):**  
 > Um Spannungseinbrüche (*Undervoltage*), Störungen auf der USB-Verbindung zum Arduino oder Audio-Nebengeräusche durch Lastspitzen der Automaten-Peripherie (LED-Anzeigen, Lampen, Sensoren) dauerhaft auszuschließen, wird dringend empfohlen, die **5-V-Versorgung des Raspberry Pi (unabhängig vom Modell – Pi 3B, 3B+, 4B oder 5) von der übrigen 5-V-Schiene zu entkoppeln**:
