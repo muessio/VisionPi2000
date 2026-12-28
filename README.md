@@ -22,13 +22,14 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 - die originalen, kaskadierten MAX7219-basierten LED-/Segmentanzeigen, Cricket-Markierungen, das Bullseye-Icon sowie die Spieler-Statuslampen,
 - die originale **5-Tasten-Bedienung** (Rot, Blau, Grau, Start, Spielerwechsel) für die komplette Navigation und Steuerung im Gehäuse – inklusive **autonomer Leuchtmelder-Ansteuerung** (Aus, Dauerlicht, 2-Hz-Blinken) für die Tasten *Start* und *Spielerwechsel* (optional auch vollständig per Smartphone-Web-Fernbedienung steuerbar).
 
-*(Hinweis zur Sensorik & Tastenbeleuchtung: Die Fehlwurferkennung und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Für die Beleuchtung der Start- und Spielerwechsel-Taste kommen passende Arcade-LED-Birnchen zum Einsatz, die über [dartdoktor.de](https://www.dartdoktor.de) bezogen werden können. Um das Projekt kostengünstig zu halten, wurde bewusst auf separate Transistortreiberstufen verzichtet – die stromsparenden LED-Birnchen werden direkt über die Optokoppler angesteuert.)*
+*(Hinweis zur Sensorik & Hardware-Platine: Die Fehlwurferkennung und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Neben dem klassischen Einzelmodul-Aufbau mit herausgetrennten Original-Platinenabschnitten und Optokoppler-Modul steht ab **Revision 4** eine komplette, bedrahtete **THT-Interface-Platine (`285 × 108 mm`)** inklusive Gerber-Dateien, BOM und Bauanleitung zum kostenlosen, privaten Eigenbau bereit – mit robusten `IRLZ34N`-MOSFET-Lampentreibern, EMV-Eingangsfiltern und integriertem Piezo- & PE-Schutzkonzept.)*
 
 ---
 
 ## ⚙️ Technische Besonderheiten & Features
 
-- **Clevere Weiternutzung von Original-Platinenabschnitten:** Um aufwendiges Neulöten oder Adapter-Basteleien an den empfindlichen Flachbandkabeln zu vermeiden, werden gezielt **herausgetrennte Segmente aus dem Original-Platinenboard** (insbesondere die Sektionen mit Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) weiterverwendet. Detaillierte Fotos und Anleitungen dazu befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
+- **Eigenes Interface-Board Revision 4 (Gerber, KiCad, BOM & Bauanleitung kostenlos im Repo):** Als saubere, steckfertige Eigenbau-Lösung (THT, 2-Layer FR-4, `285 × 108 mm`) ersetzt das **VisionPi2000 Interface Board Rev. 4** den gesamten Einzelmodul-Kabelverhau. Der Arduino Mega 2560 wird über Kopf aufgesteckt, alle Originalstecker (`J_TARGET`, `J_DISP`, `J_SL1–SL3`) passen direkt, und alle Eingänge/Ausgänge sind EMV-gefiltert und gegen Rückspeisung geschützt. Sämtliche Fertigungsdaten und die Schritt-für-Schritt-Anleitung stehen ohne kommerzielle Absicht für den privaten Nachbau zur Verfügung.
+- **Alternative – Weiternutzung von Original-Platinenabschnitten (Prototyp-Aufbau):** Um aufwendiges Neulöten oder Adapter-Basteleien an den empfindlichen Flachbandkabeln zu vermeiden, werden gezielt **herausgetrennte Segmente aus dem Original-Platinenboard** (insbesondere die Sektionen mit Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) weiterverwendet. Detaillierte Fotos und Anleitungen dazu befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
 - **Optimiert für Raspberry Pi 3B, 3B+ & 4B (bereits ab 1 GB RAM):** Durch tiefgreifende Software- und Betriebssystem-Optimierungen (24-Bit-Surfaces, einmalig allokierte RAM-Puffer im Web-Streamer, Deaktivierung unnötiger Systemdienste und 16-MB-Deckelung des systemd-Journals im RAM) läuft das gesamte System inklusive Online-Multiplayer, Live-Streaming und Web-Fernsteuerung stabil ab **1 GB RAM**. Da der Raspberry Pi 4B (1 GB) im Endkundenhandel oft schlecht verfügbar oder stark überteuert ist (und größere RAM-Varianten deutlich im Preis gestiegen sind), werden nun auch der **Raspberry Pi 3B+** und **Raspberry Pi 3B** vollständig unterstützt – inklusive automatisch eingerichteter Kernel- und System-Fixes für stabile USB-Kommunikation (`dwc_otg`-FIQ-Fix), störungsfreies Analog-Audio (`[pi3]`) und zuverlässige HDMI-Erkennung (`vc4.force_hotplug=3`).
 - **Präzises Hardware-Mapping (Display-Mapper):** Die mitgelieferte `display_mapper_Vision_Dart.py` wurde speziell für das originale Display-Layout des **Turnierdart 2000 / Vision Dart** entwickelt. Sie berücksichtigt exakt die platinenspezifischen Segment- und Zeilenzuordnungen der **klassischen Ausführung mit bedrahteten THT-LEDs** (keine SMD-Bestückung) und steuert alle 5 MAX7219-Stränge zu 100 % synchron über den Arduino Mega an.
 - **Vollständige 5-Tasten-Bedienung & Kombi-Shortcuts:** Die Software ist kompromisslos auf die Bedienung über die originalen Gehäusetasten (sowie die Smartphone-Web-Fernbedienung) ausgelegt. Durch gleichzeitiges Gedrückthalten der Tasten **ROT + BLAU + GRAU** lässt sich im Hauptmenü die System- und Versionsübersicht aller Module aufrufen oder während eines laufenden Spiels das Abbruch-Menü öffnen.
@@ -72,20 +73,40 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 
 ## 🧰 Benötigte Hardware & Stückliste
 
-### Kernkomponenten & Peripherie
+Der Nachbau von **VisionPi2000** ist auf **zwei voneinander unabhängigen Wegen** möglich:
+
+| Kriterium | **Variante A: Interface-Board Rev. 4 (PCB)** *(empfohlen)* | **Variante B: Handverdrahtung (Einzelmodule)** |
+| :--- | :--- | :--- |
+| **Prinzip** | Eine komplette THT-Leiterplatte (`285 × 108 mm`) per Gerber-Upload fertigen lassen und selbst bestücken | Klassischer Aufbau mit Einzelmodulen, Hutschiene und herausgetrennten Original-Platinenabschnitten |
+| **Original-Platine** | Bleibt unversehrt (alle Originalstecker `MTA-100/156`, `Molex`, `IDC` sitzen neu auf dem Board) | Defekte Original-Platine wird zersägt, um die Steckerleisten weiterzuverwenden |
+| **Zusatzmodule** | **Keine** Breakout-Boards, **kein** Optokoppler-Modul, **keine** Hutschienen nötig | Arduino-Breakout, IDC20P-Breakout, ATX-Adapter, Optokoppler-Modul & Hutschienen erforderlich |
+| **Tastenbeleuchtung** | Originale 1,2-W-Glühlampen **oder** 12-V-LEDs direkt über `IRLZ34N`-MOSFETs | Stromsparende 12-V-Arcade-LED-Birnchen erforderlich (Direktansteuerung über Optokoppler) |
+| **EMV-, Piezo- & PE-Schutz** | Vollständig integriert (Matrix-/Taster-RC-Filter, Piezo Rev. 3, 3 Sicherungen, PE-Ring + Y2-RC) | Muss bei Bedarf diskret ergänzt werden (Piezo-Schutz Rev. 3 frei verdrahtet) |
+
+---
+
+### 1. Gemeinsame Basis-Hardware (für beide Aufbauvarianten erforderlich)
+
+Unabhängig davon, ob du mit dem **Rev.-4-PCB** oder per **Handverdrahtung** baust, benötigst du folgende Kernkomponenten:
 
 - **Host-System (3 unterstützte Varianten):**
   - **Raspberry Pi 3B+ (1 GB RAM) – Preis-Leistungs-Tipp bei Neukauf:** Regulär und günstig lieferbar (Produktion mind. bis 2030), bringt ab Werk einen Metall-Heatspreader für bessere Wärmeabfuhr, **5-GHz-WLAN** sowie eine normale Standard-HDMI-Buchse mit – inkl. Alu-Kühlergehäuse und 8-GB-Micro-SD-Karte ca. **55,00 € – 65,00 €**.
   - **Raspberry Pi 3B (1 GB RAM):** Vollständig unterstützt (ideal, wenn bereits ein Pi 3B vorhanden ist). *Da der 3B nur 2,4-GHz-WLAN besitzt, wird für die Nutzung des Web-Livestreams sowie für das Online-Spiel ein **LAN-Kabel** empfohlen (Updates laufen auch über WLAN problemlos).*
   - **Raspberry Pi 4B (1 GB / 2 GB RAM):** Bietet zusätzliche Leistungsreserve für Full-HD (`1920×1080`) und kürzere Startzeiten – inkl. Gehäuse und 8-GB-Micro-SD-Karte ca. **60,00 € – 75,00 €** *(die 1-GB-Variante ist im Einzelhandel allerdings oft schwer zu bekommen oder überteuert)*.
 - **Interface-Brücke:** Arduino Mega 2560 Klon (z. B. Keyestudio Mega 2560 Plus) – ca. **15,00 € – 20,00 €** zur Ansteuerung der Matrix, der gemultiplexten LED-/Segmentanzeigen (MAX7219-Kaskaden), der Tasten-Leuchtmelder sowie der Sensoren.
-- **Original-Platinenabschnitte (Reuse):** Herausgetrennte Original-Platinenteile (Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) zur sauberen und passgenauen Weiternutzung der Originalkabelbäume.
-- **Tastenbeleuchtung (Start & Spielerwechsel):** 2× **Arcade-LED-Birnchen** (erhältlich über [dartdoktor.de](https://www.dartdoktor.de)). Die sparsamen LED-Birnchen ermöglichen eine **direkte Ansteuerung über die Optokoppler**, wodurch zusätzliche Transistortreiberstufen komplett eingespart werden.
-- **Anzeigen-Peripherie:** Originale LED-Kaskaden und Segmentdisplays des Automaten (in **bedrahteter THT-Ausführung**).
+- **Vorhandene Automaten-Peripherie:** Originale 4×16-Target-Matrix, 5 Bedientaster sowie originale LED-Kaskaden und Segmentdisplays des Automaten (in **bedrahteter THT-Ausführung**).
+
+| Gemeinsame Peripherie (beide Varianten) | Beschreibung / Details | Ungefährer Preis |
+| :--- | :--- | :--- |
+| **Hailege E18-D80NK** | 2 Stk. Infrarot-Lichtschranken / Hindernisvermeidungssensoren (Spielerwechsel) | ca. 9,79 € |
+| **Youmile Piezoelektrischer Keramik-Vibrationssensor** | 5 Stk. Analog-Modul mit Dupont-Kabeln (Fehlwurferkennung) | ca. 7,99 € |
+| **Speedlink TWOXO Stereo-PC-Lautsprecher** | Klein, 3,5-mm-Klinke, 10 W, schwarz | ca. 8,00 € |
+| **Entkoppelte 5-V-Versorgung für den Pi** | Entweder **12-V-auf-5-V-DC/DC-Step-Down-Wandler (mind. 3 A)** *(bei Rev. 4 direkt an Klemme `J_DCDC` anschließbar)* **oder** separates 5-V-USB-Netzteil (z. B. Nongxiang 40-W-Ladegerät, ca. 22,99 €) | ca. 8,00 € – 22,99 € |
+| **Tbest Micro-HDMI-zu-VGA-Adapter** *(optional)* | Videokonverter-Adapter (1080p) – *nur für Pi 4B bei VGA-Monitor; Pi 3B/3B+ hat Standard-HDMI* | ca. 9,87 € |
 
 > **⚡ Allgemeine Empfehlung zur 5-V-Stromversorgung (für alle Raspberry-Pi-Modelle):**  
 > Um Spannungseinbrüche (*Undervoltage*), Störungen auf der USB-Verbindung zum Arduino oder Audio-Nebengeräusche durch Lastspitzen der Automaten-Peripherie (LED-Anzeigen, Lampen, Sensoren) dauerhaft auszuschließen, wird dringend empfohlen, die **5-V-Versorgung des Raspberry Pi (unabhängig vom Modell – Pi 3B, 3B+, 4B oder 5) von der übrigen 5-V-Schiene zu entkoppeln**:
-> - **Option 1 (DC/DC-Wandler):** Ein eigener, stabiler **12-V-auf-5-V-Step-Down-Wandler (mind. 3 A)** direkt an der 12-V-Schiene des Automaten-Netzteils exklusiv für den Raspberry Pi.
+> - **Option 1 (DC/DC-Wandler):** Ein eigener, stabiler **12-V-auf-5-V-Step-Down-Wandler (mind. 3 A)** direkt an der 12-V-Schiene des Automaten-Netzteils (bei Rev. 4 an `J_DCDC`) exklusiv für den Raspberry Pi.
 > - **Option 2 (Separates Netzteil):** Ein eigenes, hochwertiges **5-V-Netzteil** (z. B. offizielles Raspberry-Pi-Netzteil oder Marken-USB-Netzteil) mit kurzem, ausreichend dickem Anschlusskabel.
 > - **Wichtig bei entkoppelter Versorgung:** Alle Massen (**GND**) zwischen Raspberry Pi, Arduino und Peripherie müssen weiterhin sauber und sternförmig miteinander verbunden sein (siehe Abschnitt *Verdrahtung*).
 
@@ -96,33 +117,42 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 > - **Auflösung:** Auf dem Pi 3B / 3B+ maximal **`4:3` (`1024×768`)** oder **`16:9_720` (`1280×720` HD)** nutzen (kein `1920×1080` Full-HD).
 > - **HDMI-Anschluss:** Pi 3B und 3B+ besitzen eine **Standard-HDMI-Buchse** – ein Micro-HDMI-Adapter ist nur beim Raspberry Pi 4B erforderlich.
 
-### Ergänzende Hardware
+---
 
-| Komponente | Beschreibung / Details | Ungefährer Preis |
-| :--- | :--- | :--- |
-| **GeeekPi Terminal Block Breakout Board** | HAT mit Reset-Button & LED-Anzeige für Arduino MEGA 2560 R3 | ca. 31,99 € |
-| **Keenso Klemmenblock Breakout-Leiterplatte** | IDC20P-20-Pin-Schnittstellenhalterung mit DIN-Schienen-Montagefüßen | ca. 15,19 € |
-| **DollaTek ATX-Netzteilplatine** | ATX-Netzteil-Breakout-Transferplatine / Steckdosenverdrahtungsadapter | ca. 7,99 € |
-| **Tbest Micro-HDMI-zu-VGA-Adapter** | Videokonverter-Adapter (1080p) mit Netzteilfunktion *(nur für Pi 4B bei VGA-Monitor; Pi 3B/3B+ hat Standard-HDMI)* | ca. 9,87 € |
-| **Nongxiang USB-Ladegerät (2er-Pack)** | 40-W-Mehrfachstecker (USB-A & USB-C, PD- + QC3.0-Netzteile) – ideal zur entkoppelten 5-V-Versorgung des Raspberry Pi (alternativ DC/DC-Wandler 12 V → 5 V, mind. 3 A) | ca. 22,99 € |
-| **Hailege E18-D80NK** | 2 Stk. Infrarot-Lichtschranken / Hindernisvermeidungssensoren | ca. 9,79 € |
-| **Youmile Piezoelektrischer Keramik-Vibrationssensor** | 5 Stk. Analog-Modul mit Dupont-Kabeln | ca. 7,99 € |
-| **Arcade-LED-Birnchen (für Start & Spielerwechsel)** | 2 Stk. über [dartdoktor.de](https://www.dartdoktor.de) beziehbare LED-Leuchtmittel zur Direkt-Ansteuerung über Optokoppler | ca. 4,00 € |
-| **Speedlink TWOXO Stereo-PC-Lautsprecher** | Klein, 3,5-mm-Klinke, 10 W, schwarz | ca. 8,00 € |
-| **QWORK Hutschiene (3 Stk.)** | Montageschiene DIN, 35 mm breit, 7,5 mm hoch, 300 mm lang | *Variabel* |
-| **DST-1R4P-N 4-Kanal-Optokoppler-Platine** | Isolationsmodul / PLC-Signalwandlerplatine zur sicheren Signaltrennung & Taster-LED-Ansteuerung (Variante 5 V / 24 V) | ca. 13,99 € |
-| **Binmiza Hutschienen-Adapter-Set** | 20 Stk. (10 Sätze) PCB-DIN-C45-Halter mit Schrauben | ca. 7,99 € |
+### 2. Zusätzlich für Variante A: Aufbau mit Interface-Board Revision 4 (PCB, empfohlen)
+
+Wenn du das **VisionPi2000 Interface Board (Rev. 4)** nutzt, benötigst du **keine** der unten aufgeführten Handverdrahtungs-Module. Stattdessen brauchst du nur:
+
+- **1× Leerplatine VisionPi2000 Rev. 4 (`285 × 108 mm`, 2-Layer FR-4, 1,6 mm, bleifreies HASL):** Direkt über die kostenlosen Gerber-Daten ([`VisionPi2000_Rev4_Gerber.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar)) bei einem Leiterplattenhersteller deiner Wahl bestellbar.
+- **THT-Bauteile & Steckverbinder gemäß Stückliste (118 Einzelteile):** Alle Widerstände, Kondensatoren, Dioden, 3× `IRLZ34N` MOSFETs, 3× Sicherungshalter inkl. Feinsicherungen (`0,5 A / 1,25 A / 4,0 A`), extralange Stiftleisten (`≥ 15 mm`, ideal `18 mm`) für den Arduino Mega sowie die passenden Original-Steckverbinder (`TE MTA-100/156`, `Molex 8619`, `IDC 2×10p`, `Phoenix MCV/MKDS`, `J_PE`). Die vollständigen Bestelllisten liegen als [`VisionPi2000_Rev4_BOM_v2.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_BOM_v2.csv) und [`VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx) im Ordner `Dokumentation/Entwicklung_PCB/`.
+- **Entfällt komplett bei Variante A:** Kein Zersägen der Original-Platine, kein GeeekPi Terminal Block Breakout Board, kein Keenso IDC20P-Breakout, keine DollaTek ATX-Platine, kein DST-1R4P-N Optokoppler-Modul, keine Hutschienen und keine Hutschienen-Adapter.
 
 ---
 
-### 💰 Gesamtkosten-Kalkulation (Ungefährer Richtwert)
+### 3. Zusätzlich für Variante B: Aufbau per Handverdrahtung (nur erforderlich ohne PCB-Board)
 
-Durch die konsequente Optimierung der Software auf **1 GB RAM (Raspberry Pi 3B+ / 3B / 4B)**, den Verzicht auf separate Transistortreiberstufen sowie die clevere Weiternutzung herausgetrennter Original-Platinenabschnitte reduzieren sich die Gesamtkosten des Umbaus deutlich:
+Die folgenden Komponenten werden **ausschließlich** benötigt, wenn du das Projekt **ohne das Rev.-4-PCB** klassisch von Hand mit Einzelmodulen aufbaust:
 
-- **Raspberry Pi 3B+ / 4B (1 GB RAM) inkl. Alu-Kühlergehäuse & 8-GB-SD-Karte:** ca. 60,00 €
-- **Arduino Mega 2560 Klon:** ca. 18,00 €
-- **Zusatzhardware & Module (Breakout-Boards, ATX-Platine, Optokoppler-Platine, Sensoren, Arcade-LED-Birnchen über dartdoktor.de, Lautsprecher, Hutschienen-Halter etc.):** ca. 139,79 €
-- **Ungefährer Gesamtpreis (Summe der Komponenten):** **ca. 217,79 €** *(exklusive variabel bepreister Hutschienen)*
+- **Original-Platinenabschnitte (Reuse):** Herausgetrennte Segmente aus einer defekten Original-Platine (Matrixstecker, Spannungsversorgung, Display-Spannungsversorgung und Tasterstecker) zur passgenauen Weiternutzung der Originalkabelbäume.
+
+| Zusatzkomponente (nur für Handverdrahtung ohne PCB!) | Beschreibung / Details | Ungefährer Preis |
+| :--- | :--- | :--- |
+| **GeeekPi Terminal Block Breakout Board** | HAT mit Reset-Button & LED-Anzeige für Arduino MEGA 2560 R3 | ca. 31,99 € |
+| **Keenso Klemmenblock Breakout-Leiterplatte** | IDC20P-20-Pin-Schnittstellenhalterung mit DIN-Schienen-Montagefüßen | ca. 15,19 € |
+| **DollaTek ATX-Netzteilplatine** | ATX-Netzteil-Breakout-Transferplatine / Spannungsverteiler | ca. 7,99 € |
+| **DST-1R4P-N 4-Kanal-Optokoppler-Platine** | Isolationsmodul / Pegelwandlerplatine (5 V → 12 V) für Beleuchtung & Taster-LEDs | ca. 13,99 € |
+| **2× Arcade-LED-Birnchen (Start & Spielerwechsel)** | Über [dartdoktor.de](https://www.dartdoktor.de) beziehbare LED-Leuchtmittel *(bei Optokoppler-Ansteuerung statt 1,2-W-Glühlampen erforderlich)* | ca. 4,00 € |
+| **QWORK Hutschiene (3 Stk.)** | Montageschiene DIN, 35 mm breit, 7,5 mm hoch, 300 mm lang | *Variabel* |
+| **Binmiza Hutschienen-Adapter-Set** | 20 Stk. (10 Sätze) PCB-DIN-C45-Halter mit Schrauben | ca. 7,99 € |
+| **Piezo-Schutzbauteile (Rev. 3, diskret)** | `1 MΩ`, `5,1-V`-Z-Diode (`BZX55C5V1`), `4,7 kΩ`, `1N5819`-Schottky, `2,2 nF` (Aufbau siehe `Dokumentation/VisionPi2000 Piezo-Schutzschaltung (REV. 3).pdf`) | ca. 1,50 € |
+
+---
+
+### 💰 Gesamtkosten-Kalkulation (Ungefährer Richtwert beider Varianten)
+
+- **Gemeinsame Basis (Pi 3B+/4B 1 GB inkl. Kühlergehäuse & SD + Arduino Mega 2560 + Sensoren, Lautsprecher & 5-V-Versorgung):** ca. **115,00 € – 135,00 €** *(je nach Pi-Modell, DC/DC vs. USB-Netzteil und ggf. VGA-Adapter)*
+- **Variante A – mit Interface-Board Revision 4 (PCB):** Basis + anteilige PCB-Fertigung & THT-Bauteile gemäß BOM (ca. **45,00 € – 65,00 €** bei Einzel-/Sammelbestellung) → **gesamt ca. 160,00 € – 200,00 €** *(sauberster Aufbau, kein Kabelverhau)*
+- **Variante B – klassische Handverdrahtung (Einzelmodule):** Basis + Handverdrahtungs-Module (~82,65 € exkl. Hutschienen) → **gesamt ca. 200,00 € – 218,00 €** *(exklusive variabel bepreister Hutschienen)*
 
 ---
 
@@ -131,7 +161,33 @@ Durch die konsequente Optimierung der Software auf **1 GB RAM (Raspberry Pi 3B+ 
 > **⚠️ Wichtiger Sicherheitshinweis zur Verkabelung & Stromversorgung:**  
 > Die **5-V-Versorgung des Raspberry Pi** sollte (unabhängig vom Pi-Modell) möglichst über einen eigenen **12-V/5-V-DC/DC-Wandler** oder ein **separates 5-V-Netzteil** von der übrigen Automaten-Peripherie entkoppelt werden. Werden mehrere separate Netzteile oder Stromquellen (z. B. USB-Netzteile / DC/DC-Wandler für Raspberry Pi und Verstärker/Peripherie) im System verwendet, **müssen unbedingt sämtliche Massen (GND) aller verwendeten Netzteile und Komponenten sternförmig miteinander verbunden werden**, um Potentialunterschiede, Signalfehler und Fehlfunktionen bei der seriellen Datenübertragung zu verhindern!
 
-Eine detaillierte, komplette Schnittstellenbeschreibung inklusive Pin-Belegungen (Matrix, 7-Segment-Anzeigen, Leuchtmelder, Beleuchtungsrelais, IR-Sensor, Piezo) sowie anschauliche Detailfotos zur Wiederverwendung der herausgetrennten Original-Platinenabschnitte befinden sich im Ordner **`Dokumentation/`** dieses Repositories.
+### 🧩 Variante A (empfohlen): VisionPi2000 Interface Board – Revision 4 (PCB)
+
+Alle Unterlagen zum **VisionPi2000 Interface Board (Revision 4)** werden kostenlos und ohne kommerzielle Absicht für den privaten Nachbau bereitgestellt (kein Bausatz- oder Platinenverkauf – Fertigung z. B. direkt über einen beliebigen Leiterplattenhersteller per Gerber-Upload).
+
+![VisionPi2000 Interface Board Revision 4](Dokumentation/Entwicklung_PCB/VisionPi2000_Interface-Board_Revision_4.png)
+
+#### Wesentliche technische Verbesserungen in Revision 4 (kompatibel mit Firmware `v1.9.5`)
+* **3-Kanal-MOSFET-Treiberstufe statt Optokoppler-Modul:** Drei N-Kanal-Logic-Level-MOSFETs (`IRLZ34N`, Low-Side, `330 Ω` Gate-Serie, `10 kΩ` Pull-down) für `D3` (Scheibenbeleuchtung), `D11` (LED Start) und `D12` (LED Spieler) – ausgelegt für hohe Kaltstartströme von 1,2-W-Lampen und definierten Sperrzustand beim Booten/Reset.
+* **EMV-feste 4×16-Target-Matrix (`D22–D28` / `D30–D45`):** `100 Ω` Serienwiderstände an den Scan-Zeilen, `330 Ω` Serienwiderstände, `10 kΩ` externe Pull-ups an `+5V_ARD` (effektiv `~6,7–8,3 kΩ`) sowie `470 pF` HF-Filterkondensatoren gegen GND an allen 16 Spalten (`τ ≈ 155 ns`, kein Ghosting, keine Geister-Treffer).
+* **Entstörte Bedientaster (`D46–D50`):** `330 Ω` Serie, `10 kΩ` Pull-up an `+5V_ARD` und `10 nF` Filterkondensatoren gegen GND für alternde Mikroschalter und lange Kabelbäume.
+* **Integrierte Piezo-Schutzschaltung (Rev. 3 an `A0`):** Zweistufiger Schutz (`1 MΩ` + `5,1-V`-Z-Diode `BZX55C5V1` + `4,7 kΩ` + `1N5819`-Schottky + `2,2 nF` RC-Tiefpass bei `fg ≈ 15,4 kHz`).
+* **Sauberer Upper-Display-Bus (`D4–D10`) & IR-Schutz (`D2`):** `100 Ω` Serienwiderstände auf allen SPI-Leitungen (bewusst ohne Kondensatoren für steile `4-µs`-Flanken); IR-Sensor aus `+5V_ARD` versorgt (keine Fremdspeisung bei ausgeschaltetem Pi/Arduino) + `330 Ω` ESD-Schutzwiderstand.
+* **Galvanische 5-V-Trennung, Absicherung & PE-Schutzkonzept:** `+5V_EXT` (Automatennetzteil) und `+5V_ARD` (Arduino-USB) sind im Layout vollständig getrennt. Drei `5×20-mm`-Feinsicherungen (`F1: 0,5 A`, `F2: 1,25 A`, `F3: 4,0 A`), ein durchkontaktierter PE-Schutzring (`H1–H6` + `J_PE`) sowie ein zentrales RC-Glied (`10 nF` Klasse-Y2 `300 V AC` ∥ `2× 470 kΩ` = `940 kΩ` Bleeder) leiten HF/ESD ab und verhindern 50-Hz-Brummschleifen.
+* **Mechanik & Bauraum:** `285,0 × 108,0 mm` (2-Layer FR-4, 1,6 mm, THT-bestückbar), passt auf die oberen 6 Original-Befestigungspunkte (`H1–H6`); der Arduino Mega 2560 wird über Kopf (`≥ 15 mm` / ideal `18 mm` Stiftleisten) aufgesteckt, darunter bleiben ca. `285 × 95 mm` freier Bauraum für den Raspberry Pi und den 12-V/5-V-DC/DC-Wandler.
+
+#### Direktlinks zu Gerber-Dateien, Stücklisten & PCB-Bauanleitung (Rev. 4)
+* 📖 **PCB-Aufbau-, Sicherheits- & Prüf-Anleitung (Schritt-für-Schritt):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md)
+* 🏭 **Gerber-Fertigungsdaten (2-Layer FR-4):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar)
+* 🛠️ **KiCad-Projekt (komplett geroutet):** [`Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_KiCad_komplett_geroutet.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_KiCad_komplett_geroutet.rar)
+* 📋 **Stücklisten & BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_BOM_v2.csv) · [`VisionPi2000_Rev4_Bestueckungsliste_THT.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Bestueckungsliste_THT.csv) · [`VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx) · [`Steckleistentypen_VisionPi2000.pdf`](Dokumentation/Entwicklung_PCB/Steckleistentypen_VisionPi2000.pdf)
+* 📐 **Stromlaufplan, Maßskizze & Funktionsgruppen:** [`VisionPi2000_Stromlaufplan_Rev.4.png`](Dokumentation/Entwicklung_PCB/VisionPi2000_Stromlaufplan_Rev.4.png) · [`VisionPi2000_Rev4_Massskizze.png`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Massskizze.png) · [`VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf`](Dokumentation/Entwicklung_PCB/VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf)
+
+---
+
+### 🔧 Variante B (ohne eigenes PCB): Klassische Handverdrahtung mit Einzelmodulen
+
+Wer keine eigene Platine fertigen lassen möchte, findet im Ordner **`Dokumentation/`** weiterhin die komplette Schnittstellenbeschreibung inklusive Pin-Belegungen (Matrix, 7-Segment-Anzeigen, Leuchtmelder, Beleuchtungsrelais, IR-Sensor, Piezo) sowie Detailfotos zur Wiederverwendung herausgetrennter Original-Platinenabschnitte.
 
 ---
 
@@ -188,6 +244,16 @@ curl -sSL https://raw.githubusercontent.com/muessio/VisionPi2000/stable/Pi_Setup
 
 ---
 
+## 🛡️ Sicherheit, Kompatibilität & Geistiges Eigentum (IP)
+
+Eine kompakte öffentliche Übersicht zu Sicherheitshinweisen, Urheberrecht/Lizenz und Schutzrechts-Abgrenzung beim privaten Nachbau mit den Bauanleitungen, KiCad- und Gerber-Dateien findest du in **[`SECURITY_AND_IP.md`](SECURITY_AND_IP.md)**.
+
+* **Kurzfassung Sicherheit:** Vor Arbeiten im geöffneten Automaten allpolig vom Netz trennen. Die Platine Rev. 4 arbeitet ausschließlich mit Kleinspannung (`+5 V / ±12 V DC`); `+5V_EXT` und `+5V_ARD` bleiben galvanisch getrennt. Vor dem ersten Einschalten unbedingt das 5-Punkte-Multimeter-Prüfprotokoll aus der [Rev.-4-Bauanleitung](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md) durchführen.
+* **Kurzfassung IP & Lizenz:** Eigenständige, unentgeltliche Source-Available-Entwicklung (`Custom Dartsports Engine • Developed by Oliver Müssig`) ohne kommerzielle Absicht und ohne Original-ROMs, EPROMs oder fremde Logos. Nennungen älterer Automatenmodelle dienen ausschließlich als beschreibender Kompatibilitätshinweis.
+* **Hinweis:** Technische Eigenbetrachtung für die Community – keine formale Rechts- oder Patentberatung. Fertigung, Aufbau und Betrieb erfolgen auf eigene Verantwortung.
+
+---
+
 ## ☕ Unterstützung & Spenden (Support the Project)
 
 **VisionPi2000** ist ein freies, in der Freizeit entwickeltes Source-Available-Hobbyprojekt und wird nicht hinter einer Paywall versteckt. Die Nutzung ist für Privatpersonen im Rahmen der Lizenzbestimmungen frei.
@@ -203,6 +269,15 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 ---
 
 ## 📝 Changelog
+
+### 28.12.2026 – Interface-Board Revision 4 (Gerber, BOM, PCB-Bauanleitung) & Sicherheits-/IP-Dokumentation
+
+- **Hardware-Release Revision 4 (`Dokumentation/Entwicklung_PCB/`):**
+  - **Fertigungsdaten & Stücklisten veröffentlicht:** `VisionPi2000_Rev4_Gerber.rar`, `VisionPi2000_Rev4_BOM_v2.csv`, `VisionPi2000_Rev4_Bestueckungsliste_THT.csv`, `VisionPi2000_Rev4_Stueckliste_Interface-Board.xlsx` sowie die aktuelle Maß- & Einbauskizze `VisionPi2000_Rev4_Massskizze.png` (inkl. durchkontaktiertem PE-Schutzring `H1–H6`).
+  - **PCB-Bauanleitung (`VisionPi2000_Rev4_Aufbau_und_Sicherheitsanleitung.md`):** Vollständige, bereinigte Community-Aufbau-, Sicherheits- und Inbetriebnahmeanleitung (118-Teile-Checkliste, Lötlehre-Trick für den Arduino Mega 2560, 5-Punkte-Multimeter-Prüfprotokoll und Funktionsgruppen-Referenz).
+  - **Technische Kernverbesserungen Rev. 4:** 3× `IRLZ34N` Low-Side-MOSFETs statt Optokoppler-Modul, `10-kΩ`-Pull-ups & `470-pF`/`10-nF`-EMV-Filter an Matrix/Tastern, integrierte Piezo-Schutzschaltung (Rev. 3), `100-Ω`-Dämpfung am IDC-Displaybus, galvanische Trennung von `+5V_EXT` / `+5V_ARD`, 3 getrennte Feinsicherungen (`0,5 A / 1,25 A / 4,0 A`) und Y2-RC-Erdung (`10 nF` Y2 ∥ `940 kΩ`).
+- **Dokumentation (`README.md`, `SECURITY_AND_IP.md`):**
+  - Neue öffentliche Kurzfassung `SECURITY_AND_IP.md` für den nicht-kommerziellen Community-Nachbau und vollständige Aktualisierung der `README.md` auf Revision 4.
 
 ### 25.12.2026 – Webstream-Dauerbetriebsstabilisierung & 503-freier Reconnect im Web-Streamer (`v1.3.2`)
 
