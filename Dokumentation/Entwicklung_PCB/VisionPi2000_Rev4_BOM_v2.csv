@@ -1,0 +1,113 @@
+﻿Menge;Referenzen;Wert / Typ;Hersteller;Hersteller-Nr. (MPN);DigiKey-Nr.;KiCad-Footprint;Beschreibung
+1;C_B1;10nF;Standard;C_10nF_50V_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Bedientaster 1 Filterkondensator 10 nF gegen GND
+1;C_B2;10nF;Standard;C_10nF_50V_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Bedientaster 2 Filterkondensator 10 nF gegen GND
+1;C_B3;10nF;Standard;C_10nF_50V_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Bedientaster 3 Filterkondensator 10 nF gegen GND
+1;C_B4;10nF;Standard;C_10nF_50V_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Bedientaster 4 Filterkondensator 10 nF gegen GND
+1;C_B5;10nF;Standard;C_10nF_50V_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Bedientaster 5 Filterkondensator 10 nF gegen GND
+1;C_M1;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D30) HF-Filter 470 pF gegen GND
+1;C_M10;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D39) HF-Filter 470 pF gegen GND
+1;C_M11;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D40) HF-Filter 470 pF gegen GND
+1;C_M12;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D41) HF-Filter 470 pF gegen GND
+1;C_M13;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D42) HF-Filter 470 pF gegen GND
+1;C_M14;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D43) HF-Filter 470 pF gegen GND
+1;C_M15;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D44) HF-Filter 470 pF gegen GND
+1;C_M16;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D45) HF-Filter 470 pF gegen GND
+1;C_M2;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D31) HF-Filter 470 pF gegen GND
+1;C_M3;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D32) HF-Filter 470 pF gegen GND
+1;C_M4;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D33) HF-Filter 470 pF gegen GND
+1;C_M5;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D34) HF-Filter 470 pF gegen GND
+1;C_M6;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D35) HF-Filter 470 pF gegen GND
+1;C_M7;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D36) HF-Filter 470 pF gegen GND
+1;C_M8;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D37) HF-Filter 470 pF gegen GND
+1;C_M9;470pF;Standard;C_470pF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Matrix Spalte (D38) HF-Filter 470 pF gegen GND
+1;C_P1;2.2nF_C0G;Standard;C_2.2nF_C0G_P5;;Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm;Piezo Tiefpass-Kondensator 2,2 nF (Zone 2, fc=15,4 kHz)
+1;C_Y2;10nF_Y2_300VAC;WIMA / Vishay;Y2_10nF_300VAC_P15;;Capacitor_THT:C_Rect_L18.0mm_W6.0mm_P15.0mm_FKS3_FKP3;Sicherheitskondensator 10 nF Klasse Y2 300 VAC (GND <-> PE)
+1;D_P1;BZX55C5V1;Vishay;BZX55C5V1;;Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal;Z-Diode 5,1 V Spannungsbegrenzung Piezo (Zone 1)
+1;D_P2;1N5819;Vishay / ON;1N5819;;Diode_THT:D_DO-41_SOD81_P10.16mm_Horizontal;Schottky-Diode 1N5819 Klemmschutz A0 (Zone 2)
+1;F1;Sicherungshalter_5x20mm (0,5 A T);Standard;Sicherungshalter_5x20_RM22.5;;Fuse:Fuseholder_Cylinder-5x20mm_Horizontal_Open;Offener PCB-Sicherungshalter 5x20 mm RM 22,5 mm fuer F1 (0,5 A T, -12V)
+1;F2;Sicherungshalter_5x20mm (1,25 A T);Standard;Sicherungshalter_5x20_RM22.5;;Fuse:Fuseholder_Cylinder-5x20mm_Horizontal_Open;Offener PCB-Sicherungshalter 5x20 mm RM 22,5 mm fuer F2 (1,25 A T, +12V)
+1;F3;Sicherungshalter_5x20mm (4,0 A T);Standard;Sicherungshalter_5x20_RM22.5;;Fuse:Fuseholder_Cylinder-5x20mm_Horizontal_Open;Offener PCB-Sicherungshalter 5x20 mm RM 22,5 mm fuer F3 (4,0 A T, +5V)
+1;J_ARD_2X18;Arduino_Mega_2x18_D22-D53;Standard;PinHeader_2x18_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_2x18_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste 2x18 D22-D53 (extralang 18 mm)
+1;J_ARD_A0;Arduino_Mega_A0-A7_8p;Standard;PinHeader_1x08_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste A0-A7 (extralang 18 mm)
+1;J_ARD_A8;Arduino_Mega_A8-A15_Opt;Standard;PinHeader_1x08_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste A8-A15 (mech. Halt)
+1;J_ARD_D0;Arduino_Mega_D0-D7_8p;Standard;PinHeader_1x08_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste D0-D7 (extralang 18 mm)
+1;J_ARD_D14;Arduino_Mega_D14-D21_Opt;Standard;PinHeader_1x08_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste D14-D21 (mech. Halt)
+1;J_ARD_D8;Arduino_Mega_D8-SCL_10p;Standard;PinHeader_1x10_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_1x10_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste D8-SCL (extralang 18 mm)
+1;J_ARD_PWR;Arduino_Mega_PWR_8p;Standard;PinHeader_1x08_2.54_L18mm;;Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical;Arduino Mega Über-Kopf Stiftleiste POWER (extralang 18 mm)
+1;J_DCDC;MKDS1.5_2-5.08;Phoenix Contact;1715721;277-1263-ND;TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal;2-pol. Schraubklemme RM 5,08 mm für externen DC/DC-Wandler 12V/5V
+1;J_DISP;IDC_2x10_UpperDisp;Standard;IDC-2x10-2.54;;Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical;Upper Display Adapter 20-pol. Wannenstecker (2x10, RM 2,54 mm)
+1;J_IR;MCV1.5_3-G-3.81;Phoenix Contact;1803439;277-1222-ND;Connector_Phoenix_MC:PhoenixContact_MCV_1,5_3-G-3.81_1x03_P3.81mm_Vertical;IR-Sensor 3-pol. Grundleiste vertikal RM 3,81 mm (Gegenstecker 1803581)
+1;J_PE;Faston_6.3mm_PE;Keystone Electronics;1287;36-1287-ND;Connector:Faston_6.35mm_Vertical;6,3 mm Flachsteckzunge vertikal 1-polig (Bohrung Ø 1,8 mm) fuer Automaten-Schutzleiter (PE)
+1;J_PIEZO;MCV1.5_2-G-3.81;Phoenix Contact;1803426;277-1221-ND;Connector_Phoenix_MC:PhoenixContact_MCV_1,5_2-G-3.81_1x02_P3.81mm_Vertical;Piezo-Sensor 2-pol. Grundleiste vertikal RM 3,81 mm (Gegenstecker 1803578)
+1;J_PI_OPT;VCC_Pi_Opt;Standard;PinHeader_1x02_2.54;;Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical;Optionaler 5V/GND Abgang Pi (unbestückt bei DC/DC)
+1;J_SL1;TE_640456-9;TE Connectivity;640456-9;A19473-ND;Connector_TE:TE_MTA-100_640456-9_1x09_P2.54mm_Vertical;SL1 Switches & Lamps 9-pol. RM 2,54 mm
+1;J_SL2;Molex_36642-0001;Molex;36642-0001;WM17858-ND;Connector_Molex:Molex_8619_36642-0001_1x06_P3.96mm_Vertical;SL2 Power 6-pol. RM 3,96 mm (rechteckige Flachstifte, einseitiger Anschlag)
+1;J_SL3;TE_640445-5;TE Connectivity;640445-5;A19891-ND;Connector_TE:TE_MTA-156_640445-5_1x05_P3.96mm_Vertical;SL3 Upper Display Pwr 5-pol. RM 3,96 mm (Pin 4 frei)
+1;J_SOUND;VCC_Sound_5V;Standard;PinHeader_1x02_2.54;;Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical;5V/GND Abgang Sound
+1;J_TARGET;TE_2-640456-0;TE Connectivity;2-640456-0;A29104-ND;Connector_TE:TE_MTA-100_2-640456-0_1x20_P2.54mm_Vertical;Target / Matrix 20-pol. RM 2,54 mm (auf Rev.-4-PCB: Pin 1 links -> Pin 20 rechts, Rastwand unten)
+3;Q1, Q2, Q3;IRLZ34N;Infineon / IR;IRLZ34NPBF;IRLZ34NPBF-ND;Package_TO_SOT_THT:TO-220-3_Vertical;N-Kanal Logic-Level-MOSFET 55V 30A TO-220 (Low-Side Treiber)
+1;R_B1;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 1 Serienwiderstand 330 Ohm
+1;R_B2;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 2 Serienwiderstand 330 Ohm
+1;R_B3;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 3 Serienwiderstand 330 Ohm
+1;R_B4;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 4 Serienwiderstand 330 Ohm
+1;R_B5;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 5 Serienwiderstand 330 Ohm
+1;R_BPU1;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 1 Pull-up 10 kOhm an +5V_ARD
+1;R_BPU2;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 2 Pull-up 10 kOhm an +5V_ARD
+1;R_BPU3;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 3 Pull-up 10 kOhm an +5V_ARD
+1;R_BPU4;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 4 Pull-up 10 kOhm an +5V_ARD
+1;R_BPU5;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bedientaster 5 Pull-up 10 kOhm an +5V_ARD
+1;R_D10;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D10->DISP_D4)
+1;R_D4;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D4->DISP_CLK)
+1;R_D5;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D5->DISP_LD)
+1;R_D6;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D6->DISP_D0)
+1;R_D7;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D7->DISP_D1)
+1;R_D8;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D8->DISP_D2)
+1;R_D9;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Upper Display Serienwiderstand 100 Ohm (D9->DISP_D3)
+3;R_G1, R_G2, R_G3;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;MOSFET Gate-Serienwiderstand 330 Ohm
+1;R_IR;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;IR-Sensor Serienwiderstand 330 Ohm an D2
+1;R_MC1;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D30<-Pin 3) 330 Ohm Serie
+1;R_MC10;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D39<-Pin 12) 330 Ohm Serie
+1;R_MC11;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D40<-Pin 13) 330 Ohm Serie
+1;R_MC12;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D41<-Pin 14) 330 Ohm Serie
+1;R_MC13;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D42<-Pin 15) 330 Ohm Serie
+1;R_MC14;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D43<-Pin 16) 330 Ohm Serie
+1;R_MC15;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D44<-Pin 17) 330 Ohm Serie
+1;R_MC16;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D45<-Pin 18) 330 Ohm Serie
+1;R_MC2;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D31<-Pin 4) 330 Ohm Serie
+1;R_MC3;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D32<-Pin 5) 330 Ohm Serie
+1;R_MC4;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D33<-Pin 6) 330 Ohm Serie
+1;R_MC5;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D34<-Pin 7) 330 Ohm Serie
+1;R_MC6;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D35<-Pin 8) 330 Ohm Serie
+1;R_MC7;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D36<-Pin 9) 330 Ohm Serie
+1;R_MC8;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D37<-Pin 10) 330 Ohm Serie
+1;R_MC9;330R;Standard;R_330R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D38<-Pin 11) 330 Ohm Serie
+1;R_MPU1;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D30) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU10;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D39) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU11;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D40) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU12;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D41) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU13;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D42) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU14;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D43) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU15;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D44) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU16;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D45) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU2;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D31) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU3;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D32) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU4;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D33) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU5;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D34) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU6;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D35) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU7;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D36) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU8;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D37) Pull-up 10 kOhm an +5V_ARD
+1;R_MPU9;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Spalte (D38) Pull-up 10 kOhm an +5V_ARD
+1;R_MS1;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Scan-Zeile (D22->Pin 1) 100 Ohm Serie
+1;R_MS2;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Scan-Zeile (D24->Pin 2) 100 Ohm Serie
+1;R_MS3;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Scan-Zeile (D26->Pin 19) 100 Ohm Serie
+1;R_MS4;100R;Standard;R_100R_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Matrix Scan-Zeile (D28->Pin 20) 100 Ohm Serie
+1;R_P1;1M_0.25W;Standard;R_1M_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Piezo Parallelwiderstand 1 MOhm (Zone 1)
+1;R_P2;4.7k_0.25W;Standard;R_4.7k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Piezo Serienwiderstand 4,7 kOhm
+3;R_PD1, R_PD2, R_PD3;10k;Standard;R_10k_0.25W;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;MOSFET Gate Pull-down 10 kOhm
+1;R_PE1;470k_0.25W;Standard;R_470k_0.25W_1%;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bleeder-Widerstand 1/2 (470 kOhm in Reihe -> 940 kOhm)
+1;R_PE2;470k_0.25W;Standard;R_470k_0.25W_1%;;Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal;Bleeder-Widerstand 2/2 (470 kOhm in Reihe -> 940 kOhm)
+1;Zubehoer Piezo;MC 1,5/ 2-ST-3,81;Phoenix Contact;1803578;277-1161-ND;-;Steckbares Buchsengehaeuse 2-pol. Schraubkontakt (auf J_PIEZO)
+1;Zubehoer IR;MC 1,5/ 3-ST-3,81;Phoenix Contact;1803581;277-1162-ND;-;Steckbares Buchsengehaeuse 3-pol. Schraubkontakt (auf J_IR)
+1;F1 Einsatz;5x20mm 0,5A Traege;Standard;5x20_0.5A_T;-;-;Glas-Feinsicherung 5x20 mm 0,5 A träge (Einsatz fuer F1, -12V)
+1;F2 Einsatz;5x20mm 1,25A Traege;Standard;5x20_1.25A_T;-;-;Glas-Feinsicherung 5x20 mm 1,25 A träge (Einsatz fuer F2, +12V)
+1;F3 Einsatz;5x20mm 4,0A Traege;Standard;5x20_4.0A_T;-;-;Glas-Feinsicherung 5x20 mm 4,0 A träge (Einsatz fuer F3, +5V)
