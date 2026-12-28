@@ -140,7 +140,7 @@ Revision 4 kombiniert hohe Störfestigkeit mit Rückspeiseschutz bei voller Komp
 
 | Funktionsgruppe | Arduino-Pins | Schutz- & Filterbeschaltung | Technischer Nutzen |
 | :--- | :--- | :--- | :--- |
-| **Target-Matrix (4×16)** | `D22–D28` (Zeilen), `D30–D45` (Spalten) | Zeilen: `100 Ω` Serie · Spalten: `330 Ω` Serie, `10 kΩ` an `+5V_ARD`, `470 pF` an GND | Effektiver Pull-up `~6,7–8,3 kΩ`; HF-Tiefpass (`τ ≈ 155 ns`) ohne Ghosting (HIGH-Pegel in `~3–3,6 µs` vs. `75 µs` Settle-Zeit); keine Rückspeisung |
+| **Target-Matrix (4×16)** | `D22–D28` (Zeilen), `D30–D45` (Spalten) | Zeilen: `100 Ω` Serie · Spalten: `330 Ω` Serie, `10 kΩ` an `+5V_ARD`, `470 pF` an GND | Effektiver Pull-up `~6,7–8,3 kΩ`; HF-Tiefpass (`τ ≈ 155 ns`) ohne Ghosting (HIGH-Pegel in `~3–3,6 µs` vs. `75 µs` Einschwingzeit)|
 | **Bedientaster (5×)** | `D46–D50` | `330 Ω` Serie, `10 kΩ` an `+5V_ARD`, `10 nF` an GND | Störfeste Eingänge (`τ_fall ≈ 3,3 µs` / `τ_steig ≈ 67–83 µs`), sicherer LOW-Pegel (`< 0,24 V`), kontaktschonender Entladeimpuls (`~15 mA`) |
 | **Piezo-Sensor (Fehlwurf)** | `A0` | `1 MΩ` parallel, `5,1 V` Z-Diode (`D_P1`), `4,7 kΩ` Serie, `1N5819` (`D_P2`), `2,2 nF` an GND | Zweistufiger Überspannungs- und Verpolschutz gegen hohe Piezo-Spannungsspitzen; RC-Tiefpass (`fg ≈ 15,4 kHz`) filtert HF-Störungen |
 | **Upper Display (IDC)** | `D4–D10` | `100 Ω` Serie (bewusst ohne Kondensator) | Dämpft Reflexionen auf dem Flachbandkabel, begrenzt Kurzschlussstrom (`~40 mA`), erhält steile `4-µs`-SPI-Flanken |
