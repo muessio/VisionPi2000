@@ -1,5 +1,7 @@
 # Aufbau-, Sicherheits- & Inbetriebnahmeanleitung – VisionPi2000 Interface Board (Revision 4)
 
+[← Zurück zur Projekt-Übersicht](../../README.md) · [Sicherheit, Kompatibilität & IP](../../SECURITY_AND_IP.md)
+
 **Custom Dartsports Engine • Developed by Oliver Müssig**  
 *Kompatibel mit Arduino-Firmware `v1.9.5` & Arduino Mega 2560 · 2-Layer FR-4 (`285,0 × 108,0 × 1,6 mm`), bleifreies HASL*
 
