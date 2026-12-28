@@ -26,7 +26,7 @@ Alle Dateien zur eigenen Leiterplattenfertigung (z. B. JLCPCB, PCBWay, AISLER) u
 
 * **Gerber-Fertigungsdaten:** [`VisionPi2000_Rev4_Gerber.rar`](VisionPi2000_Rev4_Gerber.rar) *(Empfohlene Fertigungsparameter: 2-Layer FR-4, 1,6 mm, 1 oz Kupfer, Lötstopplack grün, bleifreies HASL)*
 * **KiCad-Projekt (komplett geroutet):** [`VisionPi2000_Rev4_KiCad_komplett_geroutet.rar`](VisionPi2000_Rev4_KiCad_komplett_geroutet.rar)
-* **Vollständige Stückliste / BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](VisionPi2000_Rev4_BOM_v2.csv) *(inkl. MPN/DigiKey & KiCad-Footprints)*
+* **Vollständige Stückliste / BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](VisionPi2000_Rev4_BOM_v2.csv) *(Vollständige Stückliste / BOM: VisionPi2000_Rev4_BOM_v2.csv (inkl. Hersteller- & DigiKey-Nummern))*
 * **Technische Funktionsgruppen-Übersicht:** [`VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf`](VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf) *(ausführliche EMV-, Filter- und Timing-Herleitung)*
 
 ---
