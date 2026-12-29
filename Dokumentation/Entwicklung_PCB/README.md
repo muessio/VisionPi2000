@@ -91,7 +91,7 @@ Prüfe vor dem Löten alle Bauteile anhand dieser Übersicht (113 Platinenbautei
 7. **Steckerleisten & Klemmen (Ausrichtung prüfen!):**
    * **`J_TARGET` (20p MTA-100):** Rastwand zeigt nach **UNTEN** (Pin 1 links → Pin 20 rechts; gegenüber dem schematischen Original-Pinout im Stromlaufplan ist die Leiste auf der Platine um 180° gedreht, der Kabelbaum passt direkt).
    * **`J_DISP` (20p IDC):** Codiernut zeigt nach **UNTEN** (Pin 1 unten links, direkt am Aufdruck `NUT UNTEN | P1(u.l.)`).
-   * **`J_SL1`, `J_SL2`, `J_SL3`:** Rastwand jeweils nach außen/rechts gemäß Bestückungsdruck (Pin 1 jeweils unten).
+   * **`J_SL1`, `J_SL2`, `J_SL3`:** Rastwand jeweils nach **INNEN/LINKS** gemäß Bestückungsdruck (Pin 1 jeweils unten).
    * **`J_IR`, `J_PIEZO`, `J_DCDC`, `J_SOUND`, `J_PI_OPT` & `J_PE`:** Rechtwinklig und bündig verlöten. Bei `J_PE` (große PE-Fläche) etwas länger vorwärmen, bis das Lot sauber durchfließt.
 8. **Feinsicherungen einsetzen:** Erst nach der Sichtkontrolle einsetzen: `F1 = 0,5 A` (−12 V), `F2 = 1,25 A` (+12 V), `F3 = 4,0 A` (+5 V).
 
