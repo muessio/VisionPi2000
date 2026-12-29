@@ -3,7 +3,7 @@
 [← Zurück zur Projekt-Übersicht](../../README.md) · [Sicherheit, Kompatibilität & IP](../../SECURITY_AND_IP.md)
 
 **Custom Dartsports Engine • Developed by Oliver Müssig**  
-*Kompatibel mit allen Versionen der VisionPi2000 Arduino-Mega-Firmware & Arduino Mega 2560 · 2-Layer FR-4 (`285,0 × 108,0 × 1,6 mm`), bleifreies HASL*
+*Kompatibel mit allen Versionen der VisionPi2000 Arduino-Mega-Firmware & Arduino Mega 2560 · 2-Layer FR-4 (`285,0 × 118,0 × 1,6 mm`), bleifreies HASL*
 
 > **Projekt- & Nutzungshinweis (rein privat / nicht-kommerziell):**  
 > Diese Bauanleitung sowie die zugehörigen Schaltpläne, KiCad-Daten, Stücklisten und Gerber-Dateien werden kostenlos für den privaten, nicht-kommerziellen Hobby-Nachbau bereitgestellt. Es handelt sich um kein fertiges Endgerät und kein Original-Ersatzteil. Aufbau, Lötung, Prüfung und Einbau in einen Dartautomaten erfolgen ausschließlich auf eigene Verantwortung. Weitere Hinweise zu Sicherheit, Kompatibilität und Schutzrechten (IP) findest du in [`SECURITY_AND_IP.md`](../../SECURITY_AND_IP.md).
@@ -26,7 +26,7 @@ Alle Dateien zur eigenen Leiterplattenfertigung (z. B. JLCPCB, PCBWay, AISLER) u
 
 * **Gerber-Fertigungsdaten:** [`VisionPi2000_Rev4_Gerber.rar`](VisionPi2000_Rev4_Gerber.rar) *(Empfohlene Fertigungsparameter: 2-Layer FR-4, 1,6 mm, 1 oz Kupfer, Lötstopplack grün, bleifreies HASL)*
 * **KiCad-Projekt (komplett geroutet):** [`VisionPi2000_Rev4_KiCad_komplett_geroutet.rar`](VisionPi2000_Rev4_KiCad_komplett_geroutet.rar)
-* **Vollständige Stückliste / BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](VisionPi2000_Rev4_BOM_v2.csv) *Vollständige Stückliste / BOM: VisionPi2000_Rev4_BOM_v2.csv (inkl. Hersteller- & DigiKey-Nummern)*
+* **Vollständige Stückliste / BOM:** [`VisionPi2000_Rev4_BOM_v2.csv`](VisionPi2000_Rev4_BOM_v2.csv) *(inkl. Hersteller- & DigiKey-Nummern)*
 * **Technische Funktionsgruppen-Übersicht:** [`VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf`](VisionPi2000_Revision_4_Funktionsgruppen-Zusammenfassung.pdf) *(ausführliche EMV-, Filter- und Timing-Herleitung)*
 
 ---
@@ -37,7 +37,7 @@ Prüfe vor dem Löten alle Bauteile anhand dieser Übersicht (113 Platinenbautei
 
 | Anz. | Referenzen auf PCB | Wert / Typ | Erkennungsmerkmal / Hinweis |
 | :---: | :--- | :--- | :--- |
-| 1 | `PCB` | VisionPi2000 Rev. 4 | `285,0 × 108,0 mm`, 2-Layer FR-4, bleifreies HASL |
+| 1 | `PCB` | VisionPi2000 Rev. 4 | `285,0 × 118,0 mm`, 2-Layer FR-4, bleifreies HASL |
 | 11 | `R_MS1–4`, `R_D4–10` | `100 Ω` (0,25 W) | 4-Ring: Braun-Schwarz-Braun / 5-Ring: Braun-Schwarz-Schwarz-Schwarz |
 | 25 | `R_MC1–16`, `R_B1–5`, `R_G1–3`, `R_IR` | `330 Ω` (0,25 W) | 4-Ring: Orange-Orange-Braun / 5-Ring: Orange-Orange-Schwarz-Schwarz |
 | 1 | `R_P2` | `4,7 kΩ` (0,25 W) | 4-Ring: Gelb-Violett-Rot / 5-Ring: Gelb-Violett-Schwarz-Braun |
@@ -113,16 +113,16 @@ Führe diese 5 Messungen mit dem Multimeter (Durchgangs- / Widerstandsmessung) *
 
 ## 6. Einbau, Befestigungsmaße & Inbetriebnahme
 
-Die Platine misst `285,0 × 108,0 mm` und passt direkt auf die oberen 6 Original-Befestigungspunkte im Automaten (darunter bleiben ca. `285 × 95 mm` freier Bauraum für Raspberry Pi und DC/DC-Wandler). Alle 6 Bohrungen `H1–H6` (`Ø 4,2 mm` für M4) sind als durchkontaktierte PE-Pads ausgeführt (`H6` mit reduziertem Pad `Ø 7,2 mm` für `≥ 1,5 mm` Luftstrecke zu `J_SL1`).
+Die Platine misst `285,0 × 118,0 mm` und passt direkt auf die oberen 6 Original-Befestigungspunkte im Automaten (darunter bleiben ca. `285 × 85 mm` freier Bauraum für Raspberry Pi und DC/DC-Wandler). Alle 6 Bohrungen `H1–H6` (`Ø 4,5 mm` für M4) sind als einheitliche durchkontaktierte PE-Pads (`Ø 8,2 mm`, `≥ 1,5 mm` Luftstrecke zu Signalnetzen) ausgeführt.
 
 | Bohrung | X (von links) | Y (von oben) | Position & Funktion |
 | :---: | :---: | :---: | :--- |
-| `H1` | `6,0 mm` | `6,0 mm` | Ecke oben links (PE-Pad `Ø 8,0 mm`) |
-| `H2` | `141,0 mm` | `6,0 mm` | Oben Mitte (PE-Pad `Ø 8,0 mm`) |
-| `H3` | `279,0 mm` | `6,0 mm` | Ecke oben rechts (PE-Pad `Ø 8,0 mm`) |
-| `H4` | `6,0 mm` | `102,0 mm` | Unten links (PE-Pad `Ø 8,0 mm`) |
-| `H5` | `150,0 mm` | `102,0 mm` | Unten Mitte (PE-Pad `Ø 8,0 mm`) |
-| `H6` | `279,0 mm` | `92,0 mm` | Unten rechts unter `J_SL1` (PE-Pad `Ø 7,2 mm`, 10 mm höher!) |
+| `H1` | `7,5 mm` | `6,0 mm` | Ecke oben links (`7,5 mm` v. links, `6,0 mm` v. oben, PE-Pad `Ø 8,2 mm`) |
+| `H2` | `128,5 mm` | `6,0 mm` | Oben Mitte (`121,0 mm` ab `H1`, PE-Pad `Ø 8,2 mm`) |
+| `H3` | `277,5 mm` | `6,0 mm` | Ecke oben rechts (`7,5 mm` v. rechts, PE-Pad `Ø 8,2 mm`) |
+| `H4` | `7,5 mm` | `112,0 mm` | Unten links (`106,0 mm` ab `H1`, `6,0 mm` v. unten, PE-Pad `Ø 8,2 mm`) |
+| `H5` | `132,5 mm` | `99,0 mm` | Unten Mitte (`19,0 mm` v. unten, PE-Pad `Ø 8,2 mm`) |
+| `H6` | `277,5 mm` | `101,0 mm` | Unten rechts unter `J_SL1` (`95,0 mm` ab `H3`, `17,0 mm` v. unten, PE-Pad `Ø 8,2 mm`) |
 
 ![Maß- und Einbauskizze Revision 4](VisionPi2000_Rev4_Massskizze.png)
 
