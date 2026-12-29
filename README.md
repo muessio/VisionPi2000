@@ -22,14 +22,14 @@ Klassische Dartautomaten aus den späten 90er- und 2000er-Jahren (wie der **Turn
 - die originalen, kaskadierten MAX7219-basierten LED-/Segmentanzeigen, Cricket-Markierungen, das Bullseye-Icon sowie die Spieler-Statuslampen,
 - die originale **5-Tasten-Bedienung** (Rot, Blau, Grau, Start, Spielerwechsel) für die komplette Navigation und Steuerung im Gehäuse – inklusive **autonomer Leuchtmelder-Ansteuerung** (Aus, Dauerlicht, 2-Hz-Blinken) für die Tasten *Start* und *Spielerwechsel* (optional auch vollständig per Smartphone-Web-Fernbedienung steuerbar).
 
-*(Hinweis zur Sensorik & Hardware-Platine: Die Fehlwurferkennung und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Neben dem klassischen Einzelmodul-Aufbau mit herausgetrennten Original-Platinenabschnitten und Optokoppler-Modul steht ab **Revision 4** eine komplette, bedrahtete **THT-Interface-Platine (`285 × 108 mm`)** inklusive Gerber-Dateien, BOM und Bauanleitung zum kostenlosen, privaten Eigenbau bereit – mit robusten `IRLZ34N`-MOSFET-Lampentreibern, EMV-Eingangsfiltern und integriertem Piezo- & PE-Schutzkonzept.)*
+*(Hinweis zur Sensorik & Hardware-Platine: Die Fehlwurferkennung und der Spielerwechsel werden über moderne Piezo-Vibrationssensoren und Infrarot-Lichtschranken abgebildet. Neben dem klassischen Einzelmodul-Aufbau mit herausgetrennten Original-Platinenabschnitten und Optokoppler-Modul steht ab **Revision 4** eine komplette, bedrahtete **THT-Interface-Platine (`285 × 118 mm`)** inklusive Gerber-Dateien, BOM und Bauanleitung zum kostenlosen, privaten Eigenbau bereit – mit robusten `IRLZ34N`-MOSFET-Lampentreibern, EMV-Eingangsfiltern und integriertem Piezo- & PE-Schutzkonzept.)*
 
 ---
 
 ## ⚙️ Technische Besonderheiten & Key Features
 
 - **Zwei vollwertige Hardware-Aufbauwege (Interface-Board Rev. 4 vs. Handverdrahtung):**
-  - **Interface-Board Revision 4 (PCB, empfohlen):** Komplette, bedrahtete THT-Leiterplatte (`285 × 108 mm`, 2-Layer FR-4) inklusive kostenloser Gerber-, KiCad- und BOM-Daten. Der Arduino Mega 2560 wird über Kopf aufgesteckt, alle Originalstecker passen direkt, und integrierte EMV-/RC-Filter, `IRLZ34N`-MOSFET-Lampentreiber, drei getrennte Feinsicherungen sowie ein durchgehender PE-Schutzring sorgen für maximale Störfestigkeit und einen wartungsarmen Aufbau.
+  - **Interface-Board Revision 4 (PCB, empfohlen):** Komplette, bedrahtete THT-Leiterplatte (`285 × 118 mm`, 2-Layer FR-4) inklusive kostenloser Gerber-, KiCad- und BOM-Daten. Der Arduino Mega 2560 wird über Kopf aufgesteckt, alle Originalstecker passen direkt, und integrierte EMV-/RC-Filter, `IRLZ34N`-MOSFET-Lampentreiber, drei getrennte Feinsicherungen sowie ein durchgehender PE-Schutzring sorgen für maximale Störfestigkeit und einen wartungsarmen Aufbau.
   - **Klassische Handverdrahtung (Einzelmodule, Stand vor Rev. 4):** Voll funktionsfähige, praxistaugliche Alternative mit Standard-Breakout-Modulen und herausgetrennten Original-Platinenabschnitten – ideal, wenn keine eigene Platine gefertigt werden soll. Konstruktionsbedingt fehlen hierbei durchgehende Masseflächen und integrierte EMV-Filter, weshalb dieser Aufbau in elektrisch störungsreichen Umgebungen sensibler auf externe Einstreuungen reagieren kann und einen höheren Verdrahtungsaufwand erfordert.
 - **Umfangreicher Spielekatalog (9 Disziplinen, Bot- & Team-Modus):**
   - **X01 (301 / 501 / 701):** Mit Open In/Out, Double In, Double Out, Master Out sowie echtem **Team-Modus** (2er-Teams für 4, 6 oder 8 Spieler).
@@ -73,7 +73,7 @@ Der Nachbau von **VisionPi2000** ist auf **zwei voneinander unabhängigen Wegen*
 
 | Kriterium | **Variante A: Interface-Board Rev. 4 (PCB)** *(empfohlen)* | **Variante B: Handverdrahtung (Einzelmodule)** |
 | :--- | :--- | :--- |
-| **Prinzip** | Eine komplette THT-Leiterplatte (`285 × 108 mm`) per Gerber-Upload fertigen lassen und selbst bestücken | Klassischer Aufbau mit Einzelmodulen, Hutschiene und herausgetrennten Original-Platinenabschnitten |
+| **Prinzip** | Eine komplette THT-Leiterplatte (`285 × 118 mm`) per Gerber-Upload fertigen lassen und selbst bestücken | Klassischer Aufbau mit Einzelmodulen, Hutschiene und herausgetrennten Original-Platinenabschnitten |
 | **Original-Platine** | Bleibt unversehrt (alle Originalstecker `MTA-100/156`, `Molex`, `IDC` sitzen neu auf dem Board) | Defekte Original-Platine wird zersägt, um die Steckerleisten weiterzuverwenden |
 | **Zusatzmodule** | **Keine** Breakout-Boards, **kein** Optokoppler-Modul, **keine** Hutschienen nötig | Arduino-Breakout, IDC20P-Breakout, ATX-Adapter, Optokoppler-Modul & Hutschienen erforderlich |
 | **Tastenbeleuchtung** | Originale 1,2-W-Glühlampen **oder** 12-V-LEDs direkt über `IRLZ34N`-MOSFETs | Stromsparende 12-V-Arcade-LED-Birnchen erforderlich (Direktansteuerung über Optokoppler) |
@@ -120,7 +120,7 @@ Unabhängig davon, ob du mit dem **Rev.-4-PCB** oder per **Handverdrahtung** bau
 
 Wenn du das **VisionPi2000 Interface Board (Rev. 4)** nutzt, benötigst du **keine** der unten aufgeführten Handverdrahtungs-Module. Stattdessen brauchst du nur:
 
-- **1× Leerplatine VisionPi2000 Rev. 4 (`285 × 108 mm`, 2-Layer FR-4, 1,6 mm, bleifreies HASL):** Direkt über die kostenlosen Gerber-Daten ([`VisionPi2000_Rev4_Gerber.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar)) bei einem Leiterplattenhersteller deiner Wahl bestellbar.
+- **1× Leerplatine VisionPi2000 Rev. 4 (`285 × 118 mm`, 2-Layer FR-4, 1,6 mm, bleifreies HASL):** Direkt über die kostenlosen Gerber-Daten ([`VisionPi2000_Rev4_Gerber.rar`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_Gerber.rar)) bei einem Leiterplattenhersteller deiner Wahl bestellbar.
 - **THT-Bauteile & Steckverbinder gemäß Stückliste (118 Einzelteile):** Alle Widerstände, Kondensatoren, Dioden, 3× `IRLZ34N` MOSFETs, 3× Sicherungshalter inkl. Feinsicherungen (`0,5 A / 1,25 A / 4,0 A`), extralange Stiftleisten (`≥ 15 mm`, ideal `18 mm`) für den Arduino Mega sowie die passenden Original-Steckverbinder (`TE MTA-100/156`, `Molex 8619`, `IDC 2×10p`, `Phoenix MCV/MKDS`, `J_PE`). Die vollständige Bestellliste liegt als [`VisionPi2000_Rev4_BOM_v2.csv`](Dokumentation/Entwicklung_PCB/VisionPi2000_Rev4_BOM_v2.csv) im Ordner `Dokumentation/Entwicklung_PCB/`.
 - **Entfällt komplett bei Variante A:** Kein Zersägen der Original-Platine, kein GeeekPi Terminal Block Breakout Board, kein Keenso IDC20P-Breakout, keine DollaTek ATX-Platine, kein DST-1R4P-N Optokoppler-Modul, keine Hutschienen und keine Hutschienen-Adapter.
 
@@ -171,7 +171,7 @@ Alle Unterlagen zum **VisionPi2000 Interface Board (Revision 4)** werden kostenl
 * **Integrierte Piezo-Schutzschaltung (Rev. 3 an `A0`):** Zweistufiger Schutz (`1 MΩ` + `5,1-V`-Z-Diode `BZX55C5V1` + `4,7 kΩ` + `1N5819`-Schottky + `2,2 nF` RC-Tiefpass bei `fg ≈ 15,4 kHz`).
 * **Sauberer Upper-Display-Bus (`D4–D10`) & IR-Schutz (`D2`):** `100 Ω` Serienwiderstände auf allen SPI-Leitungen (bewusst ohne Kondensatoren für steile `4-µs`-Flanken); IR-Sensor aus `+5V_ARD` versorgt (keine Fremdspeisung bei ausgeschaltetem Pi/Arduino) + `330 Ω` ESD-Schutzwiderstand.
 * **Galvanische 5-V-Trennung, Absicherung & PE-Schutzkonzept:** `+5V_EXT` (Automatennetzteil) und `+5V_ARD` (Arduino-USB) sind im Layout vollständig getrennt. Drei `5×20-mm`-Feinsicherungen (`F1: 0,5 A`, `F2: 1,25 A`, `F3: 4,0 A`), ein durchkontaktierter PE-Schutzring (`H1–H6` + `J_PE`) sowie ein zentrales RC-Glied (`10 nF` Klasse-Y2 `300 V AC` ∥ `2× 470 kΩ` = `940 kΩ` Bleeder) leiten HF/ESD ab und verhindern 50-Hz-Brummschleifen.
-* **Mechanik & Bauraum:** `285,0 × 108,0 mm` (2-Layer FR-4, 1,6 mm, THT-bestückbar), passt auf die oberen 6 Original-Befestigungspunkte (`H1–H6`); der Arduino Mega 2560 wird über Kopf (`≥ 15 mm` / ideal `18 mm` Stiftleisten) aufgesteckt, darunter bleiben ca. `285 × 95 mm` freier Bauraum für den Raspberry Pi und den 12-V/5-V-DC/DC-Wandler.
+* **Mechanik & Bauraum:** `285,0 × 118,0 mm` (2-Layer FR-4, 1,6 mm, THT-bestückbar), passt auf die oberen 6 Original-Befestigungspunkte (`H1–H6`, `Ø 4,5 mm`); der Arduino Mega 2560 wird über Kopf (`≥ 15 mm` / ideal `18 mm` Stiftleisten) aufgesteckt, darunter bleiben ca. `285 × 85 mm` freier Bauraum für den Raspberry Pi und den 12-V/5-V-DC/DC-Wandler.
 
 #### Direktlinks zu Gerber-Dateien, Stückliste & PCB-Bauanleitung (Rev. 4)
 * 📖 **PCB-Aufbau-, Sicherheits- & Prüf-Anleitung (Schritt-für-Schritt):** [`Dokumentation/Entwicklung_PCB/README.md`](Dokumentation/Entwicklung_PCB/README.md)
@@ -268,6 +268,13 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 ---
 
 ## 📝 Changelog
+
+### 29.12.2026 – Interface-Board Revision 4.1 (Mechanischer Feinschliff an Rev. 4)
+
+- **Geringfügige Layout-Korrekturen (`Dokumentation/Entwicklung_PCB/`, Dateinamen unverändert unter Rev. 4):**
+  - **Arduino-Stiftleiste (`J_ARD_2X18`) exakt ausgerichtet:** Die 2×18-polige Stiftleiste (`D22–D53`) wurde um ein Rastermaß (`+2,54 mm`) korrigiert. Zuvor mussten die Stifte leicht gekröpft werden, damit sie sauber in die Buchsenleiste des über Kopf aufgesteckten Arduino Mega 2560 passten – jetzt sitzt der Arduino spannungsfrei und ohne Nacharbeit.
+  - **Korrektur der Befestigungsbohrungen & Platinenhöhe (`285 × 118 mm`):** Die sechs durchkontaktierten PE-Befestigungslöcher (`H1–H6`) wurden auf die realen Gehäuse-Istmaße angepasst und auf `Ø 4,5 mm` vergrößert (Platinenhöhe dazu um `+10 mm` auf `118 mm` erweitert), sodass das Board ohne Nachbohren direkt auf die Original-Befestigungspunkte passt.
+  - **Mehr Platz am IDC-Displaystecker (`J_DISP`, kosmetisch/ergonomisch):** Die sieben Serienwiderstände (`R_D4–R_D10`) unterhalb des 20-poligen IDC-Wannensteckers wurden um `3,0 mm` nach unten versetzt und der Bestückungsdruck auf die reale Gehäusetiefe (`9,0 mm`) angepasst – das ermöglicht ein deutlich einfacheres, spannungsfreies Bestücken des Steckergehäuses.
 
 ### 28.12.2026 – Interface-Board Revision 4 (Gerber, BOM, PCB-Bauanleitung) & Sicherheits-/IP-Dokumentation
 
