@@ -1,10 +1,10 @@
 // =================================================================================
 // VisionPi2000 - ARDUINO MEGA KONTROLL-SOFTWARE (100% SYNCHRONES MAX7219 SPI - FIX)
 // INKLUSIVE AUTONOMER LEUCHTMELDER-STEUERUNG (START & SPIELERWECHSEL)
-// Version 1.9.5 (Zyklischer MAX7219 Digit-Refresh 0..7 gegen SPI-Bitfehler + Piezo-Pause während Refresh + 1.9.4 Piezo-Hüllkurve)
+// Version 1.9.6 (Open-Drain Matrix-Zeilen analog 7406 gegen Bull/DB-Auslöschung + Port-Register-SPI gegen 1,6ms-Blindzeit + 150ms Matrix-Vorrang)
 // =================================================================================
 
-const char* FIRMWARE_VERSION = "1.9.5";
+const char* FIRMWARE_VERSION = "1.9.6";
 
 const int rowPins[4]  = {22, 24, 26, 28}; 
 const int colPins[16] = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45};
@@ -22,6 +22,8 @@ const int lampStartPin  = 11; // Pin für die Lampe der Start-Taste
 const int lampPlayerPin = 12; // Pin für die Lampe der Spielerwechsel-Taste
 int modeLampStart  = 0;        // 0=Aus, 1=An, 2=Blinken
 int modeLampPlayer = 0;        // 0=Aus, 1=An, 2=Blinken
+int8_t lastLampStartOut  = -1; // Cache gegen unnötige digitalWrite()-Aufrufe pro loop()
+int8_t lastLampPlayerOut = -1;
 // ----------------------------------------
 
 const int clkPin   = 4;    
@@ -54,10 +56,32 @@ const unsigned long stuckClearDelay     = 300;  // Stabil offen für Entwarnung 
 const unsigned int  matrixSettleUs      = 75;   // Einschwingzeit für hochohmige Folienkontakte (µs)
 bool anyStuckActive = false;
 
-// Direkte Port-Register & Validitäts-Cache für maximal schnellen Matrix-Scan
+// Direkte Port-Register & Validitäts-Cache für maximal schnellen Open-Drain Matrix-Scan & SPI
+volatile uint8_t* rowPortMode[4];
+volatile uint8_t* rowPortOut[4];
+uint8_t rowBitMask[4];
 volatile uint8_t* colPortIn[16];
 uint8_t colBitMask[16];
 bool segValid[4][16] = {false};
+
+volatile uint8_t* clkPortOut  = nullptr;
+uint8_t clkBitMask            = 0;
+volatile uint8_t* loadPortOut = nullptr;
+uint8_t loadBitMask           = 0;
+volatile uint8_t* dPortOut[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+uint8_t dBitMask[5]           = {0, 0, 0, 0, 0};
+
+// Open-Drain Zeilensteuerung (analog 7406 Open-Collector auf Valley A95):
+// Inaktive Zeilen bleiben High-Z (INPUT ohne Pull-up), damit benachbarte Doppelkontakte
+// auf derselben Spalte (insb. db/b an Spalte 10) keinen 5V-vs-0V-Spannungsteiler bilden!
+inline void activateRowLow(int r) {
+  *rowPortOut[r]  &= ~rowBitMask[r];
+  *rowPortMode[r] |=  rowBitMask[r];
+}
+
+inline void releaseRowHighZ(int r) {
+  *rowPortMode[r] &= ~rowBitMask[r];
+}
 // ---------------------------------------------------
 
 unsigned long lastHitTime = 0;          // Zeitstempel des letzten gültigen Matrix-Treffers
@@ -71,7 +95,7 @@ int piezoThreshold = 80;                // Dynamisch einstellbar über PIEZO:<We
 const int PIEZO_THRESHOLD_MIN = 10;
 const int PIEZO_THRESHOLD_MAX = 750;
 int32_t piezoBaselineX64 = 0;           // Langsamer Ruhepegel-Mittelwert (Fixed-Point x64, Alpha = 1/64)
-const unsigned long piezoMatrixWaitTime = 130; // Ausreichendes Matrix-Vorrang-Fenster (ms)
+const unsigned long piezoMatrixWaitTime = 150; // Großzügiges Matrix-Vorrang-Fenster auch bei Spinnen-Abprallern (ms)
 
 // --- Software-Hüllkurvendetektor (analog zum Valley-Cougar/Löwen-Prinzip: CR3 + R19||C30 + U21:A) ---
 uint32_t piezoEnvX16 = 0;               // Geglättete Hüllkurve (Fixed-Point x16 für sauberen Sub-LSB-Abfall)
@@ -110,26 +134,28 @@ unsigned long lastIrChangeTime = 0;
 const unsigned long irDebounceTime = 300; // Sende-Intervall (300ms), solange IR aktiv ist
 
 unsigned long lastDisplayRefresh = 0;
-const unsigned long displayRefreshInterval = 200; // Gestaffelter Register- & Digit-Refresh: 1 Schritt pro 200 ms (13 Schritte = 2,6 s)
+const unsigned long displayRefreshInterval = 400; // Gestaffelter Register- & Digit-Refresh: 1 Schritt pro 400 ms (13 Schritte = 5,2 s)
+unsigned long lastAuxPollMs = 0;
+const unsigned long auxPollIntervalMs = 5; // Taster/IR/Combo alle 5 ms abfragen (hält Matrix-Scan-Zyklus maximal kurz)
 byte refreshStep = 0;
 
 inline void clockBit(byte b0, byte b1, byte b2, byte b3, byte b4) {
-  digitalWrite(clkPin, LOW);
-  digitalWrite(dPins[0], b0);
-  digitalWrite(dPins[1], b1);
-  digitalWrite(dPins[2], b2);
-  digitalWrite(dPins[3], b3);
-  digitalWrite(dPins[4], b4);
+  *clkPortOut &= ~clkBitMask;
+  if (b0) *dPortOut[0] |= dBitMask[0]; else *dPortOut[0] &= ~dBitMask[0];
+  if (b1) *dPortOut[1] |= dBitMask[1]; else *dPortOut[1] &= ~dBitMask[1];
+  if (b2) *dPortOut[2] |= dBitMask[2]; else *dPortOut[2] &= ~dBitMask[2];
+  if (b3) *dPortOut[3] |= dBitMask[3]; else *dPortOut[3] &= ~dBitMask[3];
+  if (b4) *dPortOut[4] |= dBitMask[4]; else *dPortOut[4] &= ~dBitMask[4];
   delayMicroseconds(4);
-  digitalWrite(clkPin, HIGH);
+  *clkPortOut |= clkBitMask;
   delayMicroseconds(4);
-  digitalWrite(clkPin, LOW);
+  *clkPortOut &= ~clkBitMask;
   delayMicroseconds(2);
 }
 
 void sendCommandToAll(byte addr, byte data) {
-  digitalWrite(clkPin, LOW);
-  digitalWrite(loadPin, LOW);
+  *clkPortOut  &= ~clkBitMask;
+  *loadPortOut &= ~loadBitMask;
   delayMicroseconds(5);
 
   for (int repeat = 0; repeat < 2; repeat++) {
@@ -144,7 +170,7 @@ void sendCommandToAll(byte addr, byte data) {
   }
 
   delayMicroseconds(5);
-  digitalWrite(loadPin, HIGH);
+  *loadPortOut |= loadBitMask;
   delayMicroseconds(5);
 }
 
@@ -157,8 +183,8 @@ void refreshDisplayRegisters() {
 }
 
 void updateDigitForAllStrands(int digitIndex) {
-  digitalWrite(clkPin, LOW);
-  digitalWrite(loadPin, LOW);
+  *clkPortOut  &= ~clkBitMask;
+  *loadPortOut &= ~loadBitMask;
   delayMicroseconds(5);
 
   byte addr = digitIndex + 1;
@@ -192,7 +218,7 @@ void updateDigitForAllStrands(int digitIndex) {
   }
 
   delayMicroseconds(5);
-  digitalWrite(loadPin, HIGH);
+  *loadPortOut |= loadBitMask;
   delayMicroseconds(5);
 }
 
@@ -257,7 +283,7 @@ void reportCurrentStuckState() {
 void scanInitialMatrixState() {
   unsigned long now = millis();
   for (int r = 0; r < 4; r++) {
-    digitalWrite(rowPins[r], LOW);
+    activateRowLow(r);
     delayMicroseconds(matrixSettleUs);
     for (int c = 0; c < 16; c++) {
       if (segValid[r][c] && ((*colPortIn[c] & colBitMask[c]) == 0)) {
@@ -265,7 +291,7 @@ void scanInitialMatrixState() {
         segPressStart[r][c] = now;
       }
     }
-    digitalWrite(rowPins[r], HIGH);
+    releaseRowHighZ(r);
   }
 }
 
@@ -502,12 +528,18 @@ void processSerialCommand(String command) {
 }
 
 void setup() {
-  // 1. Display-Leitungen sofort stabilisieren und alle MAX7219 direkt dunkel schalten
+  // 1. Display-Leitungen & direkte Port-Register sofort stabilisieren und alle MAX7219 dunkel schalten
+  loadPortOut = portOutputRegister(digitalPinToPort(loadPin));
+  loadBitMask = digitalPinToBitMask(loadPin);
+  clkPortOut  = portOutputRegister(digitalPinToPort(clkPin));
+  clkBitMask  = digitalPinToBitMask(clkPin);
   digitalWrite(loadPin, HIGH);
   pinMode(loadPin, OUTPUT);
   digitalWrite(clkPin, LOW);
   pinMode(clkPin, OUTPUT);
   for (int i = 0; i < 5; i++) {
+    dPortOut[i] = portOutputRegister(digitalPinToPort(dPins[i]));
+    dBitMask[i] = digitalPinToBitMask(dPins[i]);
     digitalWrite(dPins[i], LOW);
     pinMode(dPins[i], OUTPUT);
   }
@@ -516,8 +548,12 @@ void setup() {
 
   Serial.begin(115200); 
   for (int r = 0; r < 4; r++) {
-    pinMode(rowPins[r], OUTPUT);
-    digitalWrite(rowPins[r], HIGH);
+    rowPortMode[r] = portModeRegister(digitalPinToPort(rowPins[r]));
+    rowPortOut[r]  = portOutputRegister(digitalPinToPort(rowPins[r]));
+    rowBitMask[r]  = digitalPinToBitMask(rowPins[r]);
+    // Open-Drain Ruhezustand: INPUT ohne Pull-up (High-Z)
+    *rowPortMode[r] &= ~rowBitMask[r];
+    *rowPortOut[r]  &= ~rowBitMask[r];
     for (int c = 0; c < 16; c++) {
       segValid[r][c] = (dartBoard[r][c] != "-");
     }
@@ -565,9 +601,11 @@ void setup() {
 void loop() {
   unsigned long currentMillis = millis();
 
-  // Gestaffeltes Auffrischen der MAX7219-Steuerregister (0..4) & Digit-Daten (5..12) alle 200 ms (13 Schritte = 2,6 s)
-  // Pausiert im 130-ms-Piezo-Vorrangfenster und während eines aktiven Piezo-Bursts, damit Matrix & Piezo ungestört bleiben.
-  if (!piezoTriggered && (piezoActiveCount == 0) && (currentMillis - lastDisplayRefresh >= displayRefreshInterval)) {
+  // Gestaffeltes Auffrischen der MAX7219-Steuerregister (0..4) & Digit-Daten (5..12) alle 400 ms (13 Schritte = 5,2 s)
+  // Pausiert im 150-ms-Piezo-Vorrangfenster sowie bei aktiver Piezo-Schwingung, damit kurze Randkontakte nicht verloren gehen.
+  int refreshQuietLimit = piezoThreshold >> 2;
+  if (refreshQuietLimit < 6) refreshQuietLimit = 6;
+  if (!piezoTriggered && (piezoActiveCount == 0) && ((int)(piezoEnvX16 >> 4) < refreshQuietLimit) && (currentMillis - lastDisplayRefresh >= displayRefreshInterval)) {
     if (refreshStep < 5) {
       switch (refreshStep) {
         case 0: sendCommandToAll(0x0F, 0x00); break; // Display-Test Aus
@@ -583,17 +621,20 @@ void loop() {
     lastDisplayRefresh = currentMillis;
   }
 
-  bool blinkState2Hz = (currentMillis / 250) % 2;
+  // Bitmaske statt 32-Bit-Division (~40 µs -> 0,1 µs); digitalWrite nur bei echter Zustandsänderung
+  bool blinkState2Hz = ((currentMillis & 256UL) != 0);
+  int8_t nextLampStart  = (modeLampStart == 1)  ? HIGH : ((modeLampStart == 2)  ? (blinkState2Hz ? HIGH : LOW) : LOW);
+  int8_t nextLampPlayer = (modeLampPlayer == 1) ? HIGH : ((modeLampPlayer == 2) ? (blinkState2Hz ? HIGH : LOW) : LOW);
+  if (nextLampStart != lastLampStartOut) {
+    digitalWrite(lampStartPin, nextLampStart);
+    lastLampStartOut = nextLampStart;
+  }
+  if (nextLampPlayer != lastLampPlayerOut) {
+    digitalWrite(lampPlayerPin, nextLampPlayer);
+    lastLampPlayerOut = nextLampPlayer;
+  }
 
-  if (modeLampStart == 0) digitalWrite(lampStartPin, LOW);
-  else if (modeLampStart == 1) digitalWrite(lampStartPin, HIGH);
-  else if (modeLampStart == 2) digitalWrite(lampStartPin, blinkState2Hz);
-
-  if (modeLampPlayer == 0) digitalWrite(lampPlayerPin, LOW);
-  else if (modeLampPlayer == 1) digitalWrite(lampPlayerPin, HIGH);
-  else if (modeLampPlayer == 2) digitalWrite(lampPlayerPin, blinkState2Hz);
-
-  // Max. 1 seriellen Befehl pro loop() abarbeiten (pausiert im 130-ms-Piezo-Fenster für High-Speed-Matrix-Scan)
+  // Max. 1 seriellen Befehl pro loop() abarbeiten (pausiert im 150-ms-Piezo-Fenster für High-Speed-Matrix-Scan)
   if (!piezoTriggered) {
     while (Serial.available() > 0) {
       char c = Serial.read();
@@ -613,7 +654,7 @@ void loop() {
   // 1. Matrix-Scan mit Flankenerkennung & 1000-ms-Stuck-Überwachung (direkte Port-Register, 75 µs Einschwingzeit)
   bool stuckStateChanged = false;
   for (int r = 0; r < 4; r++) {
-    digitalWrite(rowPins[r], LOW);
+    activateRowLow(r);
     delayMicroseconds(matrixSettleUs);
     for (int c = 0; c < 16; c++) {
       if (!segValid[r][c]) continue;
@@ -671,14 +712,14 @@ void loop() {
         }
       }
     }
-    digitalWrite(rowPins[r], HIGH);
+    releaseRowHighZ(r);
   }
 
   if (stuckStateChanged) {
     reportCurrentStuckState();
   }
 
-  // Exklusiver High-Speed-Matrix-Scan während des 130-ms-Piezo-Vorrangfensters:
+  // Exklusiver High-Speed-Matrix-Scan während des 150-ms-Piezo-Vorrangfensters:
   // Alle Nebenaufgaben (Piezo-ADC, PDBG, Taster, IR, VCC) pausieren, damit auch kürzeste Randkontakte erfasst werden.
   if (piezoTriggered) {
     if (!piezoSensorEnabled || anyStuckActive) {
@@ -820,55 +861,60 @@ void loop() {
     lastPiezoDebugMs = currentMillis;
   }
 
-  stateRed = digitalRead(btnRed);
-  if (stateRed == LOW && lastRed == HIGH) { 
-    if (currentMillis - lastPressRed > btnDebounceDelay) { Serial.println("BTN:RED"); lastPressRed = currentMillis; }
-  }
-  lastRed = stateRed;
+  // 3. Taster, IR & Service-Kombo alle 5 ms pollen (entlastet Matrix-/Piezo-Schleife)
+  if (currentMillis - lastAuxPollMs >= auxPollIntervalMs) {
+    lastAuxPollMs = currentMillis;
 
-  stateBlue = digitalRead(btnBlue);
-  if (stateBlue == LOW && lastBlue == HIGH) { 
-    if (currentMillis - lastPressBlue > btnDebounceDelay) { Serial.println("BTN:BLUE"); lastPressBlue = currentMillis; }
-  }
-  lastBlue = stateBlue;
-
-  stateGrey = digitalRead(btnGrey);
-  if (stateGrey == LOW && lastGrey == HIGH) { 
-    if (currentMillis - lastPressGrey > btnDebounceDelay) { Serial.println("BTN:GREY"); lastPressGrey = currentMillis; }
-  }
-  lastGrey = stateGrey;
-
-  stateStart = digitalRead(btnStart);
-  if (stateStart == LOW && lastStart == HIGH) { 
-    if (currentMillis - lastPressStart > btnDebounceDelay) { Serial.println("BTN:START"); lastPressStart = currentMillis; }
-  }
-  lastStart = stateStart;
-
-  statePlayer = digitalRead(btnPlayer);
-  if (statePlayer == LOW && lastPlayer == HIGH) { 
-    if (currentMillis - lastPressPlayer > btnDebounceDelay) { Serial.println("BTN:PLAYER"); lastPressPlayer = currentMillis; }
-  }
-  lastPlayer = statePlayer;
-
-  bool currentIrState = digitalRead(irSensorPin);
-  if (irSensorEnabled && currentIrState == LOW) {
-    if (currentMillis - lastIrChangeTime >= irDebounceTime) {
-      Serial.println("IR:DETECT");
-      lastIrChangeTime = currentMillis;
+    stateRed = digitalRead(btnRed);
+    if (stateRed == LOW && lastRed == HIGH) {
+      if (currentMillis - lastPressRed > btnDebounceDelay) { Serial.println("BTN:RED"); lastPressRed = currentMillis; }
     }
-  }
+    lastRed = stateRed;
 
-  static unsigned long comboTimer = 0;
-  static bool comboTriggered = false;
-  if ((digitalRead(btnRed) == LOW) && (digitalRead(btnBlue) == LOW) && (digitalRead(btnGrey) == LOW)) {
-    if (comboTimer == 0) { comboTimer = currentMillis; }
-    else if (currentMillis - comboTimer >= 2000 && !comboTriggered) {
-      Serial.println("BTN:COMBO");
-      comboTriggered = true;
+    stateBlue = digitalRead(btnBlue);
+    if (stateBlue == LOW && lastBlue == HIGH) {
+      if (currentMillis - lastPressBlue > btnDebounceDelay) { Serial.println("BTN:BLUE"); lastPressBlue = currentMillis; }
     }
-  } else {
-    comboTimer = 0;
-    comboTriggered = false;
+    lastBlue = stateBlue;
+
+    stateGrey = digitalRead(btnGrey);
+    if (stateGrey == LOW && lastGrey == HIGH) {
+      if (currentMillis - lastPressGrey > btnDebounceDelay) { Serial.println("BTN:GREY"); lastPressGrey = currentMillis; }
+    }
+    lastGrey = stateGrey;
+
+    stateStart = digitalRead(btnStart);
+    if (stateStart == LOW && lastStart == HIGH) {
+      if (currentMillis - lastPressStart > btnDebounceDelay) { Serial.println("BTN:START"); lastPressStart = currentMillis; }
+    }
+    lastStart = stateStart;
+
+    statePlayer = digitalRead(btnPlayer);
+    if (statePlayer == LOW && lastPlayer == HIGH) {
+      if (currentMillis - lastPressPlayer > btnDebounceDelay) { Serial.println("BTN:PLAYER"); lastPressPlayer = currentMillis; }
+    }
+    lastPlayer = statePlayer;
+
+    bool currentIrState = digitalRead(irSensorPin);
+    if (irSensorEnabled && currentIrState == LOW) {
+      if (currentMillis - lastIrChangeTime >= irDebounceTime) {
+        Serial.println("IR:DETECT");
+        lastIrChangeTime = currentMillis;
+      }
+    }
+
+    static unsigned long comboTimer = 0;
+    static bool comboTriggered = false;
+    if ((stateRed == LOW) && (stateBlue == LOW) && (stateGrey == LOW)) {
+      if (comboTimer == 0) { comboTimer = currentMillis; }
+      else if (currentMillis - comboTimer >= 2000 && !comboTriggered) {
+        Serial.println("BTN:COMBO");
+        comboTriggered = true;
+      }
+    } else {
+      comboTimer = 0;
+      comboTriggered = false;
+    }
   }
 
   // 4. Nicht-blockierende 5V-Spannungsmessung (Piezo-Sperrzeit + 30-s-Menü-Fallback + FILL/TEST:ON-Vollasttrigger)
