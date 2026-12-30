@@ -126,6 +126,22 @@ Die Platine misst `285,0 × 118,0 mm` und passt direkt auf die oberen 6 Original
 
 ![Maß- und Einbauskizze Revision 4](VisionPi2000_Rev4_Massskizze.png)
 
+### Anschluss des IR-Sensors (`E18-D80NK` an `J_IR`)
+
+Die Infrarot-Lichtschranke **E18-D80NK** (`5 V DC`, typ. `10–25 mA`) arbeitet als **NPN-Open-Collector (Schließer / NO)** mit **`Aktiv = LOW`**:
+* **Ruhezustand (kein Objekt):** Ausgang hochohmig → `HIGH` über den aktiven `INPUT_PULLUP` an Arduino-Pin `D2` (rote LED am Sensor aus).
+* **Objekt erkannt (aktiv):** Ausgang schaltet gegen `GND` → `LOW` (rote LED am Sensor leuchtet).
+
+Der Anschluss erfolgt über den 3-poligen Schraub-Gegenstecker (`MC 1,5/3-ST`, Adern `7 mm` abisolieren) an **`J_IR`** oben rechts auf der Platine (Reihenfolge von **links nach rechts**, **Pin 1 = quadratisches Pad links**). **Achtung:** Je nach Hersteller/Charge existieren beim E18-D80NK zwei unterschiedliche Kabelfarben-Codes – vor dem Anklemmen unbedingt den Aufdruck auf dem Sensorgehäuse prüfen, da eine Verpolung den Sensor zerstört:
+
+| `J_IR` Pin (v. links nach rechts) | PCB-Netz | Variante A (Industriecode) | Variante B (Alternative Charge) | Funktion |
+| :---: | :--- | :--- | :--- | :--- |
+| **Pin 1** *(links, eckiges Pad)* | `+5V_ARD` | **Braun** | **Rot** | `5 V DC` Versorgung vom Arduino |
+| **Pin 2** *(Mitte)* | `GND` | **Blau** | **Schwarz** *(oder **Grün**)* | Bezugsmasse |
+| **Pin 3** *(rechts)* | `IR_OUT` (`D2`) | **Schwarz** | **Gelb** | Schaltausgang (NPN, `Aktiv = LOW`, über `R_IR` `330 Ω` an `D2`) |
+
+* **Reichweite justieren:** Die Erfassungsdistanz (`ca. 3–80 cm`) über das kleine Trimmpoti an der Rückseite des Sensors so einstellen, dass die rote Status-LED bei einem Spieler vor dem Automaten sauber auslöst, im Ruhezustand aber sicher aus bleibt.
+
 **Reihenfolge beim Einschalten:**
 1. Platine spannungsfrei im Automaten verschrauben und PE an `J_PE` anschließen.
 2. Alle Automatenstecker (`J_TARGET`, `J_DISP`, `J_SL1–SL3`, `J_IR`, `J_PIEZO`) aufstecken.
