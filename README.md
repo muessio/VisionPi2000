@@ -269,6 +269,14 @@ Wenn dir dieses Projekt gefällt, es dir dabei geholfen hat, deinen alten Dartau
 
 ## 📝 Changelog
 
+### 30.12.2026 – Arduino-Firmware `v1.9.6` (Open-Drain Matrix-Scan, Port-Register-SPI & `150-ms`-Matrix-Vorrang)
+
+- **Arduino-Firmware (`v1.9.6`):**
+  - **Open-Drain Matrix-Zeilensteuerung (`activateRowLow` / `releaseRowHighZ`):** Die 4 Scan-Zeilen (`D22`, `D24`, `D26`, `D28`) liegen im Ruhezustand nun hochohmig auf `INPUT` (High-Z ohne Pull-up) statt auf aktivem `OUTPUT HIGH` – analog zum `7406` Open-Collector-Treiber klassischer Originalplatinen. Gleichzeitige Rand-/Spinnenkontakte auf derselben Spalte (insbesondere Double Bull `db` und Single Bull `b` auf Spalte 10) bilden dadurch keinen `5-V`-vs.-`0-V`-Spannungsteiler mehr, sodass Matrix-Treffer nicht mehr elektrisch ausgelöscht werden und keine falschen `MISS:1`-Meldungen mehr entstehen.
+  - **Port-Register-SPI für MAX7219 (`clockBit`, `sendCommandToAll`, `updateDigitForAllStrands`):** Direkte Registerzugriffe (`portOutputRegister` / `digitalPinToBitMask`, einmalig in `setup()` gecacht) ersetzen die bisherigen `digitalWrite()`-Aufrufe in der SPI-Schleife. Bei unverändertem `4 µs / 4 µs / 2 µs`-Timing sinkt die Dauer eines 32-Bit-Transfers von ca. `1,6 ms` auf ca. `0,45 ms` und schließt die bisherige Blindlücke für sehr kurze Randkontakte beim Dart-Einschlag.
+  - **Entlasteter zyklischer Display-Refresh:** Der 13-stufige Register- und Digit-Refresh wurde auf `400 ms` pro Schritt (`5,2 s` je vollem Durchlauf) gestreckt und pausiert neben dem Piezo-Vorrangfenster und aktiven Bursts nun auch bei aktiver Piezo-Restschwingung (ab `25 %` von `piezoThreshold`, mind. `6` Counts).
+  - **Erweitertes Matrix-Vorrangfenster & schnellere `loop()`-Schleife:** `piezoMatrixWaitTime` auf **`150 ms`** erhöht (fängt auch verzögert von der Spinne ins Segment rutschende Darts sicher ab), die 32-Bit-Division für das 2-Hz-Blinken durch eine Bitmaske (`currentMillis & 256UL`) samt Lampen-Zustandscache ersetzt und die Taster-/IR-/Combo-Abfrage auf ein `5-ms`-Intervall (ohne doppelte `digitalRead()`-Aufrufe) gedrosselt.
+
 ### 29.12.2026 – Interface-Board Revision 4.1 (Mechanischer Feinschliff an Rev. 4)
 
 - **Geringfügige Layout-Korrekturen (`Dokumentation/Entwicklung_PCB/`, Dateinamen unverändert unter Rev. 4):**
